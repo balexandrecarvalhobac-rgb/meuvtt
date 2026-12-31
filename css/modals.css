@@ -890,4 +890,99 @@
   background: linear-gradient(135deg, #f59e0b, #d97706);
   border-color: #fde68a;
 }
+/* Seletor de Ícones Exclusivos de RPG */
+.pin-avatar-svg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-picker-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+}
+
+.icon-picker-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--switch-bg);
+}
+
+.icon-cat-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.icon-cat-btn.active {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+}
+
+.icon-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.icon-pick-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--rect-item-bg);
+  color: var(--text-strong);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.icon-pick-btn span {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon-pick-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--rect-item-hover);
+}
+
+.icon-pick-btn.active {
+  border-color: var(--accent-bright);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.icon-pick-btn.active span {
+  color: var(--text-strong);
+}
+
+.gm-pin-float {
+  transform-origin: center bottom;
+}
 /* FIM DO MODALS.CSS */
