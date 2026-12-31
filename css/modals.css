@@ -985,4 +985,19 @@
 .gm-pin-float {
   transform-origin: center bottom;
 }
+/* Alinhamento dos ícones vetoriais nos menus flutuantes */
+.ui-svg-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.float-pill,
+.combat-badge,
+.gm-combat-bar .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
 /* FIM DO MODALS.CSS */
