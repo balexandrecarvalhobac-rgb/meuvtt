@@ -1,7 +1,8 @@
 /**
  * Módulo de Multiplayer Online P2P via PeerJS.
  * Topologia Estrela: Mestre (Host) autoritativo <-> Jogadores (Convidados).
- * Sincroniza estado, movimento fluido de pins, fichas/diário, rolagens e mídia do IndexedDB.
+ * Inclui servidores STUN redundantes, reconexão automática do Host,
+ * etapas de diagnóstico em tempo real e transferência de mídia do IndexedDB.
  */
 
 import {
@@ -21,9 +22,23 @@ import { getUiIcon } from './icons.js';
 
 const PEER_PREFIX = 'vttmod-room-';
 
+const PEER_CONFIG = {
+  debug: 1,
+  pingInterval: 5000,
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' }
+    ]
+  }
+};
+
 const net = {
   mode: 'offline', // 'offline' | 'host' | 'guest'
   status: 'offline', // 'offline' | 'connecting' | 'online'
+  statusDetail: '',
   roomCode: '',
   nickname: localStorage.getItem('vtt_net_nick') || 'Jogador',
   peer: null,
@@ -31,9 +46,12 @@ const net = {
   clients: new Map(), // peerId -> { conn, name }
   board: null,
   isApplyingRemote: false,
+  hasInitialSync: false,
   pendingMedia: new Set(),
   broadcastTimer: null,
   guestSyncTimer: null,
+  connectTimeout: null,
+  helloRetryTimer: null,
   lastDragSentAt: 0,
   lastSyncedSceneId: null,
   lastSyncedImageId: null
@@ -153,7 +171,6 @@ function updateTopbarBadge() {
     }
   }
 
-  // Atualiza o modal se ele estiver aberto
   if (document.getElementById('mp-modal-root')) {
     renderMultiplayerModalContent();
   }
@@ -312,7 +329,6 @@ function applyRemotePinMove(msg, senderPeerId = null) {
   const pin = scene?.pins?.find((p) => p.id === msg.pinId);
   if (!pin) return;
 
-  // Convidado só pode mover pins de Jogador
   if (net.mode === 'host' && senderPeerId) {
     const isPlayerPin = pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player');
     if (!isPlayerPin) return;
@@ -338,9 +354,12 @@ function handleHostIncoming(conn, msg) {
 
   if (msg.type === 'HELLO') {
     const cleanName = (msg.name || 'Jogador').trim().slice(0, 28) || 'Jogador';
+    const prev = net.clients.get(senderId);
     net.clients.set(senderId, { conn, name: cleanName });
     updateTopbarBadge();
-    showToast(`${cleanName} entrou na sala.`);
+    if (!prev || prev.name === 'Conectando...') {
+      showToast(`${cleanName} entrou na sala.`);
+    }
     safeSend(conn, { type: 'SYNC_STATE', project: buildSanitizedProjectForPlayers() });
     return;
   }
@@ -377,7 +396,6 @@ function handleHostIncoming(conn, msg) {
           }
         }
       }
-      // Reaplica notificação sem devolver loop
       const dummy = sc?.pins?.[0];
       if (dummy) updatePin(sc.id, dummy.id, {});
     } finally {
@@ -436,6 +454,10 @@ async function handleGuestIncoming(msg) {
   if (!msg || typeof msg !== 'object') return;
 
   if (msg.type === 'SYNC_STATE' && msg.project) {
+    net.hasInitialSync = true;
+    clearTimeout(net.helloRetryTimer);
+    net.statusDetail = 'Sincronizado com o Mestre.';
+
     const prevSceneId = net.lastSyncedSceneId;
     const prevImageId = net.lastSyncedImageId;
 
@@ -463,6 +485,8 @@ async function handleGuestIncoming(msg) {
     }
 
     requestMissingMedia(msg.project);
+    closeMultiplayerModal();
+    updateTopbarBadge();
     return;
   }
 
@@ -490,6 +514,8 @@ async function handleGuestIncoming(msg) {
 export function disconnectMultiplayer(silent = false) {
   clearTimeout(net.broadcastTimer);
   clearTimeout(net.guestSyncTimer);
+  clearTimeout(net.connectTimeout);
+  clearTimeout(net.helloRetryTimer);
 
   for (const { conn } of net.clients.values()) {
     try { conn.close(); } catch {}
@@ -508,7 +534,9 @@ export function disconnectMultiplayer(silent = false) {
 
   net.mode = 'offline';
   net.status = 'offline';
+  net.statusDetail = '';
   net.roomCode = '';
+  net.hasInitialSync = false;
   net.pendingMedia.clear();
   net.lastSyncedSceneId = null;
   net.lastSyncedImageId = null;
@@ -530,24 +558,57 @@ export function hostMultiplayerRoom(customCode = '') {
 
   net.mode = 'host';
   net.status = 'connecting';
+  net.statusDetail = '1/2 Registrando sala no servidor PeerJS...';
   net.roomCode = code;
   setRole('gm');
   updateTopbarBadge();
 
-  const peer = new window.Peer(peerId, { debug: 1 });
+  net.connectTimeout = setTimeout(() => {
+    if (net.mode === 'host' && net.status === 'connecting') {
+      showToast('Servidor PeerJS demorou a responder. Verifique sua internet e tente novamente.', 'error');
+      disconnectMultiplayer(true);
+    }
+  }, 15000);
+
+  const peer = new window.Peer(peerId, PEER_CONFIG);
   net.peer = peer;
 
   peer.on('open', () => {
+    clearTimeout(net.connectTimeout);
     net.status = 'online';
+    net.statusDetail = 'Sala aberta e aguardando jogadores.';
     updateTopbarBadge();
     showToast(`Sala ${code} aberta! Compartilhe o link com os jogadores.`);
   });
 
-  peer.on('connection', (conn) => {
-    conn.on('open', () => {
-      net.clients.set(conn.peer, { conn, name: 'Conectando...' });
+  // Mantém a sala viva caso o Wi-Fi oscile ou a aba vá para segundo plano
+  peer.on('disconnected', () => {
+    if (net.mode === 'host' && net.peer && !net.peer.destroyed) {
+      net.statusDetail = 'Reconectando sinal da sala...';
       updateTopbarBadge();
-    });
+      setTimeout(() => {
+        if (net.peer && !net.peer.destroyed && net.peer.disconnected) {
+          try { net.peer.reconnect(); } catch {}
+        }
+      }, 1500);
+    }
+  });
+
+  peer.on('connection', (conn) => {
+    const onConnOpen = () => {
+      if (!net.clients.has(conn.peer)) {
+        net.clients.set(conn.peer, { conn, name: 'Conectando...' });
+        updateTopbarBadge();
+      }
+      // Envia o mapa imediatamente ao abrir o canal
+      safeSend(conn, { type: 'SYNC_STATE', project: buildSanitizedProjectForPlayers() });
+    };
+
+    if (conn.open) {
+      onConnOpen();
+    } else {
+      conn.on('open', onConnOpen);
+    }
 
     conn.on('data', (msg) => handleHostIncoming(conn, msg));
 
@@ -555,7 +616,9 @@ export function hostMultiplayerRoom(customCode = '') {
       const info = net.clients.get(conn.peer);
       net.clients.delete(conn.peer);
       updateTopbarBadge();
-      if (info?.name) showToast(`${info.name} saiu da sala.`);
+      if (info?.name && info.name !== 'Conectando...') {
+        showToast(`${info.name} saiu da sala.`);
+      }
     });
 
     conn.on('error', () => {
@@ -565,6 +628,7 @@ export function hostMultiplayerRoom(customCode = '') {
   });
 
   peer.on('error', (err) => {
+    clearTimeout(net.connectTimeout);
     if (err.type === 'unavailable-id') {
       showToast('Esse código já está em uso. Tente gerar outro.', 'error');
     } else {
@@ -594,24 +658,64 @@ export function joinMultiplayerRoom(rawCode, nickname = '') {
 
   net.mode = 'guest';
   net.status = 'connecting';
+  net.statusDetail = '1/3 Conectando ao servidor PeerJS...';
   net.roomCode = code;
+  net.hasInitialSync = false;
   setRole('player');
   updateTopbarBadge();
 
-  const peer = new window.Peer(undefined, { debug: 1 });
+  net.connectTimeout = setTimeout(() => {
+    if (net.mode === 'guest' && net.status === 'connecting') {
+      const etapa = net.statusDetail || 'conexão P2P';
+      showToast(
+        `Tempo esgotado em: ${etapa}. Confirme se a aba do Mestre está aberta e online.`,
+        'error'
+      );
+      disconnectMultiplayer(true);
+    }
+  }, 15000);
+
+  const peer = new window.Peer(undefined, PEER_CONFIG);
   net.peer = peer;
 
   peer.on('open', () => {
+    net.statusDetail = `2/3 Localizando sala ${code} e abrindo túnel P2P...`;
+    updateTopbarBadge();
+
     const conn = peer.connect(codeToPeerId(code), { reliable: true });
     net.hostConn = conn;
 
-    conn.on('open', () => {
-      net.status = 'online';
-      updateTopbarBadge();
-      safeSend(conn, { type: 'HELLO', name: cleanNick });
-      showToast(`Conectado à sala ${code}!`);
-      closeMultiplayerModal();
+    conn.on('iceStateChanged', (iceState) => {
+      if (iceState === 'checking') {
+        net.statusDetail = '3/3 Negociando conexão direta (WebRTC)...';
+        updateTopbarBadge();
+      } else if (iceState === 'failed') {
+        showToast('A rede bloqueou a conexão direta P2P (NAT/Firewall). Tente na mesma rede Wi-Fi ou 4G.', 'error');
+        disconnectMultiplayer(true);
+      }
     });
+
+    const onOpen = () => {
+      clearTimeout(net.connectTimeout);
+      net.status = 'online';
+      net.statusDetail = 'Conectado! Recebendo mapa do Mestre...';
+      updateTopbarBadge();
+
+      safeSend(conn, { type: 'HELLO', name: cleanNick });
+      net.helloRetryTimer = setTimeout(() => {
+        if (net.mode === 'guest' && !net.hasInitialSync && conn.open) {
+          safeSend(conn, { type: 'HELLO', name: cleanNick });
+        }
+      }, 1500);
+
+      showToast(`Conectado à sala ${code}!`);
+    };
+
+    if (conn.open) {
+      onOpen();
+    } else {
+      conn.on('open', onOpen);
+    }
 
     conn.on('data', (msg) => handleGuestIncoming(msg));
 
@@ -627,8 +731,9 @@ export function joinMultiplayerRoom(rawCode, nickname = '') {
   });
 
   peer.on('error', (err) => {
+    clearTimeout(net.connectTimeout);
     if (err.type === 'peer-unavailable') {
-      showToast(`Sala "${code}" não encontrada ou offline.`, 'error');
+      showToast(`Sala "${code}" não encontrada. Verifique se o Mestre está com a sala aberta.`, 'error');
     } else {
       showToast(`Erro ao conectar: ${err.type || 'rede'}`, 'error');
     }
@@ -648,8 +753,9 @@ function renderMultiplayerModalContent(prefillCode = '') {
   const root = document.getElementById('modal-root');
   if (!root) return;
 
-  const isHostOnline = net.mode === 'host' && net.status !== 'offline';
-  const isGuestOnline = net.mode === 'guest' && net.status !== 'offline';
+  const isConnecting = net.status === 'connecting';
+  const isHostOnline = net.mode === 'host' && net.status === 'online';
+  const isGuestOnline = net.mode === 'guest' && net.status === 'online';
   const inviteUrl = isHostOnline ? buildInviteUrl(net.roomCode) : '';
 
   root.innerHTML = `
@@ -662,7 +768,15 @@ function renderMultiplayerModalContent(prefillCode = '') {
           <h3>Multiplayer Online (PeerJS)</h3>
           <div class="pin-badges">
             <span class="mini-badge ${net.status === 'online' ? 'badge-ally' : ''}">
-              ${net.status === 'online' ? (isHostOnline ? `Host ativo • ${net.roomCode}` : `Conectado • ${net.roomCode}`) : net.status === 'connecting' ? 'Conectando...' : 'Offline'}
+              ${
+                isHostOnline
+                  ? `Host ativo • ${net.roomCode}`
+                  : isGuestOnline
+                    ? `Conectado • ${net.roomCode}`
+                    : isConnecting
+                      ? `Conectando • ${net.roomCode}`
+                      : 'Offline'
+              }
             </span>
           </div>
         </div>
@@ -670,62 +784,70 @@ function renderMultiplayerModalContent(prefillCode = '') {
 
       <div class="modal-scroll-body">
         ${
-          isHostOnline
+          isConnecting
             ? `
               <div class="mp-card">
-                <div class="dnd-card-title">${getUiIcon('link', 14)}<span>Convite da Mesa</span></div>
-                <div class="mp-code-row">
-                  <strong class="mp-room-code">${net.roomCode}</strong>
-                  <div class="modal-actions-group">
-                    <button type="button" class="btn btn-secondary btn-sm" id="mp-copy-code">${getUiIcon('copy', 13)}<span>Copiar Código</span></button>
-                    <button type="button" class="btn btn-primary btn-sm" id="mp-copy-link">${getUiIcon('link', 13)}<span>Copiar Link</span></button>
-                  </div>
-                </div>
-                <p class="hint-text">Os jogadores entram direto em Visão Jogador. Mapas, sprites e documentos são enviados automaticamente do seu navegador.</p>
-              </div>
-
-              <div class="mp-card">
-                <div class="dnd-card-title dnd-title-spread">
-                  <span>${getUiIcon('users', 14)} Jogadores Conectados (${net.clients.size})</span>
-                  <button type="button" class="btn btn-secondary btn-sm" id="mp-force-sync">Forçar Sincronização</button>
-                </div>
-                <div id="mp-clients-list" class="bag-items-list"></div>
+                <div class="dnd-card-title">${getUiIcon('wifi', 14)}<span>Estabelecendo Conexão</span></div>
+                <p class="hint-text"><strong>${net.statusDetail || 'Conectando...'}</strong></p>
+                <p class="hint-text">Mantenha a aba do Mestre aberta e ativa enquanto o jogador conecta.</p>
               </div>
             `
-            : isGuestOnline
+            : isHostOnline
               ? `
                 <div class="mp-card">
-                  <div class="dnd-card-title">${getUiIcon('wifi', 14)}<span>Sessão Ativa</span></div>
-                  <p class="hint-text">Você está conectado à sala <strong>${net.roomCode}</strong> como <strong>${net.nickname}</strong>. Seus movimentos, ficha 5e, inventário e diário sincronizam ao vivo com o Mestre.</p>
-                </div>
-              `
-              : `
-                <div class="dnd-columns-2">
-                  <div class="mp-card">
-                    <div class="dnd-card-title">${getUiIcon('wifi', 14)}<span>Criar Sala (Mestre)</span></div>
-                    <p class="hint-text">Abre sua mesa atual para jogadores entrarem por código ou link direto.</p>
-                    <label class="field">
-                      <span>Código da Sala (opcional)</span>
-                      <input class="modal-input" id="mp-host-code" type="text" placeholder="Automático (ex.: VTT-4K9P)" maxlength="12" />
-                    </label>
-                    <button type="button" class="btn btn-primary" id="mp-btn-host">${getUiIcon('wifi', 14)}<span>Abrir Sala Online</span></button>
+                  <div class="dnd-card-title">${getUiIcon('link', 14)}<span>Convite da Mesa</span></div>
+                  <div class="mp-code-row">
+                    <strong class="mp-room-code">${net.roomCode}</strong>
+                    <div class="modal-actions-group">
+                      <button type="button" class="btn btn-secondary btn-sm" id="mp-copy-code">${getUiIcon('copy', 13)}<span>Copiar Código</span></button>
+                      <button type="button" class="btn btn-primary btn-sm" id="mp-copy-link">${getUiIcon('link', 13)}<span>Copiar Link</span></button>
+                    </div>
                   </div>
+                  <p class="hint-text">Os jogadores entram direto em Visão Jogador. Mapas, sprites e documentos são enviados automaticamente do seu navegador.</p>
+                </div>
 
-                  <div class="mp-card">
-                    <div class="dnd-card-title">${getUiIcon('users', 14)}<span>Entrar em Sala (Jogador)</span></div>
-                    <p class="hint-text">Conecte-se à mesa do Mestre usando o código ou link recebido.</p>
-                    <label class="field">
-                      <span>Seu Nome</span>
-                      <input class="modal-input" id="mp-guest-nick" type="text" placeholder="Ex.: Nathy / Aria" maxlength="28" />
-                    </label>
-                    <label class="field">
-                      <span>Código da Sala</span>
-                      <input class="modal-input" id="mp-guest-code" type="text" placeholder="Ex.: VTT-4K9P" maxlength="12" />
-                    </label>
-                    <button type="button" class="btn btn-primary" id="mp-btn-join">${getUiIcon('link', 14)}<span>Conectar à Mesa</span></button>
+                <div class="mp-card">
+                  <div class="dnd-card-title dnd-title-spread">
+                    <span>${getUiIcon('users', 14)} Jogadores Conectados (${net.clients.size})</span>
+                    <button type="button" class="btn btn-secondary btn-sm" id="mp-force-sync">Forçar Sincronização</button>
                   </div>
+                  <div id="mp-clients-list" class="bag-items-list"></div>
                 </div>
               `
+              : isGuestOnline
+                ? `
+                  <div class="mp-card">
+                    <div class="dnd-card-title">${getUiIcon('wifi', 14)}<span>Sessão Ativa</span></div>
+                    <p class="hint-text">Você está conectado à sala <strong>${net.roomCode}</strong> como <strong>${net.nickname}</strong>. ${net.statusDetail || ''}</p>
+                  </div>
+                `
+                : `
+                  <div class="dnd-columns-2">
+                    <div class="mp-card">
+                      <div class="dnd-card-title">${getUiIcon('wifi', 14)}<span>Criar Sala (Mestre)</span></div>
+                      <p class="hint-text">Abre sua mesa atual para jogadores entrarem por código ou link direto.</p>
+                      <label class="field">
+                        <span>Código da Sala (opcional)</span>
+                        <input class="modal-input" id="mp-host-code" type="text" placeholder="Automático (ex.: VTT-4K9P)" maxlength="12" />
+                      </label>
+                      <button type="button" class="btn btn-primary" id="mp-btn-host">${getUiIcon('wifi', 14)}<span>Abrir Sala Online</span></button>
+                    </div>
+
+                    <div class="mp-card">
+                      <div class="dnd-card-title">${getUiIcon('users', 14)}<span>Entrar em Sala (Jogador)</span></div>
+                      <p class="hint-text">Conecte-se à mesa do Mestre usando o código ou link recebido.</p>
+                      <label class="field">
+                        <span>Seu Nome</span>
+                        <input class="modal-input" id="mp-guest-nick" type="text" placeholder="Ex.: Jogador" maxlength="28" />
+                      </label>
+                      <label class="field">
+                        <span>Código da Sala</span>
+                        <input class="modal-input" id="mp-guest-code" type="text" placeholder="Ex.: VTT-4K9P" maxlength="12" />
+                      </label>
+                      <button type="button" class="btn btn-primary" id="mp-btn-join">${getUiIcon('link', 14)}<span>Conectar à Mesa</span></button>
+                    </div>
+                  </div>
+                `
         }
       </div>
 
@@ -733,7 +855,7 @@ function renderMultiplayerModalContent(prefillCode = '') {
         <div>
           ${
             net.mode !== 'offline'
-              ? `<button type="button" class="btn btn-danger-ghost" id="mp-btn-disconnect">${getUiIcon('logOut', 14)}<span>${isHostOnline ? 'Fechar Sala' : 'Sair da Sala'}</span></button>`
+              ? `<button type="button" class="btn btn-danger-ghost" id="mp-btn-disconnect">${getUiIcon('logOut', 14)}<span>${isConnecting ? 'Cancelar' : isHostOnline ? 'Fechar Sala' : 'Sair da Sala'}</span></button>`
               : ''
           }
         </div>
@@ -786,7 +908,7 @@ function renderMultiplayerModalContent(prefillCode = '') {
         listEl.appendChild(row);
       }
     }
-  } else if (!isGuestOnline) {
+  } else if (!isGuestOnline && !isConnecting) {
     const nickInp = document.getElementById('mp-guest-nick');
     const codeInp = document.getElementById('mp-guest-code');
     const hostCodeInp = document.getElementById('mp-host-code');
@@ -817,7 +939,6 @@ export function initMultiplayer(board) {
   net.board = board;
   updateTopbarBadge();
 
-  // Escuta alterações no estado para propagar automaticamente
   subscribe((reason) => {
     if (net.isApplyingRemote || net.status !== 'online') return;
     if (reason === 'selection' || reason === 'role') return;
@@ -831,7 +952,6 @@ export function initMultiplayer(board) {
     }
   });
 
-  // Movimento fluido de pin em tempo real durante o arraste
   window.addEventListener('vtt:pin-drag', (ev) => {
     if (net.status !== 'online' || net.isApplyingRemote) return;
     const now = performance.now();
@@ -857,7 +977,6 @@ export function initMultiplayer(board) {
     }
   });
 
-  // Compartilha rolagens de dados ao vivo com todos da sala
   window.addEventListener('vtt:dice-roll', (ev) => {
     if (net.status !== 'online') return;
     const text = ev.detail?.text;
@@ -869,7 +988,6 @@ export function initMultiplayer(board) {
     }
   });
 
-  // Se o link tiver ?room=VTT-XXXX, abre direto o modal de conexão preenchido
   const params = new URLSearchParams(window.location.search);
   const invitedRoom = normalizeCode(params.get('room'));
   if (invitedRoom) {
