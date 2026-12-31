@@ -23,6 +23,7 @@ import { compressImage, formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm, showModalPrompt } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
+import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin } from './icons.js';
 
 export const DND_SIZES = {
   tiny:       { label: 'Miúdo (0,75m)',  baseCells: 0.5, cellsW: 0.55, cellsH: 1.0 },
@@ -186,16 +187,15 @@ function resolveSpriteForFacing(pin, onReady) {
   return { img: fallbackId ? getCachedSprite(fallbackId, onReady) : null, flipX: false };
 }
 
-export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
+export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
   const pins = (scene?.pins || []).filter((p) => p.type === 'npc');
   if (!pins.length) return;
 
-  // Ordena por profundidade Y (quem está mais abaixo aparece na frente)
   const sorted = [...pins].sort((a, b) => a.y - b.y);
 
-    for (const pin of sorted) {
+  for (const pin of sorted) {
     if (isPinHiddenForRole(pin, role)) continue;
-    const { w, h, baseRx, baseRy } = getNpcDimensions(pin, scene.grid);
+    const { w, h, baseRx, baseRy, cell } = getNpcDimensions(pin, scene.grid);
     const color = pin.color || '#ef4444';
     const isSelected = role === 'gm' && state.selectedPinId === pin.id;
     const combatPos = getPinCombatIndex(scene.id, pin.id);
@@ -206,33 +206,32 @@ export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
     ctx.save();
     if (isHiddenGM) ctx.globalAlpha = 0.42;
 
-    // 1. Base circular no piso (respeita escala D&D 5e e proporção 1:1 ou 2:1 do grid)
+    // 1. Base circular no piso (100% em escala do grid D&D 5e)
     ctx.beginPath();
     ctx.ellipse(pin.x, pin.y, baseRx, baseRy, 0, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(8, 12, 20, 0.34)';
     ctx.fill();
 
-    // Preenchimento sutil na cor do pin
     ctx.save();
     ctx.globalAlpha = isSelected || isCurrentTurn ? 0.26 : 0.14;
     ctx.fillStyle = isCurrentTurn ? '#facc15' : color;
     ctx.fill();
     ctx.restore();
 
-    // Borda externa marcando o limite exato do espaço ocupado
-    ctx.lineWidth = Math.max(1.6, (isSelected || isCurrentTurn ? 3.2 : 2.2) / zoom);
+    ctx.lineWidth = Math.max(1.4, cell * (isSelected || isCurrentTurn ? 0.044 : 0.03));
     ctx.strokeStyle = isCurrentTurn ? '#facc15' : color;
     ctx.stroke();
 
-    // Anel interno discreto estilo base de miniatura
     ctx.beginPath();
     ctx.ellipse(pin.x, pin.y, baseRx * 0.84, baseRy * 0.84, 0, 0, Math.PI * 2);
-    ctx.lineWidth = Math.max(0.8, 1 / zoom);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = Math.max(0.8, cell * 0.015);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
     ctx.stroke();
 
-    // 2. Sprite direcional (ou silhueta estilizada se não houver imagem)
+    // 2. Sprite direcional OU medalhão exclusivo de RPG
     const { img, flipX } = resolveSpriteForFacing(pin, onImageReady);
+    let visualTopY = pin.y - baseRy;
+
     if (img) {
       const ratio = img.width / img.height;
       let drawH = h;
@@ -247,46 +246,32 @@ export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
       if (flipX) ctx.scale(-1, 1);
       ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
       ctx.restore();
+      visualTopY = Math.min(pin.y - drawH, pin.y - baseRy);
     } else {
-      // Silhueta limpa caso o Mestre ainda não tenha subido imagem
-      const bodyH = h * 0.72;
-      const bodyW = w * 0.64;
-      const headR = Math.min(w * 0.26, h * 0.17);
-
-      ctx.fillStyle = color;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(1.4, 2 / zoom);
-
-      ctx.beginPath();
-      ctx.roundRect(pin.x - bodyW / 2, pin.y - bodyH, bodyW, bodyH, bodyW * 0.35);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(pin.x, pin.y - bodyH - headR * 0.85, headR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Indicador discreto de direção
-      const dirArrows = { front: '▼', back: '▲', left: '◀', right: '▶' };
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `700 ${Math.max(10, Math.round(headR * 1.05))}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(dirArrows[pin.facing || 'front'], pin.x, pin.y - bodyH * 0.52);
+      const medR = Math.min(baseRx * 0.86, h * 0.44);
+      const medY = pin.y - medR * 1.02;
+      drawPinIconMedallion(ctx, {
+        x: pin.x,
+        y: medY,
+        radius: medR,
+        color: isCurrentTurn ? '#facc15' : color,
+        iconId: pin.iconId || getDefaultIconForPin(pin),
+        glow: isSelected || isCurrentTurn,
+        onReady: onImageReady
+      });
+      visualTopY = Math.min(medY - medR, pin.y - baseRy);
     }
 
-    // 3. Barra de vida (sempre acima do pin, nunca zera visualmente)
+    // 3. Barra de vida (100% em escala do mapa; nunca zera visualmente)
     const maxHp = Math.max(1, Number(pin.maxHp) || 1);
     const curHp = Math.max(0, Math.min(maxHp, Number(pin.hp) ?? maxHp));
     const rawRatio = curHp / maxHp;
-    const visualRatio = Math.max(0.1, rawRatio); // Nunca zera visualmente
+    const visualRatio = Math.max(0.1, rawRatio);
 
-    const barW = Math.max(46, Math.min(Math.max(w, baseRx * 2) * 1.05, 140));
-    const barH = Math.max(8, 11 / Math.max(0.6, Math.min(1.5, zoom)));
+    const barW = Math.max(cell * 0.72, Math.min(Math.max(w, baseRx * 2) * 1.02, cell * 2.4));
+    const barH = cell * 0.16;
     const barX = pin.x - barW / 2;
-    const topY = Math.min(pin.y - h, pin.y - baseRy);
-    const barY = topY - barH - 8 / Math.max(0.6, zoom);
+    const barY = visualTopY - barH - cell * 0.1;
 
     ctx.beginPath();
     ctx.roundRect(barX, barY, barW, barH, barH / 2);
@@ -298,30 +283,31 @@ export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
     else if (rawRatio <= 0.3) barColor = '#ef4444';
     else if (rawRatio <= 0.6) barColor = '#eab308';
 
+    const inset = Math.max(0.8, barH * 0.1);
     ctx.beginPath();
-    ctx.roundRect(barX + 1, barY + 1, (barW - 2) * visualRatio, barH - 2, (barH - 2) / 2);
+    ctx.roundRect(barX + inset, barY + inset, (barW - inset * 2) * visualRatio, barH - inset * 2, (barH - inset * 2) / 2);
     ctx.fillStyle = barColor;
     ctx.fill();
 
     ctx.beginPath();
     ctx.roundRect(barX, barY, barW, barH, barH / 2);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-    ctx.lineWidth = Math.max(0.9, 1.2 / zoom);
+    ctx.lineWidth = Math.max(0.8, cell * 0.016);
     ctx.stroke();
 
     // Números da barra de vida SOMENTE para o Mestre
     if (role === 'gm') {
-      const hpFont = Math.max(8.5, barH * 0.84);
+      const hpFont = barH * 0.76;
       ctx.font = `700 ${hpFont}px Inter, system-ui, sans-serif`;
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${curHp}/${maxHp}`, pin.x, barY + barH / 2 + 0.4);
+      ctx.fillText(`${curHp}/${maxHp}`, pin.x, barY + barH / 2 + hpFont * 0.04);
     }
 
-    // Selo de ordem de combate no topo (somente Mestre)
+    // Selo de ordem de combate no topo (escala do mapa, somente Mestre)
     if (role === 'gm' && combatPos > 0) {
-      const br = Math.max(9, 11 / Math.max(0.6, Math.min(1.5, zoom)));
+      const br = cell * 0.15;
       const bx = barX + barW + br * 0.85;
       const by = barY + barH / 2;
       ctx.beginPath();
@@ -329,47 +315,47 @@ export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
       ctx.fillStyle = isCurrentTurn ? '#d4a64f' : '#1e293b';
       ctx.fill();
       ctx.strokeStyle = isCurrentTurn ? '#fef08a' : '#f8fafc';
-      ctx.lineWidth = Math.max(1.2, 1.6 / zoom);
+      ctx.lineWidth = Math.max(0.9, cell * 0.02);
       ctx.stroke();
 
-      ctx.font = `800 ${Math.round(br * 0.95)}px Inter, sans-serif`;
+      ctx.font = `800 ${br * 0.92}px Inter, sans-serif`;
       ctx.fillStyle = isCurrentTurn ? '#09090b' : '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`#${combatPos}`, bx, by + 0.5);
+      ctx.fillText(`#${combatPos}`, bx, by + br * 0.04);
     }
 
-    // 4. Nome e indicador de aliado recrutado abaixo da base
+    // 4. Nome abaixo da base (100% em escala do mapa)
     const displayName = (pin.recruited ? '★ ' : '') + (pin.name || 'Criatura');
-    const fs = Math.max(10, 12 / Math.max(0.6, Math.min(1.6, zoom)));
+    const fs = cell * 0.17;
     ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`;
     const tw = ctx.measureText(displayName).width;
     const pw = tw + fs * 1.25;
-    const ph = fs * 1.65;
+    const ph = fs * 1.6;
     const px = pin.x - pw / 2;
-    const py = pin.y + baseRy + 6 / Math.max(0.6, Math.min(1.6, zoom));
+    const py = pin.y + baseRy + cell * 0.08;
 
     ctx.beginPath();
     ctx.roundRect(px, py, pw, ph, ph / 2);
     ctx.fillStyle = 'rgba(10, 12, 18, 0.86)';
     ctx.fill();
     ctx.strokeStyle = pin.recruited ? '#34d399' : color;
-    ctx.lineWidth = Math.max(1, 1.2 / zoom);
+    ctx.lineWidth = Math.max(0.8, cell * 0.018);
     ctx.stroke();
 
     ctx.fillStyle = '#f8fafc';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(displayName, pin.x, py + ph / 2 + 0.5);
+    ctx.fillText(displayName, pin.x, py + ph / 2 + fs * 0.04);
 
     if (isHiddenGM) {
       ctx.save();
       ctx.globalAlpha = 0.92;
-      ctx.setLineDash([6 / zoom, 4 / zoom]);
+      ctx.setLineDash([cell * 0.09, cell * 0.06]);
       ctx.beginPath();
       ctx.ellipse(pin.x, pin.y, baseRx * 1.12, baseRy * 1.12, 0, 0, Math.PI * 2);
       ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = Math.max(1.5, 2.2 / zoom);
+      ctx.lineWidth = Math.max(1.2, cell * 0.028);
       ctx.stroke();
       ctx.restore();
     }
@@ -452,17 +438,17 @@ export function syncGmPinFloatBar(board) {
     return;
   }
 
-  const zoomSafe = Math.max(0.6, board.camera.zoom);
+  const cell = Math.max(24, scene.grid?.size || 70);
   let topWorldY;
   if (pin.type === 'npc') {
-    const { h, baseRy } = getNpcDimensions(pin, scene.grid);
-    topWorldY = Math.min(pin.y - h, pin.y - baseRy) - 26 / zoomSafe;
+    const { h, baseRx, baseRy } = getNpcDimensions(pin, scene.grid);
+    const hasSprite = Boolean(pin.sprites && Object.values(pin.sprites).some(Boolean));
+    const figTop = hasSprite ? Math.min(pin.y - h, pin.y - baseRy) : Math.min(pin.y - Math.min(baseRx * 0.86, h * 0.44) * 2.02, pin.y - baseRy);
+    topWorldY = figTop - cell * 0.34;
   } else if (pin.type === 'document') {
-    const cell = Math.max(24, scene.grid?.size || 70);
-    topWorldY = pin.y - cell * 0.3 - 10 / zoomSafe;
+    topWorldY = pin.y - cell * 0.34;
   } else {
-    const r = 24 / Math.max(0.45, Math.min(1.8, board.camera.zoom || 1));
-    topWorldY = pin.y - r - 12 / zoomSafe;
+    topWorldY = pin.y - cell * 0.48;
   }
 
   const topScreen = board.worldToScreen(pin.x, topWorldY);
@@ -588,11 +574,13 @@ export function syncGmPinFloatBar(board) {
   }
 
   bar.classList.remove('hidden');
-  const barW = bar.offsetWidth || 220;
-  const clampedX = Math.max(barW / 2 + 10, Math.min(board.viewW - barW / 2 - 10, topScreen.x));
-  const clampedY = Math.max(76, Math.min(board.viewH - 60, topScreen.y - 16));
+  const menuScale = Math.max(0.55, Math.min(1.35, board.camera.zoom));
+  const halfScaledW = ((bar.offsetWidth || 220) * menuScale) / 2;
+  const clampedX = Math.max(halfScaledW + 10, Math.min(board.viewW - halfScaledW - 10, topScreen.x));
+  const clampedY = Math.max(76, Math.min(board.viewH - 54, topScreen.y - 6 * menuScale));
   bar.style.left = `${Math.round(clampedX)}px`;
   bar.style.top = `${Math.round(clampedY)}px`;
+  bar.style.transform = `translate(-50%, -100%) scale(${menuScale.toFixed(3)})`;
 }
 
 async function getSpritePreviewUrl(id) {
@@ -617,7 +605,7 @@ export async function openNpcViewer({ pin, sceneId, board }) {
     <div class="modal-card modal-card-wide">
       <div class="pin-viewer-header">
         <div class="pin-avatar" style="border-color:${pin.color || '#ef4444'}; background:${pin.color || '#ef4444'}22;">
-          ${avatarUrl ? `<img src="${avatarUrl}" alt="" />` : `<span class="pin-avatar-dot" style="background:${pin.color || '#ef4444'}"></span>`}
+          ${avatarUrl ? `<img sr          ${avatarUrl ? `<img src="${avatarUrl}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#ef4444'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`}
         </div>
         <div class="pin-viewer-title">
           <h3></h3>
@@ -752,6 +740,7 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
   const root = document.getElementById('modal-root');
   const isEdit = mode === 'edit' && Boolean(pin);
 
+  let draftIconId = isEdit ? pin.iconId || getDefaultIconForPin(pin) : 'skull';
   const draftSprites = {
     front: isEdit ? pin.sprites?.front || null : null,
     back: isEdit ? pin.sprites?.back || null : null,
@@ -789,8 +778,13 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       <div class="modal-scroll-body">
         <!-- SUBABA 1: Geral & 4 Sprites -->
         <div class="tab-pane active" data-pane="general">
+        <div class="field">
+            <span>Ícone Exclusivo (usado quando não houver sprites)</span>
+            <div id="npc-ed-icon-picker"></div>
+          </div>
+
           <label class="field">
-            <span>Nome</span>
+            <span>Descrição (visível aos jogadores)</span>
             <input class="modal-input" id="npc-ed-name" type="text" placeholder="Ex.: Goblin Batedor / Aria" />
           </label>
 
@@ -943,6 +937,11 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
   sizeSelect.value = isEdit ? pin.sizeKey || 'medium' : 'medium';
   colorInput.value = isEdit ? pin.color || '#ef4444' : '#ef4444';
   attachColorPicker(colorInput);
+  renderIconPicker(document.getElementById('npc-ed-icon-picker'), {
+    selectedId: draftIconId,
+    defaultCategory: 'npc',
+    onChange: (id) => (draftIconId = id)
+  });
   descInput.value = isEdit ? pin.description || '' : '';
   notesInput.value = isEdit ? pin.gmNotes || '' : '';
   hpInput.value = isEdit ? pin.hp ?? 20 : 20;
@@ -1084,6 +1083,7 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       color: colorInput.value,
       description: descInput.value.trim(),
       gmNotes: notesInput.value.trim(),
+      iconId: draftIconId,
       sprites: { ...draftSprites },
       hp,
       maxHp,
