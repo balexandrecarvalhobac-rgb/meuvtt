@@ -14,7 +14,10 @@ import {
   adjustPinHp,
   togglePinCombat,
   getPinCombatIndex,
-  setSelectedPin
+  setSelectedPin,
+  canPinBeHidden,
+  isPinHiddenForRole,
+  togglePinHidden
 } from '../core/state.js';
 import { compressImage, formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
@@ -150,6 +153,7 @@ export function hitTestNpcPin(worldX, worldY, scene) {
   const pins = (scene?.pins || []).filter((p) => p.type === 'npc');
   for (let i = pins.length - 1; i >= 0; i--) {
     const pin = pins[i];
+    if (isPinHiddenForRole(pin, state.role)) continue;
     const { w, h, baseRx, baseRy } = getNpcDimensions(pin, scene.grid);
     const halfW = Math.max(w / 2, baseRx);
     const padX = Math.max(8, halfW * 0.12);
@@ -190,14 +194,17 @@ export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
   const sorted = [...pins].sort((a, b) => a.y - b.y);
 
     for (const pin of sorted) {
+    if (isPinHiddenForRole(pin, role)) continue;
     const { w, h, baseRx, baseRy } = getNpcDimensions(pin, scene.grid);
     const color = pin.color || '#ef4444';
     const isSelected = role === 'gm' && state.selectedPinId === pin.id;
     const combatPos = getPinCombatIndex(scene.id, pin.id);
     const isCurrentTurn =
       combatPos > 0 && state.combat.turnIndex === combatPos - 1;
+    const isHiddenGM = role === 'gm' && canPinBeHidden(pin) && Boolean(pin.hidden);
 
     ctx.save();
+    if (isHiddenGM) ctx.globalAlpha = 0.42;
 
     // 1. Base circular no piso (respeita escala D&D 5e e proporção 1:1 ou 2:1 do grid)
     ctx.beginPath();
@@ -355,6 +362,18 @@ export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
     ctx.textBaseline = 'middle';
     ctx.fillText(displayName, pin.x, py + ph / 2 + 0.5);
 
+    if (isHiddenGM) {
+      ctx.save();
+      ctx.globalAlpha = 0.92;
+      ctx.setLineDash([6 / zoom, 4 / zoom]);
+      ctx.beginPath();
+      ctx.ellipse(pin.x, pin.y, baseRx * 1.12, baseRy * 1.12, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = Math.max(1.5, 2.2 / zoom);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 }
@@ -424,7 +443,7 @@ export function syncGmPinFloatBar(board) {
   const scene = getActiveScene();
   const pin =
     state.role === 'gm' && state.selectedPinId && scene
-      ? (scene.pins || []).find((p) => p.id === state.selectedPinId && p.type === 'npc')
+      ? (scene.pins || []).find((p) => p.id === state.selectedPinId)
       : null;
 
   if (!pin) {
@@ -433,82 +452,143 @@ export function syncGmPinFloatBar(board) {
     return;
   }
 
-  const { h, baseRy } = getNpcDimensions(pin, scene.grid);
-  const topWorldY = Math.min(pin.y - h, pin.y - baseRy);
-  const topScreen = board.worldToScreen(pin.x, topWorldY - 26 / Math.max(0.6, board.camera.zoom));
+  const zoomSafe = Math.max(0.6, board.camera.zoom);
+  let topWorldY;
+  if (pin.type === 'npc') {
+    const { h, baseRy } = getNpcDimensions(pin, scene.grid);
+    topWorldY = Math.min(pin.y - h, pin.y - baseRy) - 26 / zoomSafe;
+  } else if (pin.type === 'document') {
+    const cell = Math.max(24, scene.grid?.size || 70);
+    topWorldY = pin.y - cell * 0.3 - 10 / zoomSafe;
+  } else {
+    const r = 24 / Math.max(0.45, Math.min(1.8, board.camera.zoom || 1));
+    topWorldY = pin.y - r - 12 / zoomSafe;
+  }
 
-  const combatPos = getPinCombatIndex(scene.id, pin.id);
+  const topScreen = board.worldToScreen(pin.x, topWorldY);
+  const hideable = canPinBeHidden(pin);
+  const isHidden = hideable && Boolean(pin.hidden);
+  const combatPos = pin.type === 'npc' ? getPinCombatIndex(scene.id, pin.id) : 0;
   const isTurn = combatPos > 0 && state.combat.turnIndex === combatPos - 1;
+  const sig = `${pin.type || 'local'}|${pin.roleTag || ''}|${pin.hp}/${pin.maxHp}/${pin.ac}|${combatPos}|${isTurn}|${isHidden}|${Boolean(pin.isOpen)}`;
 
-  if (bar.dataset.pinId !== pin.id || bar.dataset.sig !== `${pin.hp}/${pin.maxHp}/${pin.ac}/${combatPos}/${isTurn}`) {
+  if (bar.dataset.pinId !== pin.id || bar.dataset.sig !== sig) {
     bar.dataset.pinId = pin.id;
-    bar.dataset.sig = `${pin.hp}/${pin.maxHp}/${pin.ac}/${combatPos}/${isTurn}`;
+    bar.dataset.sig = sig;
 
-    bar.innerHTML = `
-      <div class="float-group">
-        <button type="button" class="float-btn" id="fp-hp-minus" title="Tirar 1 de vida">−</button>
-        <button type="button" class="float-pill float-hp" id="fp-hp-custom" title="Clique para somar/subtrair vida">
-          ♥ ${pin.hp}/${pin.maxHp}
+    const hideBtnHtml = hideable
+      ? `<button type="button" class="float-pill ${isHidden ? 'float-hidden-on' : ''}" id="fp-hide-btn" title="${isHidden ? 'Oculto dos jogadores (clique para mostrar)' : 'Visível para jogadores (clique para ocultar)'}">
+           ${isHidden ? '👁 Mostrar' : '🙈 Ocultar'}
+         </button>`
+      : '';
+
+    if (pin.type === 'npc') {
+      bar.innerHTML = `
+        <div class="float-group">
+          <button type="button" class="float-btn" id="fp-hp-minus" title="Tirar 1 de vida">−</button>
+          <button type="button" class="float-pill float-hp" id="fp-hp-custom" title="Clique para somar/subtrair vida">
+            ♥ ${pin.hp}/${pin.maxHp}
+          </button>
+          <button type="button" class="float-btn" id="fp-hp-plus" title="Acrescentar 1 de vida">+</button>
+        </div>
+        <button type="button" class="float-pill float-ac" id="fp-ac-btn" title="Alterar CA">
+          🛡 ${pin.ac}
         </button>
-        <button type="button" class="float-btn" id="fp-hp-plus" title="Acrescentar 1 de vida">+</button>
-      </div>
-      <button type="button" class="float-pill float-ac" id="fp-ac-btn" title="Alterar CA">
-        🛡 ${pin.ac}
-      </button>
-      <button type="button" class="float-pill ${combatPos > 0 ? 'float-combat-on' : ''}" id="fp-combat-btn" title="${combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate'}">
-        ${combatPos > 0 ? `⚔ #${combatPos}` : '⚔ Combate'}
-      </button>
-      <button type="button" class="float-btn" id="fp-open-btn" title="Abrir ficha / macros / editar">⚙</button>
-    `;
+        <button type="button" class="float-pill ${combatPos > 0 ? 'float-combat-on' : ''}" id="fp-combat-btn" title="${combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate'}">
+          ${combatPos > 0 ? `⚔ #${combatPos}` : '⚔ Combate'}
+        </button>
+        ${hideBtnHtml}
+        <button type="button" class="float-btn" id="fp-open-btn" title="Abrir ficha / macros / editar">⚙</button>
+      `;
 
-    bar.querySelector('#fp-hp-minus').onclick = (e) => {
-      e.stopPropagation();
-      adjustPinHp(scene.id, pin.id, -1);
-    };
-    bar.querySelector('#fp-hp-plus').onclick = (e) => {
-      e.stopPropagation();
-      adjustPinHp(scene.id, pin.id, 1);
-    };
-    bar.querySelector('#fp-hp-custom').onclick = async (e) => {
-      e.stopPropagation();
-      const val = await showModalPrompt({
-        title: `Ajustar Vida — ${pin.name}`,
-        message: 'Digite -5 para tirar vida, +5 para curar ou um número exato (ex: 18):',
-        defaultValue: '-5',
-        confirmText: 'Aplicar'
-      });
-      if (!val || !val.trim()) return;
-      const txt = val.trim();
-      if (/^[+-]\d+$/.test(txt)) {
-        adjustPinHp(scene.id, pin.id, Number(txt));
-      } else if (/^\d+$/.test(txt)) {
-        updatePin(scene.id, pin.id, { hp: Math.max(0, Math.min(pin.maxHp, Number(txt))) });
-      }
-    };
-    bar.querySelector('#fp-ac-btn').onclick = async (e) => {
-      e.stopPropagation();
-      const val = await showModalPrompt({
-        title: `Classe de Armadura (CA) — ${pin.name}`,
-        defaultValue: String(pin.ac ?? 12),
-        confirmText: 'Atualizar'
-      });
-      if (val && /^\d+$/.test(val.trim())) {
-        updatePin(scene.id, pin.id, { ac: Number(val.trim()) });
-      }
-    };
-    bar.querySelector('#fp-combat-btn').onclick = (e) => {
-      e.stopPropagation();
-      const added = togglePinCombat(scene.id, pin.id);
-      showToast(added ? `${pin.name} entrou no combate!` : `${pin.name} saiu do combate.`);
-    };
-    bar.querySelector('#fp-open-btn').onclick = (e) => {
-      e.stopPropagation();
-      openNpcViewer({ pin, sceneId: scene.id, board });
-    };
+      bar.querySelector('#fp-hp-minus').onclick = (e) => {
+        e.stopPropagation();
+        adjustPinHp(scene.id, pin.id, -1);
+      };
+      bar.querySelector('#fp-hp-plus').onclick = (e) => {
+        e.stopPropagation();
+        adjustPinHp(scene.id, pin.id, 1);
+      };
+      bar.querySelector('#fp-hp-custom').onclick = async (e) => {
+        e.stopPropagation();
+        const val = await showModalPrompt({
+          title: `Ajustar Vida — ${pin.name}`,
+          message: 'Digite -5 para tirar vida, +5 para curar ou um número exato (ex: 18):',
+          defaultValue: '-5',
+          confirmText: 'Aplicar'
+        });
+        if (!val || !val.trim()) return;
+        const txt = val.trim();
+        if (/^[+-]\d+$/.test(txt)) {
+          adjustPinHp(scene.id, pin.id, Number(txt));
+        } else if (/^\d+$/.test(txt)) {
+          updatePin(scene.id, pin.id, { hp: Math.max(0, Math.min(pin.maxHp, Number(txt))) });
+        }
+      };
+      bar.querySelector('#fp-ac-btn').onclick = async (e) => {
+        e.stopPropagation();
+        const val = await showModalPrompt({
+          title: `Classe de Armadura (CA) — ${pin.name}`,
+          defaultValue: String(pin.ac ?? 12),
+          confirmText: 'Atualizar'
+        });
+        if (val && /^\d+$/.test(val.trim())) {
+          updatePin(scene.id, pin.id, { ac: Number(val.trim()) });
+        }
+      };
+      bar.querySelector('#fp-combat-btn').onclick = (e) => {
+        e.stopPropagation();
+        const added = togglePinCombat(scene.id, pin.id);
+        showToast(added ? `${pin.name} entrou no combate!` : `${pin.name} saiu do combate.`);
+      };
+    } else if (!pin.type || pin.type === 'local') {
+      bar.innerHTML = `
+        ${hideBtnHtml}
+        <button type="button" class="float-pill ${pin.isOpen ? 'float-combat-on' : ''}" id="fp-local-open-toggle" title="Liberar ou fechar entrada dos jogadores">
+          ${pin.isOpen ? '🔓 Liberado' : '🔒 Fechado'}
+        </button>
+        <button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin Local">📂 Abrir</button>
+      `;
+
+      bar.querySelector('#fp-local-open-toggle').onclick = (e) => {
+        e.stopPropagation();
+        const nextOpen = !pin.isOpen;
+        updatePin(scene.id, pin.id, { isOpen: nextOpen });
+        showToast(nextOpen ? `"${pin.name}" liberado para jogadores!` : `"${pin.name}" fechado para jogadores.`);
+      };
+    } else {
+      // Pin Documento e qualquer futuro tipo de PIN
+      bar.innerHTML = `
+        ${hideBtnHtml}
+        <button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin">📂 Abrir</button>
+      `;
+    }
+
+    const hideBtn = bar.querySelector('#fp-hide-btn');
+    if (hideBtn) {
+      hideBtn.onclick = (e) => {
+        e.stopPropagation();
+        const nowHidden = togglePinHidden(scene.id, pin.id);
+        showToast(nowHidden ? `🙈 "${pin.name}" oculto dos jogadores.` : `👁 "${pin.name}" agora está visível!`);
+        board.requestRender();
+      };
+    }
+
+    const openBtn = bar.querySelector('#fp-open-btn');
+    if (openBtn) {
+      openBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (pin.type === 'npc') {
+          openNpcViewer({ pin, sceneId: scene.id, board });
+        } else {
+          window.dispatchEvent(new CustomEvent('vtt:open-pin', { detail: { pin, sceneId: scene.id } }));
+        }
+      };
+    }
   }
 
   bar.classList.remove('hidden');
-  const barW = bar.offsetWidth || 260;
+  const barW = bar.offsetWidth || 220;
   const clampedX = Math.max(barW / 2 + 10, Math.min(board.viewW - barW / 2 - 10, topScreen.x));
   const clampedY = Math.max(76, Math.min(board.viewH - 60, topScreen.y - 16));
   bar.style.left = `${Math.round(clampedX)}px`;
@@ -1010,7 +1090,8 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       ac: Math.max(0, Number(acInput.value) || 10),
       macros: draftMacros.map((m) => ({ ...m })),
       recruitable: recruitCheck.checked,
-      ...(recruitCheck.checked ? {} : { recruited: false })
+      ...(recruitCheck.checked ? {} : { recruited: false }),
+      ...(roleTagSelect.value === 'player' ? { hidden: false } : {})
     };
 
     if (isEdit) {
