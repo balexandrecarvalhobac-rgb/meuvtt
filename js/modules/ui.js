@@ -486,13 +486,12 @@ export function initUI(board) {
         const item = document.createElement('div');
         item.className = `scene-item ${state.selectedPinId === pin.id ? 'active' : ''}`;
 
-                if (pin.type === 'player') {
+                        if (pin.type === 'player') {
           item.innerHTML = `
             <span class="pin-dot-swatch"></span>
             <span class="scene-item-name"></span>
             <div class="scene-item-actions">
-              <button class="mini-btn btn-open-sheet" title="Abrir Ficha / Inventário / Diário">${getUiIcon('fileText', 13)}</button>
-              <button class="mini-btn btn-edit-pin" title="Editar Jogador">${getUiIcon('edit', 13)}</button>
+              <button class="mini-btn btn-open-player" title="Abrir Ficha, Inventário, Diário e Pin">${getUiIcon('fileText', 13)}</button>
             </div>
           `;
           item.querySelector('.pin-dot-swatch').style.background = pin.color || '#2563eb';
@@ -502,13 +501,10 @@ export function initUI(board) {
             setSelectedPin(pin.id);
             board.requestRender();
           };
-          item.querySelector('.btn-open-sheet').onclick = (ev) => {
+          item.querySelector('.btn-open-player').onclick = (ev) => {
             ev.stopPropagation();
+            setSelectedPin(pin.id);
             openPlayerHub({ pin, sceneId: scene.id, board });
-          };
-          item.querySelector('.btn-edit-pin').onclick = (ev) => {
-            ev.stopPropagation();
-            openPlayerEditor({ mode: 'edit', sceneId: scene.id, pin, board });
           };
         } else if (pin.type === 'npc') {
           item.innerHTML = `
