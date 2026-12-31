@@ -17,7 +17,8 @@ import {
   setSelectedPin,
   canPinBeHidden,
   isPinHiddenForRole,
-  togglePinHidden
+  togglePinHidden,
+  isOwnPlayerPin
 } from '../core/state.js';
 import { compressImage, formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
@@ -199,8 +200,8 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
     if (isPinHiddenForRole(pin, role)) continue;
     const { w, h, baseRx, baseRy, cell } = getNpcDimensions(pin, scene.grid);
     const color = pin.color || '#ef4444';
-    const isPlayerPin = pin.type === 'player' || pin.roleTag === 'player';
-    const isSelected = (role === 'gm' || isPlayerPin) && state.selectedPinId === pin.id;
+    const canSeeDetails = role === 'gm' || isOwnPlayerPin(pin);
+    const isSelected = canSeeDetails && state.selectedPinId === pin.id;
     const combatPos = getPinCombatIndex(scene.id, pin.id);
     const isCurrentTurn =
       combatPos > 0 && state.combat.turnIndex === combatPos - 1;
@@ -298,8 +299,8 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
     ctx.lineWidth = Math.max(0.8, cell * 0.016);
     ctx.stroke();
 
-    // Números da barra de vida para o Mestre e para pins de Jogador
-    if (role === 'gm' || isPlayerPin) {
+    // Números da barra de vida apenas para o Mestre e para o próprio dono do personagem
+    if (canSeeDetails) {
       const hpFont = barH * 0.76;
       ctx.font = `700 ${hpFont}px Inter, system-ui, sans-serif`;
       ctx.fillStyle = '#ffffff';
@@ -438,13 +439,8 @@ export function syncGmPinFloatBar(board) {
       ? (scene.pins || []).find((p) => p.id === state.selectedPinId)
       : null;
 
-  const isPlayerPin = Boolean(
-    rawPin && (rawPin.type === 'player' || (rawPin.type === 'npc' && rawPin.roleTag === 'player'))
-  );
-
-  // Mestre vê a barra em qualquer pin; Jogador vê apenas em pins de Jogador
-  const pin = isGM ? rawPin : isPlayerPin ? rawPin : null;
-
+    // Mestre vê a barra de todos (inclusive dos jogadores); Jogador vê apenas a do próprio personagem
+  const pin = isGM ? rawPin : isOwnPlayerPin(rawPin) ? rawPin : null;
   if (!pin) {
     bar.classList.add('hidden');
     bar.dataset.pinId = '';
@@ -523,13 +519,31 @@ export function syncGmPinFloatBar(board) {
         }
       `;
 
+            const emitStatsSync = () => {
+        const latest = getSceneById(scene.id)?.pins?.find((p) => p.id === pin.id) || pin;
+        window.dispatchEvent(
+          new CustomEvent('vtt:pin-stats-changed', {
+            detail: {
+              sceneId: scene.id,
+              pinId: latest.id,
+              hp: latest.hp,
+              maxHp: latest.maxHp,
+              ac: latest.ac
+            }
+          })
+        );
+        board.requestRender();
+      };
+
       bar.querySelector('#fp-hp-minus').onclick = (e) => {
         e.stopPropagation();
         adjustPinHp(scene.id, pin.id, -1);
+        emitStatsSync();
       };
       bar.querySelector('#fp-hp-plus').onclick = (e) => {
         e.stopPropagation();
         adjustPinHp(scene.id, pin.id, 1);
+        emitStatsSync();
       };
       bar.querySelector('#fp-hp-custom').onclick = async (e) => {
         e.stopPropagation();
@@ -543,8 +557,10 @@ export function syncGmPinFloatBar(board) {
         const txt = val.trim();
         if (/^[+-]\d+$/.test(txt)) {
           adjustPinHp(scene.id, pin.id, Number(txt));
+          emitStatsSync();
         } else if (/^\d+$/.test(txt)) {
           updatePin(scene.id, pin.id, { hp: Math.max(0, Math.min(pin.maxHp, Number(txt))) });
+          emitStatsSync();
         }
       };
       bar.querySelector('#fp-ac-btn').onclick = async (e) => {
@@ -556,6 +572,7 @@ export function syncGmPinFloatBar(board) {
         });
         if (val && /^\d+$/.test(val.trim())) {
           updatePin(scene.id, pin.id, { ac: Number(val.trim()) });
+          emitStatsSync();
         }
       };
 
