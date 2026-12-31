@@ -4,6 +4,8 @@
  */
 
 import {
+  getActiveScene,
+  movePin,
   hydrateProject,
   subscribe,
   getSerializableProject
@@ -15,6 +17,7 @@ import {
 } from './core/storage.js';
 import { BoardEngine } from './modules/board.js';
 import { initUI, showToast } from './modules/ui.js';
+import { openPinViewer, openPinEditor } from './modules/pins.js';
 
 let saveTimer = null;
 
@@ -32,6 +35,8 @@ async function bootstrap() {
   const hudZoom = document.getElementById('hud-zoom');
   const hudCoords = document.getElementById('hud-cell-coords');
 
+    let ui = null;
+
   const board = new BoardEngine(canvas, {
     onCameraChange: (cam) => {
       hudZoom.textContent = `${Math.round(cam.zoom * 100)}%`;
@@ -40,11 +45,26 @@ async function bootstrap() {
       hudCoords.textContent = cell
         ? `Célula: Col ${cell.col}, Lin ${cell.row}`
         : 'Célula: —';
+    },
+    onPlacePin: (_mode, worldPos) => {
+      if (ui) ui.syncPlacementUI(false);
+      const scene = getActiveScene();
+      if (!scene) return;
+      openPinEditor({ mode: 'create', sceneId: scene.id, position: worldPos, board });
+    },
+    onPinClick: (pin) => {
+      const scene = getActiveScene();
+      if (!scene) return;
+      openPinViewer({ pin, sceneId: scene.id, board });
+    },
+    onPinMoved: (pin) => {
+      const scene = getActiveScene();
+      if (!scene) return;
+      movePin(scene.id, pin.id, pin.x, pin.y);
     }
   });
 
-  const ui = initUI(board);
-
+  ui = initUI(board);
   subscribe((_state, reason) => {
     ui.syncUI();
     board.requestRender();
