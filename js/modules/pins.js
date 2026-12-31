@@ -12,6 +12,7 @@ import { compressImage, formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
+import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin } from './icons.js';
 
 export const PIN_EFFECT_LABELS = {
   static: 'Estático',
@@ -23,8 +24,9 @@ export const PIN_EFFECT_LABELS = {
 const sessionUnlockedPins = new Set();
 const pinImageCache = new Map();
 
-export function getPinWorldRadius(zoom) {
-  return 24 / Math.max(0.45, Math.min(1.8, zoom || 1));
+export function getPinWorldRadius(grid) {
+  const cell = Math.max(24, grid?.size || 70);
+  return cell * 0.36;
 }
 
 export function hasAnimatedPins(scene) {
@@ -65,34 +67,36 @@ function hexToRgba(hex, alpha) {
   return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
 }
 
-export function hitTestPin(worldX, worldY, pins, zoom) {
+export function hitTestPin(worldX, worldY, pins, grid) {
   const locals = (pins || []).filter(
     (p) => (!p.type || p.type === 'local') && !isPinHiddenForRole(p, state.role)
   );
   if (!locals.length) return null;
-  const hitR = getPinWorldRadius(zoom) * 1.25;
+  const hitR = getPinWorldRadius(grid) * 1.22;
   for (let i = locals.length - 1; i >= 0; i--) {
     if (Math.hypot(worldX - locals[i].x, worldY - locals[i].y) <= hitR) return locals[i];
   }
   return null;
 }
 
-export function drawPins(ctx, pins, zoom, timeMs, role, onImageReady) {
+export function drawPins(ctx, pins, grid, timeMs, role, onImageReady) {
   const locals = (pins || []).filter(
     (p) => (!p.type || p.type === 'local') && !isPinHiddenForRole(p, role)
   );
   if (!locals.length) return;
   pins = locals;
-  const r = getPinWorldRadius(zoom);
+
+  const cell = Math.max(24, grid?.size || 70);
+  const r = getPinWorldRadius(grid);
   const t = timeMs / 1000;
 
   for (const pin of pins) {
-    const color = pin.color || '#7c9cff';
+    const color = pin.color || '#2563eb';
     const effect = pin.effect || 'static';
     const phase = (pin.x * 0.013 + pin.y * 0.017) % (Math.PI * 2);
     const wave = Math.sin(t * 2.8 + phase);
     const cx = pin.x;
-    const cy = pin.y + (effect === 'float' ? wave * (r * 0.26) - r * 0.22 : 0);
+    const cy = pin.y + (effect === 'float' ? wave * (r * 0.24) - r * 0.18 : 0);
     const isHiddenGM = role === 'gm' && Boolean(pin.hidden);
 
     ctx.save();
@@ -101,18 +105,18 @@ export function drawPins(ctx, pins, zoom, timeMs, role, onImageReady) {
     // Sombra no solo
     const sScale = effect === 'float' ? 0.85 - wave * 0.14 : 1;
     ctx.beginPath();
-    ctx.ellipse(cx, pin.y + r * 0.92, r * 0.68 * sScale, r * 0.25 * sScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, pin.y + r * 0.92, r * 0.68 * sScale, r * 0.24 * sScale, 0, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     ctx.fill();
 
-    // Efeito Radar
+    // Efeito Radar (em unidades de mundo)
     if (effect === 'radar') {
       for (let k = 0; k < 2; k++) {
         const prog = (t * 0.6 + k * 0.5) % 1;
         ctx.beginPath();
-        ctx.arc(cx, cy, r * (0.95 + prog * 1.9), 0, Math.PI * 2);
+        ctx.arc(cx, cy, r * (0.95 + prog * 1.8), 0, Math.PI * 2);
         ctx.strokeStyle = hexToRgba(color, (1 - prog) * 0.8);
-        ctx.lineWidth = Math.max(1.4, (2.6 / zoom) * (1 - prog * 0.4));
+        ctx.lineWidth = Math.max(1.2, r * 0.1 * (1 - prog * 0.4));
         ctx.stroke();
       }
     }
@@ -120,7 +124,7 @@ export function drawPins(ctx, pins, zoom, timeMs, role, onImageReady) {
     // Efeito Brilhando
     if (effect === 'glow') {
       const pulse = 0.5 + 0.5 * Math.sin(t * 3.6 + phase);
-      const auraR = r * (1.75 + pulse * 0.55);
+      const auraR = r * (1.7 + pulse * 0.5);
       const grad = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, auraR);
       grad.addColorStop(0, hexToRgba(color, 0.65 + pulse * 0.25));
       grad.addColorStop(0.55, hexToRgba(color, 0.25 + pulse * 0.15));
@@ -131,13 +135,13 @@ export function drawPins(ctx, pins, zoom, timeMs, role, onImageReady) {
       ctx.fill();
     }
 
-    // Corpo do Pin (imagem customizada ou marcador colorido)
+    // Corpo do Pin: imagem customizada OU medalhão exclusivo de RPG
     const customImg = pin.imageId ? getCachedPinImage(pin.imageId, onImageReady) : null;
     if (customImg) {
       ctx.save();
       if (effect === 'glow') {
         ctx.shadowColor = color;
-        ctx.shadowBlur = 18 / zoom;
+        ctx.shadowBlur = r * 0.75;
       }
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -151,91 +155,69 @@ export function drawPins(ctx, pins, zoom, timeMs, role, onImageReady) {
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.strokeStyle = color;
-      ctx.lineWidth = Math.max(2, 3 / zoom);
+      ctx.lineWidth = Math.max(1.4, r * 0.11);
       ctx.stroke();
     } else {
-      ctx.save();
-      if (effect === 'glow') {
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 20 / zoom;
-      }
-      ctx.beginPath();
-      ctx.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba(color, 0.92);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(1.5, 2.2 / zoom);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(cx, cy - r * 0.1, r * 0.32, 0, Math.PI * 2);
-      ctx.fillStyle = '#0b0e14';
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(cx, cy - r * 0.1, r * 0.15, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(cx - r * 0.22, cy + r * 0.22);
-      ctx.lineTo(cx, cy + r * 0.52);
-      ctx.lineTo(cx + r * 0.22, cy + r * 0.22);
-      ctx.closePath();
-      ctx.fillStyle = '#0b0e14';
-      ctx.fill();
-      ctx.restore();
+      drawPinIconMedallion(ctx, {
+        x: cx,
+        y: cy,
+        radius: r,
+        color,
+        iconId: pin.iconId || getDefaultIconForPin(pin),
+        glow: effect === 'glow',
+        onReady: onImageReady
+      });
     }
 
-    // Cadeado (quando há senha)
+    // Cadeado (quando há senha — escala de mundo)
     if (pin.password && pin.password.trim()) {
       const unlocked = role === 'player' && sessionUnlockedPins.has(pin.id);
       const bx = cx + r * 0.76;
       const by = cy - r * 0.72;
-      const br = r * 0.4;
+      const br = r * 0.38;
       ctx.beginPath();
       ctx.arc(bx, by, br, 0, Math.PI * 2);
       ctx.fillStyle = unlocked ? '#10b981' : '#1e293b';
       ctx.fill();
       ctx.strokeStyle = unlocked ? '#a7f3d0' : '#f8fafc';
-      ctx.lineWidth = Math.max(1, 1.5 / zoom);
+      ctx.lineWidth = Math.max(1, r * 0.06);
       ctx.stroke();
-      ctx.font = `${Math.round(br * 1.15)}px sans-serif`;
+      ctx.font = `${br * 1.1}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(unlocked ? '🔓' : '🔒', bx, by + br * 0.06);
     }
 
-    // Nome do local abaixo do pin
+    // Nome do local abaixo do pin (100% travado à escala do mapa)
     if (pin.name) {
-      const fs = Math.max(10, 12 / Math.max(0.55, Math.min(1.6, zoom)));
+      const fs = cell * 0.17;
       ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`;
       const tw = ctx.measureText(pin.name).width;
-      const pw = tw + fs * 1.3;
-      const ph = fs * 1.7;
+      const pw = tw + fs * 1.25;
+      const ph = fs * 1.65;
       const px = cx - pw / 2;
-      const py = pin.y + r * 1.15;
+      const py = pin.y + r * 1.12;
       ctx.beginPath();
       ctx.roundRect(px, py, pw, ph, ph / 2);
-      ctx.fillStyle = 'rgba(11, 14, 20, 0.85)';
+      ctx.fillStyle = 'rgba(11, 14, 20, 0.86)';
       ctx.fill();
-      ctx.strokeStyle = hexToRgba(color, 0.55);
-      ctx.lineWidth = Math.max(1, 1.2 / zoom);
+      ctx.strokeStyle = hexToRgba(color, 0.6);
+      ctx.lineWidth = Math.max(0.8, cell * 0.018);
       ctx.stroke();
       ctx.fillStyle = '#f1f5f9';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(pin.name, cx, py + ph / 2 + 0.5);
+      ctx.fillText(pin.name, cx, py + ph / 2 + fs * 0.04);
     }
 
     if (isHiddenGM) {
       ctx.save();
       ctx.globalAlpha = 0.92;
-      ctx.setLineDash([5 / zoom, 4 / zoom]);
+      ctx.setLineDash([r * 0.24, r * 0.18]);
       ctx.beginPath();
-      ctx.arc(cx, cy, r * 1.16, 0, Math.PI * 2);
+      ctx.arc(cx, cy, r * 1.18, 0, Math.PI * 2);
       ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = Math.max(1.4, 2 / zoom);
+      ctx.lineWidth = Math.max(1.2, r * 0.08);
       ctx.stroke();
       ctx.restore();
     }
@@ -263,8 +245,7 @@ export async function openPinViewer({ pin, sceneId, board }) {
     <div class="modal-card modal-card-wide">
       <div class="pin-viewer-header">
         <div class="pin-avatar" style="border-color:${pin.color || '#7c9cff'}; background:${pin.color || '#7c9cff'}22;">
-          ${previewUrl ? `<img src="${previewUrl}" alt="" />` : `<span class="pin-avatar-dot" style="background:${pin.color || '#7c9cff'}"></span>`}
-        </div>
+          ${previewUrl ? `<img sr          ${previewUrl ? `<img src="${previewUrl}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#2563eb'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`}
         <div class="pin-viewer-title">
           <h3></h3>
           <div class="pin-badges">
@@ -388,6 +369,7 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
   const isEdit = mode === 'edit' && Boolean(pin);
   const sub = isEdit ? getSceneById(pin.targetSceneId) : null;
 
+  let draftIconId = isEdit ? pin.iconId || getDefaultIconForPin(pin) : 'compass';
   let draftPinImageId = isEdit ? pin.imageId || null : null;
   let draftPinUrl = await getPreviewUrl(draftPinImageId);
   let draftMapMedia = sub?.imageId
@@ -421,6 +403,10 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
               <option value="glow">Brilhando</option>
             </select>
           </label>
+        </div>
+          <div class="field">
+          <span>Ícone Exclusivo (usado quando não há imagem do pin)</span>
+          <div id="pin-ed-icon-picker"></div>
         </div>
         <label class="field">
           <span>Descrição do Local</span>
@@ -482,6 +468,11 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
   colorInput.value = isEdit ? pin.color || '#2563eb' : '#2563eb';
   colorHex.style.display = 'none';
   attachColorPicker(colorInput);
+  renderIconPicker(document.getElementById('pin-ed-icon-picker'), {
+    selectedId: draftIconId,
+    defaultCategory: 'local',
+    onChange: (id) => (draftIconId = id)
+  });
   effectSelect.value = isEdit ? pin.effect || 'static' : 'float';
   descInput.value = isEdit ? pin.description || '' : '';
   passInput.value = isEdit ? pin.password || '' : '';
@@ -584,6 +575,7 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
       effect: effectSelect.value,
       description: descInput.value.trim(),
       password: passInput.value.trim(),
+      iconId: draftIconId,
       imageId: draftPinImageId
     };
     if (isEdit) {
