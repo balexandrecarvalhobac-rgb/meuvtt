@@ -78,7 +78,8 @@ async function bootstrap() {
           openPinViewer({ pin, sceneId: scene.id, board });
         }
       };
-      if (state.role === 'gm') {
+      const isPlayerPin = pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player');
+      if (state.role === 'gm' || isPlayerPin) {
         if (state.selectedPinId === pin.id) {
           openByType();
         } else {
