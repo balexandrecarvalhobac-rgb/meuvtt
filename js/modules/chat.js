@@ -6,6 +6,7 @@
 
 import { state, getActiveScene } from '../core/state.js';
 import { getUiIcon } from './icons.js';
+import { rollDiceOnBoard3D } from './dice3d.js';
 
 const TRAY_DICE = [2, 3, 4, 6, 8, 10, 12, 20];
 const MAX_HISTORY = 120;
@@ -594,9 +595,11 @@ function appendEntry(entry, { broadcast = true, animate3d = false } = {}) {
 
   renderChatFeed();
 
-    if (animate3d && entry.kind === 'roll' && Array.isArray(entry.visualDice) && entry.visualDice.length) {
+      if (animate3d && entry.kind === 'roll' && Array.isArray(entry.visualDice) && entry.visualDice.length) {
     animate3DDiceStage(entry.visualDice);
-    animateBoard3DDice(entry.visualDice, entry);
+    rollDiceOnBoard3D(entry.visualDice, entry).then((ok) => {
+      if (!ok) animateBoard3DDice(entry.visualDice, entry);
+    });
   }
 
   if (broadcast && !entry.secret) {
