@@ -22,7 +22,7 @@ import { initUI, showToast } from './modules/ui.js';
 import { openPinViewer, openPinEditor } from './modules/pins.js';
 import { openNpcViewer, openNpcEditor } from './modules/npcs.js';
 import { openDocumentViewer, openDocumentEditor } from './modules/documents.js';
-import { openPlayerHub, openPlayerEditor } from './modules/players.js';
+import { openPlayerHub, openPlayerEditor, openPlayerJoinModal } from './modules/players.js';
 let saveTimer = null;
 
 function scheduleAutoSave() {
@@ -78,12 +78,25 @@ async function bootstrap() {
           openPinViewer({ pin, sceneId: scene.id, board });
         }
       };
-      const isPlayerPin = pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player');
-      if (state.role === 'gm' || isPlayerPin) {
+            if (state.role === 'gm') {
         if (state.selectedPinId === pin.id) {
           openByType();
         } else {
           setSelectedPin(pin.id);
+          board.requestRender();
+        }
+      } else if (isPlayerCharacterPin(pin)) {
+        if (isOwnPlayerPin(pin)) {
+          if (state.selectedPinId === pin.id) {
+            openByType();
+          } else {
+            setSelectedPin(pin.id);
+            board.requestRender();
+          }
+        } else if (!state.activePlayerPinId) {
+          openPlayerJoinModal({ sceneId: scene.id, board });
+        } else {
+          setSelectedPin(null);
           board.requestRender();
         }
       } else {
