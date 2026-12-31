@@ -28,7 +28,7 @@ import {
 } from '../core/storage.js';
 import { GRID_LABELS } from './grid.js';
 import { openPinEditor, openPinViewer } from './pins.js';
-import { openNpcEditor, openNpcViewer } from './npcs.js';
+import { openNpcEditor, openNpcViewer, syncGmPinFloatBar } from './npcs.js';
 import { openDocumentEditor, openDocumentViewer, openInventoryModal } from './documents.js';
 import { openPlayerEditor, openPlayerHub, openPlayerJoinModal } from './players.js';
 import { initMultiplayer, openMultiplayerModal } from './multiplayer.js';
@@ -706,6 +706,10 @@ export function initUI(board) {
       openPinViewer({ pin, sceneId, board });
     }
   });
-
+  window.addEventListener('vtt:remote-sync', () => {
+    syncUI();
+    syncGmPinFloatBar(board);
+    board.requestRender();
+  });
   return { syncUI, syncPlacementUI };
 }
