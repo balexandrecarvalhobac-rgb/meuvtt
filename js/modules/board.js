@@ -154,8 +154,9 @@ export class BoardEngine {
             // Arraste exclusivo de PIN (Mestre move todos; Jogador move pins da categoria Jogador)
       if (this.pointerPinState && this.pointerPinState.pointerId === e.pointerId) {
         const pin = this.pointerPinState.pin;
-        const canDrag =
+                const canDrag =
           state.role === 'gm' ||
+          pin.type === 'player' ||
           (pin.type === 'npc' && pin.roleTag === 'player');
 
         const dist = Math.hypot(
@@ -169,9 +170,9 @@ export class BoardEngine {
             const world = this.screenToWorld(pos.x, pos.y);
             const nextX = Math.max(0, Math.min(scene.width, world.x));
             const nextY = Math.max(0, Math.min(scene.height, world.y));
-            if (pin.type === 'npc') {
+            if (pin.type === 'npc' || pin.type === 'player') {
               updatePinFacing(pin, nextX - pin.x, nextY - pin.y);
-              if (pin.roleTag === 'player') state.lastMovedPlayerId = pin.id;
+              if (pin.type === 'player' || pin.roleTag === 'player') state.lastMovedPlayerId = pin.id;
             }
             pin.x = nextX;
             pin.y = nextY;
