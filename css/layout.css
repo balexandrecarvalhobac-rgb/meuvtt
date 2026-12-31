@@ -810,6 +810,10 @@ body[data-role="player"] .topbar-right.gm-only {
   display: none !important;
 }
 
+body[data-role="gm"] .player-only {
+  display: none !important;
+}
+
 .topbar .role-switch {
   display: inline-flex;
   align-items: center;
