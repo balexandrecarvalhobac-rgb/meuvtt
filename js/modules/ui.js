@@ -33,6 +33,7 @@ import { openDocumentEditor, openDocumentViewer, openInventoryModal } from './do
 import { openPlayerEditor, openPlayerHub, openPlayerJoinModal, openNpcSheetPopup } from './players.js';
 import { initMultiplayer, openMultiplayerModal } from './multiplayer.js';
 import { initChat } from './chat.js';
+import { openCatalogModal } from './catalog.js';
 import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
 import { getUiIcon } from './icons.js';
 
@@ -248,6 +249,17 @@ export function initUI(board) {
     btnMultiplayer.onclick = () => openMultiplayerModal();
   }
   initChat();
+    const invTopBtn = document.getElementById('btn-open-inventory');
+  if (invTopBtn && !document.getElementById('btn-open-catalog-top')) {
+    const catBtn = document.createElement('button');
+    catBtn.type = 'button';
+    catBtn.id = 'btn-open-catalog-top';
+    catBtn.className = 'btn btn-secondary btn-sm gm-only';
+    catBtn.title = 'Abrir Catálogo de Armas e Itens (e criar itens)';
+    catBtn.innerHTML = getUiIcon('swords', 14) + '<span>Catálogo</span>';
+    catBtn.onclick = () => openCatalogModal({ board });
+    invTopBtn.insertAdjacentElement('afterend', catBtn);
+  }
   initMultiplayer(board);
 
   const btnPlayerChar = document.getElementById('btn-player-character');
