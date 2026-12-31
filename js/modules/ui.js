@@ -30,7 +30,7 @@ import { GRID_LABELS } from './grid.js';
 import { openPinEditor, openPinViewer } from './pins.js';
 import { openNpcEditor, openNpcViewer } from './npcs.js';
 import { openDocumentEditor, openDocumentViewer, openInventoryModal } from './documents.js';
-import { openPlayerEditor, openPlayerHub } from './players.js';
+import { openPlayerEditor, openPlayerHub, openPlayerJoinModal } from './players.js';
 import { initMultiplayer, openMultiplayerModal } from './multiplayer.js';
 import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
 import { getUiIcon } from './icons.js';
@@ -242,11 +242,36 @@ export function initUI(board) {
     btnOpenInventory.onclick = () => openInventoryModal({ board });
   }
 
-  const btnMultiplayer = document.getElementById('btn-multiplayer');
+    const btnMultiplayer = document.getElementById('btn-multiplayer');
   if (btnMultiplayer) {
     btnMultiplayer.onclick = () => openMultiplayerModal();
   }
   initMultiplayer(board);
+
+  const btnPlayerChar = document.getElementById('btn-player-character');
+  if (btnPlayerChar) {
+    btnPlayerChar.onclick = () => {
+      const scene = getActiveScene();
+      if (!scene) return;
+      const myPin = (scene.pins || []).find(
+        (p) => p.id === state.activePlayerPinId && (p.type === 'player' || p.roleTag === 'player')
+      );
+      if (myPin) {
+        openPlayerHub({ pin: myPin, sceneId: scene.id, board });
+      } else {
+        openPlayerJoinModal({ sceneId: scene.id, board });
+      }
+    };
+  }
+
+  window.addEventListener('vtt:guest-joined', (ev) => {
+    const scene = getSceneById(ev.detail?.sceneId) || getActiveScene();
+    if (!scene || state.role === 'gm') return;
+    const alreadyOwned = (scene.pins || []).some((p) => p.id === state.activePlayerPinId);
+    if (!alreadyOwned) {
+      openPlayerJoinModal({ sceneId: scene.id, board });
+    }
+  });
 
     // Botão "← Voltar" para o mapa pai (exclusivo do Mestre)
   btnMapBack.onclick = async () => {
@@ -567,8 +592,15 @@ export function initUI(board) {
     // Atualiza contador de PINs e contador do Inventário
     const pinsCountEl = document.getElementById('sidebar-pins-count');
     if (pinsCountEl) pinsCountEl.textContent = String((scene.pins || []).length);
-    if (inventoryCountBadge) {
+      if (inventoryCountBadge) {
       inventoryCountBadge.textContent = String((state.inventory || []).length);
+    }
+    const playerCharLabel = document.getElementById('player-char-btn-label');
+    if (playerCharLabel) {
+      const ownedPin = (scene.pins || []).find(
+        (p) => p.id === state.activePlayerPinId && (p.type === 'player' || p.roleTag === 'player')
+      );
+      playerCharLabel.textContent = ownedPin ? ownedPin.name : 'Criar Personagem';
     }
 
     // Barra flutuante de Combate (somente Mestre quando há pins no turno)
