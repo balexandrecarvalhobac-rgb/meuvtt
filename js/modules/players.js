@@ -1,8 +1,11 @@
 /**
- * Módulo de Personagens (Jogadores).
- * Inclui criação com 4 sprites direcionais + Imagem para Conversa,
- * Ficha Automática de D&D 5e (2014), Inventário (itens, moedas e documentos)
- * e Diário de Campanha com salvamento automático offline.
+ * Módulo Unificado de Personagens (Jogadores).
+ * - Criação Rápida (1 tela) para entrar no mapa sem burocracia.
+ * - Pop-up Flutuante Unificado (arrastável e recolhível, sem tapar o mapa):
+ *   1. Ficha 5e (D&D 2014 automática + único gerenciador de HP/CA e Ataques/Macros)
+ *   2. Inventário (moedas, mochila com peso e documentos do mapa)
+ *   3. Diário de Campanha
+ *   4. Pin & Perfil (edição ao vivo de nome, cor, tamanho, retrato, 4 sprites, ícone e descrição)
  */
 
 import {
@@ -33,24 +36,24 @@ export const DND_ABILITIES = [
 ];
 
 export const DND_SKILLS = [
-  { key: 'acrobatics',     label: 'Acrobacia',        ab: 'dex' },
-  { key: 'arcana',         label: 'Arcanismo',        ab: 'int' },
-  { key: 'athletics',      label: 'Atletismo',        ab: 'str' },
-  { key: 'performance',    label: 'Atuação',          ab: 'cha' },
-  { key: 'deception',      label: 'Enganação',        ab: 'cha' },
-  { key: 'stealth',        label: 'Furtividade',      ab: 'dex' },
-  { key: 'history',        label: 'História',         ab: 'int' },
-  { key: 'intimidation',   label: 'Intimidação',      ab: 'cha' },
-  { key: 'insight',        label: 'Intuição',         ab: 'wis' },
-  { key: 'investigation',  label: 'Investigação',     ab: 'int' },
-  { key: 'animalHandling', label: 'Lidar com Animais',ab: 'wis' },
-  { key: 'medicine',       label: 'Medicina',         ab: 'wis' },
-  { key: 'nature',         label: 'Natureza',         ab: 'int' },
-  { key: 'perception',     label: 'Percepção',        ab: 'wis' },
-  { key: 'persuasion',     label: 'Persuasão',        ab: 'cha' },
-  { key: 'sleightOfHand',  label: 'Prestidigitação',  ab: 'dex' },
-  { key: 'religion',       label: 'Religião',         ab: 'int' },
-  { key: 'survival',       label: 'Sobrevivência',    ab: 'wis' }
+  { key: 'acrobatics',     label: 'Acrobacia',         ab: 'dex' },
+  { key: 'arcana',         label: 'Arcanismo',         ab: 'int' },
+  { key: 'athletics',      label: 'Atletismo',         ab: 'str' },
+  { key: 'performance',    label: 'Atuação',           ab: 'cha' },
+  { key: 'deception',      label: 'Enganação',         ab: 'cha' },
+  { key: 'stealth',        label: 'Furtividade',       ab: 'dex' },
+  { key: 'history',        label: 'História',          ab: 'int' },
+  { key: 'intimidation',   label: 'Intimidação',       ab: 'cha' },
+  { key: 'insight',        label: 'Intuição',          ab: 'wis' },
+  { key: 'investigation',  label: 'Investigação',      ab: 'int' },
+  { key: 'animalHandling', label: 'Lidar com Animais', ab: 'wis' },
+  { key: 'medicine',       label: 'Medicina',          ab: 'wis' },
+  { key: 'nature',         label: 'Natureza',          ab: 'int' },
+  { key: 'perception',     label: 'Percepção',         ab: 'wis' },
+  { key: 'persuasion',     label: 'Persuasão',         ab: 'cha' },
+  { key: 'sleightOfHand',  label: 'Prestidigitação',   ab: 'dex' },
+  { key: 'religion',       label: 'Religião',          ab: 'int' },
+  { key: 'survival',       label: 'Sobrevivência',     ab: 'wis' }
 ];
 
 export function createDefaultDnd5eSheet() {
@@ -69,7 +72,7 @@ export function createDefaultDnd5eSheet() {
     initMisc: 0,
     abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
     saves: { str: false, dex: false, con: false, int: false, wis: false, cha: false },
-    skills: {}, // skillKey -> 0 (nenhuma) | 1 (proficiente) | 2 (especialista)
+    skills: {},
     deathSaves: { success: 0, fail: 0 },
     proficiencies: '',
     features: ''
@@ -91,6 +94,9 @@ function ensurePlayerData(pin) {
   } else {
     pin.bag.coins = { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0, ...(pin.bag.coins || {}) };
     if (!Array.isArray(pin.bag.items)) pin.bag.items = [];
+  }
+  if (!pin.sprites) {
+    pin.sprites = { front: null, back: null, left: null, right: null };
   }
   if (!Array.isArray(pin.journal)) pin.journal = [];
   if (!Array.isArray(pin.macros)) pin.macros = [];
@@ -114,7 +120,7 @@ function rollD20Check(charName, label, bonus) {
   const nat = 1 + Math.floor(Math.random() * 20);
   const total = nat + bonus;
   const tag = nat === 20 ? ' • CRÍTICO' : nat === 1 ? ' • FALHA CRÍTICA' : '';
-    const msg = `${charName} • ${label}: ${total} (d20[${nat}] ${fmtSigned(bonus)})${tag}`;
+  const msg = `${charName} • ${label}: ${total} (d20[${nat}] ${fmtSigned(bonus)})${tag}`;
   showToast(msg);
   window.dispatchEvent(new CustomEvent('vtt:dice-roll', { detail: { text: msg } }));
 }
@@ -190,24 +196,32 @@ function getOrCreatePlayerPopupRoot() {
 }
 
 /**
- * Hub Completo do Jogador em janela pop-up flutuante (não bloqueia o mapa nem cobre o pin).
+ * Pop-up Flutuante Unificado do Personagem:
+ * 1. Ficha 5e | 2. Inventário | 3. Diário | 4. Pin & Perfil (edição ao vivo)
  */
 export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' }) {
   if (activePlayerHubCleanup) activePlayerHubCleanup();
   ensurePlayerData(pin);
+
   const root = getOrCreatePlayerPopupRoot();
   const isGM = state.role === 'gm';
   const tempUrls = [];
 
-  const dialogueUrl = await getMediaPreviewUrl(pin.dialogueImageId);
+  let dialogueUrl = await getMediaPreviewUrl(pin.dialogueImageId);
   if (dialogueUrl) tempUrls.push(dialogueUrl);
-  const mainSpriteId = pin.sprites?.front || pin.sprites?.right || pin.sprites?.left || pin.sprites?.back;
-  const spriteUrl = await getMediaPreviewUrl(mainSpriteId);
-  if (spriteUrl) tempUrls.push(spriteUrl);
 
-  const headerImg = dialogueUrl || spriteUrl;
+  const spriteUrls = {
+    front: await getMediaPreviewUrl(pin.sprites?.front),
+    back: await getMediaPreviewUrl(pin.sprites?.back),
+    left: await getMediaPreviewUrl(pin.sprites?.left),
+    right: await getMediaPreviewUrl(pin.sprites?.right)
+  };
+  Object.values(spriteUrls).forEach((u) => u && tempUrls.push(u));
+
   const combatPos = getPinCombatIndex(sceneId, pin.id);
-  const sizeLabel = DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)';
+  const sizeOptions = Object.entries(DND_SIZES)
+    .map(([key, spec]) => `<option value="${key}">${spec.label}</option>`)
+    .join('');
 
   // Pré-carrega miniaturas dos documentos guardados no inventário global
   const docThumbs = new Map();
@@ -221,19 +235,17 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     }
   }
 
-    root.classList.remove('minimized');
+  root.classList.remove('minimized');
   root.innerHTML = `
     <div class="modal-card player-hub-card">
       <div class="pin-viewer-header player-hub-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">
-        <div class="pin-avatar" style="border-color:${pin.color || '#2563eb'}; background:${pin.color || '#2563eb'}22;">
-          ${headerImg ? `<img src="${headerImg}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#2563eb'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`}
-        </div>
+        <div class="pin-avatar" id="pl-hub-avatar"></div>
         <div class="pin-viewer-title">
           <h3 id="pl-hub-name"></h3>
           <div class="pin-badges">
             <span class="mini-badge">Jogador</span>
             <span class="mini-badge" id="pl-hub-class-badge"></span>
-            <span class="mini-badge">${sizeLabel}</span>
+            <span class="mini-badge" id="pl-hub-size-badge"></span>
             ${combatPos > 0 ? `<span class="mini-badge badge-lock">Combate #${combatPos}</span>` : ''}
           </div>
         </div>
@@ -247,7 +259,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         <button type="button" class="modal-tab ${initialTab === 'sheet' ? 'active' : ''}" data-tab="sheet">${getUiIcon('fileText', 14)}<span>Ficha 5e</span></button>
         <button type="button" class="modal-tab ${initialTab === 'inventory' ? 'active' : ''}" data-tab="inventory">${getUiIcon('backpack', 14)}<span>Inventário</span></button>
         <button type="button" class="modal-tab ${initialTab === 'journal' ? 'active' : ''}" data-tab="journal">${getUiIcon('bookOpen', 14)}<span>Diário</span></button>
-        <button type="button" class="modal-tab ${initialTab === 'profile' ? 'active' : ''}" data-tab="profile">${getUiIcon('user', 14)}<span>Perfil</span></button>
+        <button type="button" class="modal-tab ${initialTab === 'profile' ? 'active' : ''}" data-tab="profile">${getUiIcon('user', 14)}<span>Pin & Perfil</span></button>
       </div>
 
       <div class="modal-scroll-body">
@@ -280,7 +292,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
             </label>
           </div>
 
-          <!-- Faixa de Combate e Automáticos -->
           <div class="dnd-vitals-strip">
             <div class="dnd-stat-box">
               <span class="dnd-stat-label">Proficiência</span>
@@ -308,7 +319,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
             </label>
           </div>
 
-          <!-- Bloco de Vida & Testes contra a Morte -->
           <div class="dnd-hp-panel">
             <div class="dnd-hp-inputs">
               <label class="field">
@@ -340,34 +350,31 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
             </div>
           </div>
 
-          <!-- 6 Atributos com Modificadores Automáticos -->
           <div class="dnd-abilities-grid" id="sh-abilities-grid"></div>
 
-          <!-- Salvaguardas + Perícias (18 oficiais D&D 5e) -->
           <div class="dnd-columns-2">
             <div class="dnd-card">
               <div class="dnd-card-title">Testes de Resistência</div>
               <div id="sh-saves-list" class="dnd-check-list"></div>
 
-              <div class="dnd-card-title" style="margin-top:12px;">Ataques & Habilidades</div>
+              <div class="dnd-card-title" style="margin-top:12px;">Ataques & Macros</div>
               <div id="sh-attacks-list" class="macro-roll-list"></div>
               <div class="dnd-quick-atk">
                 <input class="modal-input" id="sh-atk-name" type="text" placeholder="Ataque / Magia" />
                 <input class="modal-input" id="sh-atk-form" type="text" placeholder="1d20+5" />
                 <input class="modal-input" id="sh-atk-dmg" type="text" placeholder="1d8+3" />
-                <button type="button" class="btn btn-primary btn-sm" id="sh-atk-add">${getUiIcon('plus', 13)}</button>
+                <button type="button" class="btn btn-primary btn-sm" id="sh-atk-add" title="Adicionar ataque ou macro">${getUiIcon('plus', 13)}<span>Adicionar</span></button>
               </div>
             </div>
 
             <div class="dnd-card">
               <div class="dnd-card-title">
-                <span>Perícias (clique no ícone para alternar proficiência)</span>
+                <span>Perícias (clique na bolinha para alternar)</span>
               </div>
               <div id="sh-skills-list" class="dnd-check-list"></div>
             </div>
           </div>
 
-          <!-- Proficiências & Características -->
           <div class="dnd-columns-2">
             <label class="field">
               <span>Idiomas & Proficiências</span>
@@ -380,7 +387,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           </div>
         </div>
 
-        <!-- SUBABA 2: INVENTÁRIO (MOEDAS + ITENS + DOCUMENTOS GUARDADOS) -->
+        <!-- SUBABA 2: INVENTÁRIO -->
         <div class="tab-pane ${initialTab === 'inventory' ? 'active' : ''}" data-pane="inventory">
           <div class="dnd-card">
             <div class="dnd-card-title">${getUiIcon('coins', 14)}<span>Moedas</span></div>
@@ -447,56 +454,99 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           <div id="jr-list" class="journal-list"></div>
         </div>
 
-        <!-- SUBABA 4: PERFIL, IMAGEM DE CONVERSA & MACROS -->
+        <!-- SUBABA 4: PIN & PERFIL (TUDO EDITÁVEL AO VIVO) -->
         <div class="tab-pane ${initialTab === 'profile' ? 'active' : ''}" data-pane="profile">
-          <div class="dialogue-portrait-card">
-            <div class="dialogue-portrait-box doc-thumb-checkered">
-              ${
-                dialogueUrl
-                  ? `<img src="${dialogueUrl}" alt="" />`
-                  : `<span class="thumb-empty">SEM RETRATO</span>`
-              }
+          <div class="dnd-card">
+            <div class="dnd-card-title">${getUiIcon('user', 14)}<span>Identidade & Pin no Mapa</span></div>
+            <div class="field-grid-2">
+              <label class="field">
+                <span>Nome do Personagem</span>
+                <input class="modal-input" id="pf-name" type="text" placeholder="Ex.: Lyra / Kaelen" />
+              </label>
+              <label class="field">
+                <span>Tamanho (D&D 5e)</span>
+                <select id="pf-size" class="modal-select">${sizeOptions}</select>
+              </label>
             </div>
-            <div class="dialogue-portrait-info">
-              <strong>${getUiIcon('message', 14)}<span>Imagem para Conversa</span></strong>
-              <span class="hint-text">
-                ${
-                  dialogueUrl
-                    ? 'Retrato configurado e pronto para o sistema de diálogos.'
-                    : 'Nenhuma imagem para conversa cadastrada ainda. O Mestre pode subir no botão Editar Pin.'
-                }
-              </span>
+            <label class="field field-inline">
+              <span>Cor do Pin</span>
+              <input type="color" id="pf-color" />
+            </label>
+          </div>
+
+          <div class="dnd-card">
+            <div class="dnd-card-title">${getUiIcon('message', 14)}<span>Imagem para Conversa</span></div>
+            <div class="media-upload-card">
+              <div class="media-thumb doc-thumb-checkered" id="pf-dialogue-prev"></div>
+              <div class="media-upload-info">
+                <span class="hint-text" id="pf-dialogue-status"></span>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-primary btn-sm" id="pf-btn-upload-dialogue">Escolher Retrato</button>
+                  <button type="button" class="btn btn-danger-ghost btn-sm" id="pf-btn-clear-dialogue">Remover</button>
+                  <input type="file" id="pf-input-dialogue" accept="image/png,image/webp,image/jpeg,image/*" hidden />
+                </div>
+              </div>
             </div>
           </div>
 
-          <div class="pin-description-box" id="pl-view-desc"></div>
+          <div class="dnd-card">
+            <div class="dnd-card-title">Sprites Direcionais (4 lados)</div>
+            <div class="sprite-grid-4">
+              ${[
+                ['front', 'Frente'],
+                ['back', 'Costas'],
+                ['left', 'Esquerda'],
+                ['right', 'Direita']
+              ]
+                .map(
+                  ([dir, label]) => `
+                <div class="sprite-slot" data-dir="${dir}">
+                  <div class="sprite-preview" id="pf-sp-prev-${dir}"></div>
+                  <span class="sprite-label">${label}</span>
+                  <div class="sprite-actions">
+                    <button type="button" class="btn btn-primary btn-sm pf-sp-up" data-dir="${dir}">Subir</button>
+                    <button type="button" class="btn btn-danger-ghost btn-sm pf-sp-clr" data-dir="${dir}" title="Remover">${getUiIcon('close', 12)}</button>
+                  </div>
+                </div>`
+                )
+                .join('')}
+            </div>
+            <input type="file" id="pf-sprite-file" accept="image/*" hidden />
+          </div>
 
-          ${
-            isGM && pin.gmNotes?.trim()
-              ? `<div class="gm-secret-box">
-                   <strong>Nota Secreta do Mestre</strong>
-                   <p id="pl-view-gm-notes"></p>
-                 </div>`
-              : ''
-          }
+          <div class="dnd-card">
+            <div class="dnd-card-title">Ícone Exclusivo (sem sprites)</div>
+            <div id="pf-icon-picker"></div>
+          </div>
 
-          <div class="macro-viewer-section">
-            <span class="cp-label">Macros / Habilidades</span>
-            <div class="macro-roll-list" id="pl-profile-macros"></div>
+          <div class="dnd-card">
+            <label class="field">
+              <span>Descrição / História</span>
+              <textarea class="modal-textarea" id="pf-desc" rows="3" placeholder="Aparência, história breve, personalidade..."></textarea>
+            </label>
+            ${
+              isGM
+                ? `<label class="field">
+                     <span>Nota Secreta do Mestre (oculta dos jogadores)</span>
+                     <textarea class="modal-textarea" id="pf-gm-notes" rows="2" placeholder="Ganchos de campanha, segredos..."></textarea>
+                   </label>`
+                : ''
+            }
+          </div>
+
+          <div class="pf-footer-actions">
+            ${
+              !isGM
+                ? `<button type="button" class="btn btn-secondary btn-sm" id="pf-btn-switch">${getUiIcon('users', 14)}<span>Trocar / Criar Outro Personagem</span></button>`
+                : `<button type="button" class="btn btn-danger-ghost btn-sm" id="pf-btn-delete">${getUiIcon('trash', 14)}<span>Excluir Personagem</span></button>`
+            }
           </div>
         </div>
       </div>
 
       <div class="modal-actions modal-actions-spread">
-        <div class="modal-actions-group">
-          <button class="btn btn-secondary" id="pl-hub-edit">${getUiIcon('edit', 14)}<span>Editar Pin / Sprites</span></button>
-          ${
-            !isGM
-              ? `<button class="btn btn-secondary" id="pl-hub-switch">${getUiIcon('users', 14)}<span>Trocar / Novo</span></button>`
-              : ''
-          }
-        </div>
-        <button class="btn btn-primary" id="pl-hub-close">Fechar</button>
+        <span class="hint-text">Alterações salvas automaticamente</span>
+        <button class="btn btn-primary btn-sm" id="pl-hub-close">Fechar</button>
       </div>
     </div>
   `;
@@ -513,7 +563,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     };
   });
 
-  const persistPlayer = (extra = {}) => {
+  const persistPlayer = (extra = {}, newMediaIds = []) => {
     updatePin(sceneId, pin.id, {
       sheet: pin.sheet,
       bag: pin.bag,
@@ -521,16 +571,33 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       macros: pin.macros,
       ...extra
     });
+    if (newMediaIds.length > 0) {
+      window.dispatchEvent(
+        new CustomEvent('vtt:player-pin-saved', {
+          detail: { sceneId, pin, mediaIds: newMediaIds }
+        })
+      );
+    }
     if (board) board.requestRender();
   };
 
-  // Cabeçalho
-  document.getElementById('pl-hub-name').textContent = pin.name || 'Personagem';
-  const syncHeaderClassBadge = () => {
+  // Cabeçalho sincronizado em tempo real
+  const syncHeaderVisuals = () => {
+    const color = pin.color || '#2563eb';
+    const avatarEl = document.getElementById('pl-hub-avatar');
+    const heroImg = dialogueUrl || spriteUrls.front || spriteUrls.right || spriteUrls.left || spriteUrls.back;
+    avatarEl.style.borderColor = color;
+    avatarEl.style.background = `${color}22`;
+    avatarEl.innerHTML = heroImg
+      ? `<img src="${heroImg}" alt="" />`
+      : `<span class="pin-avatar-svg" style="color:${color}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`;
+
+    document.getElementById('pl-hub-name').textContent = pin.name || 'Personagem';
     const cls = pin.sheet.className?.trim() || 'Sem classe';
     document.getElementById('pl-hub-class-badge').textContent = `${cls} • Nv ${pin.sheet.level || 1}`;
+    document.getElementById('pl-hub-size-badge').textContent = DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)';
   };
-  syncHeaderClassBadge();
+  syncHeaderVisuals();
 
   // ========================
   // 1. FICHA AUTOMÁTICA 5e
@@ -567,7 +634,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   shProfText.value = pin.sheet.proficiencies || '';
   shFeatures.value = pin.sheet.features || '';
 
-  // Monta os 6 cards de atributos
   const abGrid = document.getElementById('sh-abilities-grid');
   DND_ABILITIES.forEach((ab) => {
     const card = document.createElement('div');
@@ -590,7 +656,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     };
   });
 
-  // Monta as 6 salvaguardas
   const savesList = document.getElementById('sh-saves-list');
   DND_ABILITIES.forEach((ab) => {
     const row = document.createElement('div');
@@ -615,7 +680,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     };
   });
 
-  // Monta as 18 perícias oficiais D&D 5e
   const skillsList = document.getElementById('sh-skills-list');
   const abShortMap = Object.fromEntries(DND_ABILITIES.map((a) => [a.key, a.short]));
   DND_SKILLS.forEach((sk) => {
@@ -631,7 +695,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     skillsList.appendChild(row);
     row.querySelector(`#sh-sk-prof-${sk.key}`).onclick = () => {
       const cur = Number(pin.sheet.skills[sk.key] || 0);
-      pin.sheet.skills[sk.key] = (cur + 1) % 3; // 0 -> 1 -> 2 -> 0
+      pin.sheet.skills[sk.key] = (cur + 1) % 3;
       recalcSheetDom();
       persistPlayer();
     };
@@ -643,7 +707,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     };
   });
 
-  // Testes contra a morte (3 bolinhas cada)
   const renderDeathSaves = () => {
     for (const kind of ['success', 'fail']) {
       const box = document.getElementById(`sh-ds-${kind}`);
@@ -664,7 +727,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   };
   renderDeathSaves();
 
-  // Recalcula todos os números automáticos da ficha D&D 5e
   const recalcSheetDom = () => {
     const pb = calcProfBonus(pin.sheet.level);
     document.getElementById('sh-prof-val').textContent = fmtSigned(pb);
@@ -680,8 +742,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       const isSaveProf = Boolean(pin.sheet.saves[ab.key]);
       const saveTotal = mod + (isSaveProf ? pb : 0);
       document.getElementById(`sh-save-val-${ab.key}`).textContent = fmtSigned(saveTotal);
-      const sDot = document.getElementById(`sh-save-prof-${ab.key}`);
-      sDot.classList.toggle('is-prof', isSaveProf);
+      document.getElementById(`sh-save-prof-${ab.key}`).classList.toggle('is-prof', isSaveProf);
     });
 
     let percTotal = 0;
@@ -704,11 +765,10 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     rollD20Check(pin.name, 'Iniciativa', initTotal);
   };
 
-  // Listeners dos campos de texto / números da Ficha
-  shClass.oninput = () => { pin.sheet.className = shClass.value; syncHeaderClassBadge(); persistPlayer(); };
+  shClass.oninput = () => { pin.sheet.className = shClass.value; syncHeaderVisuals(); persistPlayer(); };
   shLevel.oninput = () => {
     pin.sheet.level = Math.max(1, Math.min(20, Number(shLevel.value) || 1));
-    syncHeaderClassBadge();
+    syncHeaderVisuals();
     recalcSheetDom();
     persistPlayer();
   };
@@ -723,7 +783,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   shProfText.oninput = () => { pin.sheet.proficiencies = shProfText.value; persistPlayer(); };
   shFeatures.oninput = () => { pin.sheet.features = shFeatures.value; persistPlayer(); };
 
-    const emitSheetStats = () => {
+  const emitSheetStats = () => {
     window.dispatchEvent(
       new CustomEvent('vtt:pin-stats-changed', {
         detail: {
@@ -761,40 +821,35 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     emitSheetStats();
   };
 
-  // Lista de Ataques / Macros (sincronizada entre Ficha e Perfil)
+  // Lista única de Ataques & Macros (sincronizada com a barra flutuante)
   const renderAttackMacros = () => {
-    for (const boxId of ['sh-attacks-list', 'pl-profile-macros']) {
-      const box = document.getElementById(boxId);
-      if (!box) continue;
-      box.innerHTML = '';
-      if (!pin.macros.length) {
-        box.innerHTML = `<p class="hint-text">Nenhum ataque ou macro cadastrado.</p>`;
-        continue;
-      }
-      pin.macros.forEach((m, idx) => {
-        const row = document.createElement('div');
-        row.className = 'macro-roll-wrap';
-        row.innerHTML = `
-          <button type="button" class="macro-roll-btn">
-            <strong>${getUiIcon('d20', 14)}<span></span></strong>
-            <span class="macro-formula-lbl"></span>
-          </button>
-          ${boxId === 'sh-attacks-list' ? `<button type="button" class="mini-btn" title="Remover ataque">${getUiIcon('close', 12)}</button>` : ''}
-        `;
-        row.querySelector('.macro-roll-btn strong span').textContent = m.name;
-        row.querySelector('.macro-formula-lbl').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
-        row.querySelector('.macro-roll-btn').onclick = () => triggerMacroRoll(pin.name, m);
-        const del = row.querySelector('.mini-btn');
-        if (del) {
-          del.onclick = () => {
-            pin.macros.splice(idx, 1);
-            renderAttackMacros();
-            persistPlayer();
-          };
-        }
-        box.appendChild(row);
-      });
+    const box = document.getElementById('sh-attacks-list');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!pin.macros.length) {
+      box.innerHTML = `<p class="hint-text">Nenhum ataque ou macro cadastrado.</p>`;
+      return;
     }
+    pin.macros.forEach((m, idx) => {
+      const row = document.createElement('div');
+      row.className = 'macro-roll-wrap';
+      row.innerHTML = `
+        <button type="button" class="macro-roll-btn">
+          <strong>${getUiIcon('d20', 14)}<span></span></strong>
+          <span class="macro-formula-lbl"></span>
+        </button>
+        <button type="button" class="mini-btn" title="Remover ataque">${getUiIcon('close', 12)}</button>
+      `;
+      row.querySelector('.macro-roll-btn strong span').textContent = m.name;
+      row.querySelector('.macro-formula-lbl').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
+      row.querySelector('.macro-roll-btn').onclick = () => triggerMacroRoll(pin.name, m);
+      row.querySelector('.mini-btn').onclick = () => {
+        pin.macros.splice(idx, 1);
+        renderAttackMacros();
+        persistPlayer();
+      };
+      box.appendChild(row);
+    });
   };
   renderAttackMacros();
 
@@ -815,7 +870,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   };
 
   // ========================
-  // 2. INVENTÁRIO DO PERSONAGEM
+  // 2. INVENTÁRIO
   // ========================
   root.querySelectorAll('.bag-coin-input').forEach((inp) => {
     const k = inp.dataset.coin;
@@ -894,7 +949,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     persistPlayer();
   };
 
-  // Documentos guardados no mapa
   const bagDocsGrid = document.getElementById('bag-docs-grid');
   const savedDocs = Array.isArray(state.inventory) ? state.inventory : [];
   if (!savedDocs.length) {
@@ -918,7 +972,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       const snippet = (doc.description || '').trim();
       card.querySelector('.hint-text').textContent = snippet ? snippet.slice(0, 64) + (snippet.length > 64 ? '…' : '') : 'Abrir documento';
       card.onclick = () => {
-        close();
         openDocumentViewer({ pin: doc, board, fromInventory: true });
       };
       bagDocsGrid.appendChild(card);
@@ -989,19 +1042,155 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   };
 
   // ========================
-  // 4. PERFIL
+  // 4. PIN & PERFIL (EDIÇÃO AO VIVO)
   // ========================
-  const descEl = document.getElementById('pl-view-desc');
-  if (pin.description?.trim()) {
-    descEl.textContent = pin.description;
-  } else {
-    descEl.textContent = 'Sem descrição cadastrada.';
-    descEl.classList.add('empty');
-  }
-  const gmNotesEl = document.getElementById('pl-view-gm-notes');
-  if (gmNotesEl) gmNotesEl.textContent = pin.gmNotes;
+  const pfName = document.getElementById('pf-name');
+  const pfSize = document.getElementById('pf-size');
+  const pfColor = document.getElementById('pf-color');
+  const pfDesc = document.getElementById('pf-desc');
+  const pfGmNotes = document.getElementById('pf-gm-notes');
 
-    // Posiciona o pop-up no lado oposto ao pin para nunca tampá-lo no mapa
+  pfName.value = pin.name || '';
+  pfSize.value = pin.sizeKey || 'medium';
+  pfColor.value = pin.color || '#2563eb';
+  pfDesc.value = pin.description || '';
+  if (pfGmNotes) pfGmNotes.value = pin.gmNotes || '';
+
+  attachColorPicker(pfColor);
+
+  pfName.oninput = () => {
+    const nextName = pfName.value.trim() || 'Personagem';
+    pin.name = nextName;
+    syncHeaderVisuals();
+    persistPlayer({ name: nextName });
+  };
+  pfSize.onchange = () => {
+    pin.sizeKey = pfSize.value;
+    syncHeaderVisuals();
+    persistPlayer({ sizeKey: pin.sizeKey });
+  };
+  const onColorChange = () => {
+    pin.color = pfColor.value;
+    syncHeaderVisuals();
+    persistPlayer({ color: pin.color });
+  };
+  pfColor.oninput = onColorChange;
+  pfColor.onchange = onColorChange;
+
+  pfDesc.oninput = () => {
+    pin.description = pfDesc.value;
+    persistPlayer({ description: pin.description });
+  };
+  if (pfGmNotes) {
+    pfGmNotes.oninput = () => {
+      pin.gmNotes = pfGmNotes.value;
+      persistPlayer({ gmNotes: pin.gmNotes });
+    };
+  }
+
+  renderIconPicker(document.getElementById('pf-icon-picker'), {
+    selectedId: pin.iconId || getDefaultIconForPin(pin),
+    defaultCategory: 'npc',
+    onChange: (id) => {
+      pin.iconId = id;
+      syncHeaderVisuals();
+      persistPlayer({ iconId: id });
+    }
+  });
+
+  // Imagem para Conversa ao vivo
+  const pfDiagPrev = document.getElementById('pf-dialogue-prev');
+  const pfDiagStatus = document.getElementById('pf-dialogue-status');
+  const renderPfDialogue = () => {
+    pfDiagPrev.innerHTML = dialogueUrl
+      ? `<img src="${dialogueUrl}" alt="" />`
+      : `<span class="thumb-empty">RETRATO</span>`;
+    pfDiagStatus.textContent = dialogueUrl
+      ? 'Retrato ativo (transparência .png preservada).'
+      : 'Usado nas caixas de conversa e no avatar do personagem.';
+  };
+  renderPfDialogue();
+
+  const pfDiagInput = document.getElementById('pf-input-dialogue');
+  document.getElementById('pf-btn-upload-dialogue').onclick = () => pfDiagInput.click();
+  pfDiagInput.onchange = async (e) => {
+    const file = e.target.files?.[0];
+    pfDiagInput.value = '';
+    if (!file) return;
+    try {
+      const media = await processDialogueImage(file);
+      await saveMediaRecord(media);
+      pin.dialogueImageId = media.id;
+      dialogueUrl = URL.createObjectURL(media.blob);
+      tempUrls.push(dialogueUrl);
+      renderPfDialogue();
+      syncHeaderVisuals();
+      persistPlayer({ dialogueImageId: media.id }, [media.id]);
+      showToast(`Retrato atualizado (${formatBytes(media.compressedSize)}).`);
+    } catch {
+      showToast('Erro ao processar imagem para conversa.', 'error');
+    }
+  };
+  document.getElementById('pf-btn-clear-dialogue').onclick = () => {
+    pin.dialogueImageId = null;
+    dialogueUrl = null;
+    renderPfDialogue();
+    syncHeaderVisuals();
+    persistPlayer({ dialogueImageId: null });
+  };
+
+  // 4 Sprites Direcionais ao vivo
+  const renderPfSprites = () => {
+    for (const dir of ['front', 'back', 'left', 'right']) {
+      const box = document.getElementById(`pf-sp-prev-${dir}`);
+      if (!box) continue;
+      box.innerHTML = spriteUrls[dir]
+        ? `<img src="${spriteUrls[dir]}" alt="" />`
+        : `<span class="thumb-empty">${dir.toUpperCase()}</span>`;
+    }
+  };
+  renderPfSprites();
+
+  const pfSpFile = document.getElementById('pf-sprite-file');
+  let pendingDir = 'front';
+  root.querySelectorAll('.pf-sp-up').forEach((btn) => {
+    btn.onclick = () => {
+      pendingDir = btn.dataset.dir;
+      pfSpFile.click();
+    };
+  });
+  root.querySelectorAll('.pf-sp-clr').forEach((btn) => {
+    btn.onclick = () => {
+      const dir = btn.dataset.dir;
+      pin.sprites[dir] = null;
+      spriteUrls[dir] = null;
+      renderPfSprites();
+      syncHeaderVisuals();
+      persistPlayer({ sprites: { ...pin.sprites } });
+    };
+  });
+
+  pfSpFile.onchange = async (e) => {
+    const file = e.target.files?.[0];
+    pfSpFile.value = '';
+    if (!file) return;
+    try {
+      const media = await compressImage(file, { maxSide: 512, quality: 0.88 });
+      await saveMediaRecord(media);
+      pin.sprites[pendingDir] = media.id;
+      const url = URL.createObjectURL(media.blob);
+      spriteUrls[pendingDir] = url;
+      tempUrls.push(url);
+      renderPfSprites();
+      syncHeaderVisuals();
+      persistPlayer({ sprites: { ...pin.sprites } }, [media.id]);
+      showToast(`Sprite (${pendingDir}) atualizado (${formatBytes(media.compressedSize)}).`);
+    } catch {
+      showToast('Erro ao processar sprite.', 'error');
+    }
+  };
+
+  // Posicionamento do pop-up no lado oposto ao pin
   const positionPopup = () => {
     const isSmall = window.innerWidth <= 640;
     const popW = root.offsetWidth || Math.min(isSmall ? 350 : 410, window.innerWidth - 20);
@@ -1027,7 +1216,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   };
   positionPopup();
 
-  // Arraste fluido da janela pelo cabeçalho (PC e toque no tablet/celular)
+  // Arraste fluido da janela pelo cabeçalho (mouse e toque)
   const dragHandle = document.getElementById('pl-hub-drag-handle');
   let dragging = false;
   let dragOffX = 0;
@@ -1065,11 +1254,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     root.style.top = `${Math.max(60, Math.min(maxT, Math.round(curT)))}px`;
   };
 
-  dragHandle.addEventListener('pointerdown', onDragStart);
-  dragHandle.addEventListener('pointermove', onDragMove);
-  dragHandle.addEventListener('pointerup', onDragEnd);
-  dragHandle.addEventListener('pointercancel', onDragEnd);
-    const onExternalStatsSync = () => {
+  const onExternalStatsSync = () => {
     const live = getSceneById(sceneId)?.pins?.find((p) => p.id === pin.id);
     if (!live) return;
     pin.hp = live.hp;
@@ -1080,6 +1265,10 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     if (document.activeElement !== shAc) shAc.value = live.ac ?? 12;
   };
 
+  dragHandle.addEventListener('pointerdown', onDragStart);
+  dragHandle.addEventListener('pointermove', onDragMove);
+  dragHandle.addEventListener('pointerup', onDragEnd);
+  dragHandle.addEventListener('pointercancel', onDragEnd);
   window.addEventListener('resize', clampOnResize);
   window.addEventListener('vtt:remote-sync', onExternalStatsSync);
   window.addEventListener('vtt:pin-stats-changed', onExternalStatsSync);
@@ -1092,7 +1281,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     clampOnResize();
   };
 
-    const close = () => {
+  const close = () => {
     window.removeEventListener('resize', clampOnResize);
     window.removeEventListener('vtt:remote-sync', onExternalStatsSync);
     window.removeEventListener('vtt:pin-stats-changed', onExternalStatsSync);
@@ -1108,196 +1297,116 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   document.getElementById('pl-hub-close').onclick = close;
   document.getElementById('pl-hub-close-top').onclick = close;
 
-    const editBtn = document.getElementById('pl-hub-edit');
-  if (editBtn) {
-    editBtn.onclick = () => {
-      close();
-      openPlayerEditor({ mode: 'edit', sceneId, pin, board });
-    };
-  }
-
-  const switchBtn = document.getElementById('pl-hub-switch');
+  const switchBtn = document.getElementById('pf-btn-switch');
   if (switchBtn) {
     switchBtn.onclick = () => {
       close();
       openPlayerJoinModal({ sceneId, board });
     };
   }
+
+  const delBtn = document.getElementById('pf-btn-delete');
+  if (delBtn) {
+    delBtn.onclick = async () => {
+      const ok = await showModalConfirm({
+        title: 'Excluir Personagem',
+        message: `Remover "${pin.name}" (incluindo ficha, mochila e diário) deste mapa?`,
+        confirmText: 'Excluir'
+      });
+      if (ok) {
+        close();
+        if (state.selectedPinId === pin.id) setSelectedPin(null);
+        removePin(sceneId, pin.id);
+        board.requestRender();
+        showToast(`"${pin.name}" removido.`);
+      }
+    };
+  }
 }
 
 /**
- * Editor de Criação/Edição do Pin Personagem (Jogador).
- * Igual ao Pin NPC/Inimigo + opção extra de "Imagem para Conversa".
+ * Criação Rápida (1 tela única) ou redirecionamento direto para o Pop-up Unificado se for edição.
  */
 export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, position = null, board }) {
+  if (mode === 'edit' && pin) {
+    return openPlayerHub({ pin, sceneId, board, initialTab: 'profile' });
+  }
+
   const root = document.getElementById('modal-root');
-  const isEdit = mode === 'edit' && Boolean(pin);
   const isGM = state.role === 'gm';
-
-  let draftIconId = isEdit ? pin.iconId || getDefaultIconForPin(pin) : 'star';
-  let draftDialogueId = isEdit ? pin.dialogueImageId || null : null;
-  const draftSprites = {
-    front: isEdit ? pin.sprites?.front || null : null,
-    back: isEdit ? pin.sprites?.back || null : null,
-    left: isEdit ? pin.sprites?.left || null : null,
-    right: isEdit ? pin.sprites?.right || null : null
-  };
-  const draftMacros = isEdit && Array.isArray(pin.macros)
-    ? pin.macros.map((m) => ({ ...m }))
-    : [];
-
   const tempUrls = [];
-  let dialogueUrl = await getMediaPreviewUrl(draftDialogueId);
-  if (dialogueUrl) tempUrls.push(dialogueUrl);
-
-  const previewUrls = {
-    front: await getMediaPreviewUrl(draftSprites.front),
-    back: await getMediaPreviewUrl(draftSprites.back),
-    left: await getMediaPreviewUrl(draftSprites.left),
-    right: await getMediaPreviewUrl(draftSprites.right)
-  };
-  Object.values(previewUrls).forEach((u) => u && tempUrls.push(u));
+  let draftDialogueId = null;
+  let dialogueUrl = null;
+  let draftFrontSpriteId = null;
+  let frontSpriteUrl = null;
 
   const sizeOptions = Object.entries(DND_SIZES)
     .map(([key, spec]) => `<option value="${key}">${spec.label}</option>`)
     .join('');
 
   root.innerHTML = `
-    <div class="modal-card modal-card-wide">
-      <h3>${isEdit ? 'Editar Personagem (Jogador)' : 'Novo Personagem (Jogador)'}</h3>
-
-      <div class="modal-tabs" role="tablist">
-        <button type="button" class="modal-tab active" data-tab="general">Geral & Sprites</button>
-        <button type="button" class="modal-tab" data-tab="stats">Vida & CA</button>
-        <button type="button" class="modal-tab" data-tab="macros">Macros</button>
+    <div class="modal-card quick-create-card">
+      <div class="pin-viewer-header">
+        <div class="pin-avatar doc-avatar">
+          <span class="pin-avatar-svg" style="color:var(--accent-bright)">${getUiIcon('user', 24)}</span>
+        </div>
+        <div class="pin-viewer-title">
+          <h3>Novo Personagem</h3>
+          <div class="pin-badges">
+            <span class="mini-badge">Criação Rápida • Ficha 5e pronta</span>
+          </div>
+        </div>
       </div>
 
       <div class="modal-scroll-body">
-        <!-- SUBABA 1: Geral, Imagem para Conversa & 4 Sprites -->
-        <div class="tab-pane active" data-pane="general">
-          <div class="field-grid-2">
-            <label class="field">
-              <span>Nome do Personagem</span>
-              <input class="modal-input" id="pl-ed-name" type="text" placeholder="Ex.: Lyra / Kaelen" />
-            </label>
-            <label class="field">
-              <span>Tamanho (D&D 5e)</span>
-              <select id="pl-ed-size" class="modal-select">${sizeOptions}</select>
-            </label>
-          </div>
-
-          <label class="field field-inline">
-            <span>Cor do Pin</span>
-            <input type="color" id="pl-ed-color" />
-          </label>
-
-          <!-- OPÇÃO EXTRA: IMAGEM PARA CONVERSA -->
-          <div class="media-upload-card">
-            <div class="media-thumb doc-thumb-checkered" id="pl-ed-dialogue-prev"></div>
-            <div class="media-upload-info">
-              <strong>Imagem para Conversa (PNG / WebP)</strong>
-              <span class="hint-text" id="pl-ed-dialogue-status"></span>
-              <div class="btn-row">
-                <button type="button" class="btn btn-primary btn-sm" id="btn-upload-pl-dialogue">Escolher Retrato</button>
-                <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-clear-pl-dialogue">Remover</button>
-                <input type="file" id="input-upload-pl-dialogue" accept="image/png,image/webp,image/jpeg,image/*" hidden />
-              </div>
-            </div>
-          </div>
-
-          <div class="field">
-            <span>Ícone Exclusivo (usado quando não houver sprites)</span>
-            <div id="pl-ed-icon-picker"></div>
-          </div>
-
-                    <label class="field">
-            <span>Descrição</span>
-            <textarea class="modal-textarea" id="pl-ed-desc" rows="2" placeholder="Aparência, história breve..."></textarea>
-          </label>
-
-          ${
-            isGM
-              ? `<label class="field">
-                   <span>Nota para o Mestre (oculta dos jogadores)</span>
-                   <textarea class="modal-textarea" id="pl-ed-notes" rows="2" placeholder="Ganchos de campanha, segredos..."></textarea>
-                 </label>`
-              : ''
-          }
-
-          <div class="field">
-            <span>Imagens Direcionais (alternam conforme o movimento)</span>
-            <div class="sprite-grid-4">
-              ${[
-                ['front', 'Frente'],
-                ['back', 'Costas'],
-                ['left', 'Esquerda'],
-                ['right', 'Direita']
-              ]
-                .map(
-                  ([dir, label]) => `
-                <div class="sprite-slot" data-dir="${dir}">
-                  <div class="sprite-preview" id="pl-sp-prev-${dir}"></div>
-                  <span class="sprite-label">${label}</span>
-                  <div class="sprite-actions">
-                    <button type="button" class="btn btn-primary btn-sm pl-sp-up" data-dir="${dir}">Subir</button>
-                    <button type="button" class="btn btn-danger-ghost btn-sm pl-sp-clr" data-dir="${dir}">${getUiIcon('close', 12)}</button>
-                  </div>
-                </div>`
-                )
-                .join('')}
-            </div>
-            <input type="file" id="pl-sprite-file" accept="image/*" hidden />
-          </div>
-        </div>
-
-        <!-- SUBABA 2: Vida & CA -->
-        <div class="tab-pane" data-pane="stats">
-          <div class="field-grid-2">
-            <label class="field">
-              <span>Vida Atual (HP)</span>
-              <input class="modal-input" id="pl-ed-hp" type="number" min="0" max="9999" />
-            </label>
-            <label class="field">
-              <span>Vida Máxima</span>
-              <input class="modal-input" id="pl-ed-maxhp" type="number" min="1" max="9999" />
-            </label>
-          </div>
+        <div class="field-grid-2">
           <label class="field">
-            <span>Classe de Armadura (CA)</span>
-            <input class="modal-input" id="pl-ed-ac" type="number" min="0" max="99" />
+            <span>Nome do Personagem</span>
+            <input class="modal-input" id="pl-cr-name" type="text" placeholder="Ex.: Lyra / Kaelen" />
           </label>
-          <p class="hint-text">Atributos, perícias, moedas, equipamentos e diário ficam acessíveis dentro da Ficha 5e ao abrir o pin do personagem.</p>
+          <label class="field">
+            <span>Tamanho (D&D 5e)</span>
+            <select id="pl-cr-size" class="modal-select">${sizeOptions}</select>
+          </label>
         </div>
 
-        <!-- SUBABA 3: Macros -->
-        <div class="tab-pane" data-pane="macros">
-          <div class="macro-add-box">
-            <label class="field">
-              <span>Nome da Habilidade / Ataque</span>
-              <input class="modal-input" id="pl-mac-name" type="text" placeholder="Ex.: Arco Longo" />
-            </label>
-            <div class="field-grid-2">
-              <label class="field">
-                <span>Rolagem (dados)</span>
-                <input class="modal-input" id="pl-mac-form" type="text" placeholder="Ex.: 1d20+6" />
-              </label>
-              <label class="field">
-                <span>Dano / Efeito (opcional)</span>
-                <input class="modal-input" id="pl-mac-dmg" type="text" placeholder="Ex.: 1d8+4" />
-              </label>
+        <label class="field field-inline">
+          <span>Cor do Pin</span>
+          <input type="color" id="pl-cr-color" />
+        </label>
+
+        <div class="quick-media-grid">
+          <div class="quick-media-slot">
+            <div class="sprite-preview doc-thumb-checkered" id="pl-cr-diag-prev">
+              <span class="thumb-empty">RETRATO</span>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" id="pl-btn-add-mac">${getUiIcon('plus', 13)}<span>Adicionar Macro</span></button>
+            <span class="sprite-label">Imagem para Conversa (opcional)</span>
+            <div class="sprite-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="pl-cr-diag-up">Subir</button>
+              <button type="button" class="btn btn-danger-ghost btn-sm" id="pl-cr-diag-clr" title="Remover">${getUiIcon('close', 12)}</button>
+            </div>
+            <input type="file" id="pl-cr-diag-file" accept="image/png,image/webp,image/jpeg,image/*" hidden />
           </div>
-          <div id="pl-macro-list" class="macro-editor-list"></div>
+
+          <div class="quick-media-slot">
+            <div class="sprite-preview doc-thumb-checkered" id="pl-cr-sp-prev">
+              <span class="thumb-empty">FRENTE</span>
+            </div>
+            <span class="sprite-label">Sprite do Mapa (opcional)</span>
+            <div class="sprite-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="pl-cr-sp-up">Subir</button>
+              <button type="button" class="btn btn-danger-ghost btn-sm" id="pl-cr-sp-clr" title="Remover">${getUiIcon('close', 12)}</button>
+            </div>
+            <input type="file" id="pl-cr-sp-file" accept="image/*" hidden />
+          </div>
         </div>
+
+        <p class="hint-text">Vida, CA, atributos, macros, outros 3 sprites e descrição ficam editáveis direto no pop-up assim que o personagem entrar no mapa.</p>
       </div>
 
-            <div class="modal-actions modal-actions-spread">
-        <div>${isEdit && isGM ? `<button class="btn btn-danger-ghost" id="pl-ed-delete">Excluir</button>` : ''}</div>
-        <div class="modal-actions-group">
-          <button class="btn btn-secondary" id="pl-ed-cancel">Cancelar</button>
-          <button class="btn btn-primary" id="pl-ed-save">${isEdit ? 'Salvar Alterações' : 'Criar Jogador'}</button>
-        </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="pl-cr-cancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="pl-cr-save">${getUiIcon('plus', 14)}<span>Criar e Abrir Ficha</span></button>
       </div>
     </div>
   `;
@@ -1305,55 +1414,27 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
 
-  root.querySelectorAll('.modal-tab').forEach((tabBtn) => {
-    tabBtn.onclick = () => {
-      const target = tabBtn.dataset.tab;
-      root.querySelectorAll('.modal-tab').forEach((b) => b.classList.toggle('active', b === tabBtn));
-      root.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === target));
-    };
-  });
+  const nameInput = document.getElementById('pl-cr-name');
+  const sizeSelect = document.getElementById('pl-cr-size');
+  const colorInput = document.getElementById('pl-cr-color');
 
-  const nameInput = document.getElementById('pl-ed-name');
-  const sizeSelect = document.getElementById('pl-ed-size');
-  const colorInput = document.getElementById('pl-ed-color');
-  const descInput = document.getElementById('pl-ed-desc');
-  const notesInput = document.getElementById('pl-ed-notes');
-  const hpInput = document.getElementById('pl-ed-hp');
-  const maxHpInput = document.getElementById('pl-ed-maxhp');
-  const acInput = document.getElementById('pl-ed-ac');
-
-  nameInput.value = isEdit ? pin.name : `Jogador ${(getSceneById(sceneId)?.pins?.length || 0) + 1}`;
-  sizeSelect.value = isEdit ? pin.sizeKey || 'medium' : 'medium';
-  colorInput.value = isEdit ? pin.color || '#2563eb' : '#2563eb';
+  nameInput.value = `Jogador ${(getSceneById(sceneId)?.pins?.length || 0) + 1}`;
+  sizeSelect.value = 'medium';
+  colorInput.value = '#2563eb';
   attachColorPicker(colorInput);
-  renderIconPicker(document.getElementById('pl-ed-icon-picker'), {
-    selectedId: draftIconId,
-    defaultCategory: 'npc',
-    onChange: (id) => (draftIconId = id)
-  });
 
-  if (descInput) descInput.value = isEdit ? pin.description || '' : '';
-  if (notesInput) notesInput.value = isEdit ? pin.gmNotes || '' : '';
-  hpInput.value = isEdit ? pin.hp ?? 20 : 20;
-  maxHpInput.value = isEdit ? pin.maxHp ?? 20 : 20;
-  acInput.value = isEdit ? pin.ac ?? 14 : 14;
-
-  // Preview da Imagem para Conversa
-  const diagPrev = document.getElementById('pl-ed-dialogue-prev');
-  const diagStatus = document.getElementById('pl-ed-dialogue-status');
-  const renderDialoguePrev = () => {
-    diagPrev.innerHTML = dialogueUrl ? `<img src="${dialogueUrl}" alt="" />` : `<span class="thumb-empty">RETRATO</span>`;
-    diagStatus.textContent = dialogueUrl
-      ? 'Retrato salvo (transparência .png preservada).'
-      : 'Usado nas caixas de conversa e no perfil do personagem.';
+  // Upload rápido do Retrato de Conversa
+  const diagPrev = document.getElementById('pl-cr-diag-prev');
+  const diagFile = document.getElementById('pl-cr-diag-file');
+  document.getElementById('pl-cr-diag-up').onclick = () => diagFile.click();
+  document.getElementById('pl-cr-diag-clr').onclick = () => {
+    draftDialogueId = null;
+    dialogueUrl = null;
+    diagPrev.innerHTML = `<span class="thumb-empty">RETRATO</span>`;
   };
-  renderDialoguePrev();
-
-  const diagInput = document.getElementById('input-upload-pl-dialogue');
-  document.getElementById('btn-upload-pl-dialogue').onclick = () => diagInput.click();
-  diagInput.onchange = async (e) => {
+  diagFile.onchange = async (e) => {
     const file = e.target.files?.[0];
-    diagInput.value = '';
+    diagFile.value = '';
     if (!file) return;
     try {
       const media = await processDialogueImage(file);
@@ -1361,43 +1442,22 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
       draftDialogueId = media.id;
       dialogueUrl = URL.createObjectURL(media.blob);
       tempUrls.push(dialogueUrl);
-      renderDialoguePrev();
-      showToast(`Imagem para conversa salva (${formatBytes(media.compressedSize)}).`);
+      diagPrev.innerHTML = `<img src="${dialogueUrl}" alt="" />`;
+      showToast(`Retrato pronto (${formatBytes(media.compressedSize)}).`);
     } catch {
-      showToast('Erro ao processar imagem para conversa.', 'error');
+      showToast('Erro ao processar retrato.', 'error');
     }
   };
-  document.getElementById('btn-clear-pl-dialogue').onclick = () => {
-    draftDialogueId = null;
-    dialogueUrl = null;
-    renderDialoguePrev();
+
+  // Upload rápido do Sprite Frontal
+  const spPrev = document.getElementById('pl-cr-sp-prev');
+  const spFile = document.getElementById('pl-cr-sp-file');
+  document.getElementById('pl-cr-sp-up').onclick = () => spFile.click();
+  document.getElementById('pl-cr-sp-clr').onclick = () => {
+    draftFrontSpriteId = null;
+    frontSpriteUrl = null;
+    spPrev.innerHTML = `<span class="thumb-empty">FRENTE</span>`;
   };
-
-  // Preview dos 4 sprites
-  const renderSprites = () => {
-    for (const dir of ['front', 'back', 'left', 'right']) {
-      const box = document.getElementById(`pl-sp-prev-${dir}`);
-      if (!box) continue;
-      box.innerHTML = previewUrls[dir]
-        ? `<img src="${previewUrls[dir]}" alt="" />`
-        : `<span class="thumb-empty">${dir.toUpperCase()}</span>`;
-    }
-  };
-  renderSprites();
-
-  const spFile = document.getElementById('pl-sprite-file');
-  let pendingDir = 'front';
-  root.querySelectorAll('.pl-sp-up').forEach((btn) => {
-    btn.onclick = () => { pendingDir = btn.dataset.dir; spFile.click(); };
-  });
-  root.querySelectorAll('.pl-sp-clr').forEach((btn) => {
-    btn.onclick = () => {
-      draftSprites[btn.dataset.dir] = null;
-      previewUrls[btn.dataset.dir] = null;
-      renderSprites();
-    };
-  });
-
   spFile.onchange = async (e) => {
     const file = e.target.files?.[0];
     spFile.value = '';
@@ -1405,63 +1465,14 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
     try {
       const media = await compressImage(file, { maxSide: 512, quality: 0.88 });
       await saveMediaRecord(media);
-      draftSprites[pendingDir] = media.id;
-      const url = URL.createObjectURL(media.blob);
-      previewUrls[pendingDir] = url;
-      tempUrls.push(url);
-      renderSprites();
-      showToast(`Sprite (${pendingDir}) salvo (${formatBytes(media.compressedSize)}).`);
+      draftFrontSpriteId = media.id;
+      frontSpriteUrl = URL.createObjectURL(media.blob);
+      tempUrls.push(frontSpriteUrl);
+      spPrev.innerHTML = `<img src="${frontSpriteUrl}" alt="" />`;
+      showToast(`Sprite pronto (${formatBytes(media.compressedSize)}).`);
     } catch {
       showToast('Erro ao processar sprite.', 'error');
     }
-  };
-
-  // Lista de Macros
-  const macListEl = document.getElementById('pl-macro-list');
-  const renderMacros = () => {
-    macListEl.innerHTML = '';
-    if (!draftMacros.length) {
-      macListEl.innerHTML = `<p class="hint-text">Nenhuma macro cadastrada.</p>`;
-      return;
-    }
-    draftMacros.forEach((m, idx) => {
-      const row = document.createElement('div');
-      row.className = 'scene-item';
-      row.innerHTML = `
-        <div class="macro-row-info">
-          <strong></strong>
-          <span class="hint-text"></span>
-        </div>
-        <div class="scene-item-actions">
-          <button type="button" class="mini-btn pl-mac-test" title="Testar">${getUiIcon('d20', 13)}</button>
-          <button type="button" class="mini-btn pl-mac-del" title="Remover">${getUiIcon('close', 12)}</button>
-        </div>
-      `;
-      row.querySelector('strong').textContent = m.name;
-      row.querySelector('.hint-text').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
-      row.querySelector('.pl-mac-test').onclick = () => triggerMacroRoll(nameInput.value || 'Jogador', m);
-      row.querySelector('.pl-mac-del').onclick = () => {
-        draftMacros.splice(idx, 1);
-        renderMacros();
-      };
-      macListEl.appendChild(row);
-    });
-  };
-  renderMacros();
-
-  document.getElementById('pl-btn-add-mac').onclick = () => {
-    const mName = document.getElementById('pl-mac-name').value.trim();
-    const mForm = document.getElementById('pl-mac-form').value.trim();
-    const mDmg = document.getElementById('pl-mac-dmg').value.trim();
-    if (!mName) {
-      showToast('Dê um nome para a macro.', 'error');
-      return;
-    }
-    draftMacros.push({ id: `mac_${Date.now()}`, name: mName, formula: mForm, damage: mDmg });
-    document.getElementById('pl-mac-name').value = '';
-    document.getElementById('pl-mac-form').value = '';
-    document.getElementById('pl-mac-dmg').value = '';
-    renderMacros();
   };
 
   const close = () => {
@@ -1471,86 +1482,58 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
     root.innerHTML = '';
   };
 
-  document.getElementById('pl-ed-cancel').onclick = close;
+  document.getElementById('pl-cr-cancel').onclick = close;
 
-  const delBtn = document.getElementById('pl-ed-delete');
-  if (delBtn) {
-    delBtn.onclick = async () => {
-      close();
-      const ok = await showModalConfirm({
-        title: 'Excluir Personagem',
-        message: `Remover "${pin.name}" (incluindo ficha, mochila e diário) deste mapa?`,
-        confirmText: 'Excluir'
-      });
-      if (ok) {
-        removePin(sceneId, pin.id);
-        board.requestRender();
-        showToast(`"${pin.name}" removido.`);
-      }
-    };
-  }
+  const createNow = () => {
+    const sc = getSceneById(sceneId);
+    const jitterX = (Math.random() - 0.5) * 90;
+    const jitterY = (Math.random() - 0.5) * 90;
+    const spawnX = position?.x ?? Math.max(40, Math.min((sc?.width || 800) - 40, (sc?.width || 800) / 2 + jitterX));
+    const spawnY = position?.y ?? Math.max(40, Math.min((sc?.height || 600) - 40, (sc?.height || 600) / 2 + jitterY));
 
-    document.getElementById('pl-ed-save').onclick = () => {
-    const maxHp = Math.max(1, Number(maxHpInput.value) || 20);
-    const hp = Math.max(0, Math.min(maxHp, Number(hpInput.value) || 0));
-    const payload = {
+    const created = addPlayerPin(sceneId, {
       name: nameInput.value.trim() || 'Personagem',
       roleTag: 'player',
       sizeKey: sizeSelect.value,
       color: colorInput.value,
-      description: descInput ? descInput.value.trim() : '',
-      gmNotes: notesInput ? notesInput.value.trim() : (isEdit ? pin.gmNotes || '' : ''),
-      iconId: draftIconId,
+      description: '',
+      gmNotes: '',
+      iconId: 'star',
       dialogueImageId: draftDialogueId,
-      sprites: { ...draftSprites },
-      hp,
-      maxHp,
-      ac: Math.max(0, Number(acInput.value) || 12),
-      macros: draftMacros.map((m) => ({ ...m })),
+      sprites: { front: draftFrontSpriteId, back: null, left: null, right: null },
+      x: spawnX,
+      y: spawnY,
+      hp: 20,
+      maxHp: 20,
+      ac: 14,
+      macros: [],
+      sheet: createDefaultDnd5eSheet(),
       hidden: false
-    };
+    });
 
-    let savedPin = pin;
-    if (isEdit) {
-      updatePin(sceneId, pin.id, payload);
-      showToast(`Personagem "${payload.name}" atualizado.`);
-    } else {
-      const sc = getSceneById(sceneId);
-      const jitterX = (Math.random() - 0.5) * 90;
-      const jitterY = (Math.random() - 0.5) * 90;
-      const spawnX = position?.x ?? Math.max(40, Math.min((sc?.width || 800) - 40, (sc?.width || 800) / 2 + jitterX));
-      const spawnY = position?.y ?? Math.max(40, Math.min((sc?.height || 600) - 40, (sc?.height || 600) / 2 + jitterY));
+    if (created) {
+      if (isGM) setSelectedPin(created.id);
+      else setActivePlayerPin(created.id);
 
-      const created = addPlayerPin(sceneId, {
-        ...payload,
-        x: spawnX,
-        y: spawnY,
-        sheet: createDefaultDnd5eSheet()
-      });
-      savedPin = created;
-      if (created) {
-        if (isGM) setSelectedPin(created.id);
-        else setActivePlayerPin(created.id);
-      }
-      showToast(`Personagem "${payload.name}" criado com Ficha 5e!`);
+      const mediaIds = [draftDialogueId, draftFrontSpriteId].filter(Boolean);
+      window.dispatchEvent(new CustomEvent('vtt:player-pin-saved', { detail: { sceneId, pin: created, mediaIds } }));
     }
-
-    const mediaIds = [
-      draftDialogueId,
-      ...Object.values(draftSprites)
-    ].filter(Boolean);
-    window.dispatchEvent(new CustomEvent('vtt:player-pin-saved', { detail: { sceneId, pin: savedPin, mediaIds } }));
 
     close();
     board.requestRender();
+    showToast(`Personagem "${created?.name || 'Jogador'}" pronto!`);
 
-    // Ao criar pelo lado do Jogador, já abre a Ficha 5e para preenchimento
-    if (!isGM && !isEdit && savedPin) {
-      openPlayerHub({ pin: savedPin, sceneId, board, initialTab: 'sheet' });
+    if (created) {
+      openPlayerHub({ pin: created, sceneId, board, initialTab: 'sheet' });
     }
   };
 
-    nameInput.focus();
+  document.getElementById('pl-cr-save').onclick = createNow;
+  nameInput.onkeydown = (e) => {
+    if (e.key === 'Enter') createNow();
+  };
+
+  nameInput.focus();
   nameInput.select();
 }
 
@@ -1596,7 +1579,7 @@ export async function openPlayerJoinModal({ sceneId, board }) {
       <div class="modal-scroll-body">
         <div class="mp-card">
           <div class="dnd-card-title">${getUiIcon('plus', 14)}<span>Criar Novo Personagem</span></div>
-          <p class="hint-text">Crie seu próprio Pin no mapa com sprites direcionais, retrato de conversa, Ficha 5e automática, mochila e diário de campanha.</p>
+          <p class="hint-text">Crie seu Pin em poucos segundos com Ficha 5e automática, mochila, diário e edição de sprites direto no pop-up.</p>
           <button type="button" class="btn btn-primary" id="pl-join-create">${getUiIcon('plus', 14)}<span>Criar Novo Personagem</span></button>
         </div>
 
@@ -1664,4 +1647,3 @@ export async function openPlayerJoinModal({ sceneId, board }) {
   };
 }
 // FIM DO PLAYERS.JS
-
