@@ -175,12 +175,27 @@ async function getMediaPreviewUrl(id) {
   return rec?.blob ? URL.createObjectURL(rec.blob) : null;
 }
 
+let activePlayerHubCleanup = null;
+
+function getOrCreatePlayerPopupRoot() {
+  let el = document.getElementById('player-hub-popup');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'player-hub-popup';
+    el.className = 'player-hub-popup hidden';
+    el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
 /**
- * Hub Completo do Jogador: Ficha Automática D&D 5e (2014) | Inventário | Diário | Perfil & Macros.
+ * Hub Completo do Jogador em janela pop-up flutuante (não bloqueia o mapa nem cobre o pin).
  */
 export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' }) {
+  if (activePlayerHubCleanup) activePlayerHubCleanup();
   ensurePlayerData(pin);
-  const root = document.getElementById('modal-root');
+  const root = getOrCreatePlayerPopupRoot();
   const isGM = state.role === 'gm';
   const tempUrls = [];
 
@@ -206,9 +221,10 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     }
   }
 
+    root.classList.remove('minimized');
   root.innerHTML = `
-    <div class="modal-card modal-card-xl">
-      <div class="pin-viewer-header">
+    <div class="modal-card player-hub-card">
+      <div class="pin-viewer-header player-hub-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">
         <div class="pin-avatar" style="border-color:${pin.color || '#2563eb'}; background:${pin.color || '#2563eb'}22;">
           ${headerImg ? `<img src="${headerImg}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#2563eb'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`}
         </div>
@@ -220,6 +236,10 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
             <span class="mini-badge">${sizeLabel}</span>
             ${combatPos > 0 ? `<span class="mini-badge badge-lock">Combate #${combatPos}</span>` : ''}
           </div>
+        </div>
+        <div class="player-hub-win-controls">
+          <button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">${getUiIcon('minus', 14)}</button>
+          <button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">${getUiIcon('close', 14)}</button>
         </div>
       </div>
 
@@ -964,14 +984,97 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   const gmNotesEl = document.getElementById('pl-view-gm-notes');
   if (gmNotesEl) gmNotesEl.textContent = pin.gmNotes;
 
-  const close = () => {
-    tempUrls.forEach((u) => URL.revokeObjectURL(u));
-    root.classList.add('hidden');
-    root.setAttribute('aria-hidden', 'true');
-    root.innerHTML = '';
+    // Posiciona o pop-up no lado oposto ao pin para nunca tampá-lo no mapa
+  const positionPopup = () => {
+    const isSmall = window.innerWidth <= 640;
+    const popW = root.offsetWidth || Math.min(isSmall ? 350 : 410, window.innerWidth - 20);
+    let initLeft = window.innerWidth - popW - 14;
+    let initTop = 68;
+
+    if (!isSmall && board && typeof board.worldToScreen === 'function') {
+      const pinScreen = board.worldToScreen(pin.x, pin.y);
+      if (pinScreen.x > window.innerWidth * 0.5) {
+        const sidebarEl = document.getElementById('sidebar');
+        const sidebarW = isGM && sidebarEl && sidebarEl.offsetWidth > 0 && !sidebarEl.classList.contains('collapsed')
+          ? sidebarEl.offsetWidth
+          : 0;
+        initLeft = sidebarW + 14;
+      }
+    } else if (isSmall) {
+      initLeft = Math.round((window.innerWidth - popW) / 2);
+      initTop = Math.max(64, Math.round(window.innerHeight * 0.34));
+    }
+
+    root.style.left = `${Math.max(8, Math.min(window.innerWidth - popW - 8, Math.round(initLeft)))}px`;
+    root.style.top = `${Math.max(60, Math.min(window.innerHeight - 80, Math.round(initTop)))}px`;
+  };
+  positionPopup();
+
+  // Arraste fluido da janela pelo cabeçalho (PC e toque no tablet/celular)
+  const dragHandle = document.getElementById('pl-hub-drag-handle');
+  let dragging = false;
+  let dragOffX = 0;
+  let dragOffY = 0;
+
+  const onDragStart = (e) => {
+    if (e.target.closest('button')) return;
+    dragging = true;
+    const rect = root.getBoundingClientRect();
+    dragOffX = e.clientX - rect.left;
+    dragOffY = e.clientY - rect.top;
+    dragHandle.setPointerCapture?.(e.pointerId);
   };
 
+  const onDragMove = (e) => {
+    if (!dragging) return;
+    const maxL = Math.max(8, window.innerWidth - root.offsetWidth - 8);
+    const maxT = Math.max(60, window.innerHeight - 64);
+    root.style.left = `${Math.max(8, Math.min(maxL, Math.round(e.clientX - dragOffX)))}px`;
+    root.style.top = `${Math.max(60, Math.min(maxT, Math.round(e.clientY - dragOffY)))}px`;
+  };
+
+  const onDragEnd = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    dragHandle.releasePointerCapture?.(e.pointerId);
+  };
+
+  const clampOnResize = () => {
+    const maxL = Math.max(8, window.innerWidth - root.offsetWidth - 8);
+    const maxT = Math.max(60, window.innerHeight - 64);
+    const curL = parseFloat(root.style.left) || 14;
+    const curT = parseFloat(root.style.top) || 68;
+    root.style.left = `${Math.max(8, Math.min(maxL, Math.round(curL)))}px`;
+    root.style.top = `${Math.max(60, Math.min(maxT, Math.round(curT)))}px`;
+  };
+
+  dragHandle.addEventListener('pointerdown', onDragStart);
+  dragHandle.addEventListener('pointermove', onDragMove);
+  dragHandle.addEventListener('pointerup', onDragEnd);
+  dragHandle.addEventListener('pointercancel', onDragEnd);
+  window.addEventListener('resize', clampOnResize);
+
+  const minBtn = document.getElementById('pl-hub-minimize');
+  minBtn.onclick = () => {
+    const minimized = root.classList.toggle('minimized');
+    minBtn.innerHTML = getUiIcon(minimized ? 'plus' : 'minus', 14);
+    minBtn.title = minimized ? 'Expandir janela' : 'Minimizar janela';
+    clampOnResize();
+  };
+
+  const close = () => {
+    window.removeEventListener('resize', clampOnResize);
+    tempUrls.forEach((u) => URL.revokeObjectURL(u));
+    root.classList.add('hidden');
+    root.classList.remove('minimized');
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = '';
+    if (activePlayerHubCleanup === close) activePlayerHubCleanup = null;
+  };
+  activePlayerHubCleanup = close;
+
   document.getElementById('pl-hub-close').onclick = close;
+  document.getElementById('pl-hub-close-top').onclick = close;
 
     const editBtn = document.getElementById('pl-hub-edit');
   if (editBtn) {
