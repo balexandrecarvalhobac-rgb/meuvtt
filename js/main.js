@@ -22,6 +22,7 @@ import { initUI, showToast } from './modules/ui.js';
 import { openPinViewer, openPinEditor } from './modules/pins.js';
 import { openNpcViewer, openNpcEditor } from './modules/npcs.js';
 import { openDocumentViewer, openDocumentEditor } from './modules/documents.js';
+import { openPlayerHub, openPlayerEditor } from './modules/players.js';
 let saveTimer = null;
 
 function scheduleAutoSave() {
@@ -49,11 +50,13 @@ async function bootstrap() {
         ? `Célula: Col ${cell.col}, Lin ${cell.row}`
         : 'Célula: —';
     },
-            onPlacePin: (mode, worldPos) => {
+                onPlacePin: (mode, worldPos) => {
       if (ui) ui.syncPlacementUI(null);
       const scene = getActiveScene();
       if (!scene) return;
-      if (mode === 'npc') {
+      if (mode === 'player') {
+        openPlayerEditor({ mode: 'create', sceneId: scene.id, position: worldPos, board });
+      } else if (mode === 'npc') {
         openNpcEditor({ mode: 'create', sceneId: scene.id, position: worldPos, board });
       } else if (mode === 'document') {
         openDocumentEditor({ mode: 'create', sceneId: scene.id, position: worldPos, board });
@@ -65,9 +68,15 @@ async function bootstrap() {
       const scene = getActiveScene();
       if (!scene) return;
       const openByType = () => {
-        if (pin.type === 'npc') openNpcViewer({ pin, sceneId: scene.id, board });
-        else if (pin.type === 'document') openDocumentViewer({ pin, sceneId: scene.id, board });
-        else openPinViewer({ pin, sceneId: scene.id, board });
+        if (pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player')) {
+          openPlayerHub({ pin, sceneId: scene.id, board });
+        } else if (pin.type === 'npc') {
+          openNpcViewer({ pin, sceneId: scene.id, board });
+        } else if (pin.type === 'document') {
+          openDocumentViewer({ pin, sceneId: scene.id, board });
+        } else {
+          openPinViewer({ pin, sceneId: scene.id, board });
+        }
       };
       if (state.role === 'gm') {
         if (state.selectedPinId === pin.id) {
