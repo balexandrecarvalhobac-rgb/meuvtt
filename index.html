@@ -197,7 +197,7 @@
   <div id="modal-root" class="modal-backdrop hidden" aria-hidden="true"></div>
   <div id="toast-root" class="toast-container"></div>
 
-    <script type="module">
+      <script>
     function showVttError(msg) {
       let box = document.getElementById('vtt-error-box');
       if (!box) {
@@ -208,9 +208,15 @@
       }
       box.textContent += (box.textContent ? '\n---\n' : 'ERRO NO VTT:\n') + msg;
     }
-    window.addEventListener('error', (e) => showVttError(`${e.message} (${e.filename}:${e.lineno})`));
-    window.addEventListener('unhandledrejection', (e) => showVttError(String(e.reason?.stack || e.reason)));
-    import('./js/main.js').catch((err) => showVttError(String(err?.stack || err)));
+    window.addEventListener('error', (e) => {
+      const file = (e.filename || '').split('/').slice(-2).join('/');
+      showVttError(`${e.message}\nArquivo: ${file} | Linha: ${e.lineno}, Coluna: ${e.colno}`);
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      showVttError(String(e.reason?.stack || e.reason));
+    });
+  </script>
+  <script type="module" src="./js/main.js"></script>
   </script>
 </body>
 </html>
