@@ -120,6 +120,9 @@ function buildSanitizedProjectForPlayers() {
       .map((pin) => {
         const clean = { ...pin };
         delete clean.gmNotes;
+        if (clean.type === 'npc' && clean.roleTag !== 'player') {
+          delete clean.sheet;
+        }
         return clean;
       })
   }));
@@ -442,6 +445,14 @@ function handleHostIncoming(conn, msg) {
     return;
   }
 
+    if (msg.type === 'CHAT_MSG' || msg.type === 'CHAT_ROLL') {
+    if (msg.entry) {
+      window.dispatchEvent(new CustomEvent('vtt:chat-incoming', { detail: { entry: msg.entry } }));
+      broadcastFromHost(msg, senderId);
+    }
+    return;
+  }
+
   if (msg.type === 'DICE_ROLL') {
     if (msg.text) {
       showToast(msg.text);
@@ -635,6 +646,11 @@ async function handleGuestIncoming(msg) {
 
   if (msg.type === 'PIN_STATS') {
     applyRemotePinStats(msg);
+    return;
+  }
+
+    if ((msg.type === 'CHAT_MSG' || msg.type === 'CHAT_ROLL') && msg.entry) {
+    window.dispatchEvent(new CustomEvent('vtt:chat-incoming', { detail: { entry: msg.entry } }));
     return;
   }
 
@@ -1128,6 +1144,18 @@ export function initMultiplayer(board) {
       facing: pin.facing || null
     };
 
+    if (net.mode === 'host') {
+      broadcastFromHost(packet);
+    } else if (net.mode === 'guest') {
+      safeSend(net.hostConn, packet);
+    }
+  });
+
+    window.addEventListener('vtt:chat-send', (ev) => {
+    if (net.status !== 'online') return;
+    const { kind, entry } = ev.detail || {};
+    if (!entry || entry.secret) return;
+    const packet = { type: kind === 'roll' ? 'CHAT_ROLL' : 'CHAT_MSG', entry };
     if (net.mode === 'host') {
       broadcastFromHost(packet);
     } else if (net.mode === 'guest') {
