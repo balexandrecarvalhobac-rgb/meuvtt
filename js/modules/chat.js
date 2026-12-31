@@ -235,12 +235,179 @@ function animate3DDiceStage(visualDice = []) {
     stage.appendChild(more);
   }
 
-  chatState.animTimer = setTimeout(() => {
+    chatState.animTimer = setTimeout(() => {
     stage.querySelectorAll('.rolling').forEach((el) => {
       el.classList.remove('rolling');
       el.classList.add('settled');
     });
   }, 680);
+}
+
+let boardDiceFadeTimer = null;
+let boardDiceClearTimer = null;
+
+function getOrCreateBoardDiceOverlay() {
+  let el = document.getElementById('board-dice-overlay');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'board-dice-overlay';
+    el.className = 'board-dice-overlay hidden';
+    el.setAttribute('aria-hidden', 'true');
+    const stageHost = document.querySelector('.board-stage') || document.body;
+    stageHost.appendChild(el);
+  }
+  return el;
+}
+
+/**
+ * Lança os dados 3D pela tela, quicando até cair no meio do cenário com o resultado para cima.
+ */
+function animateBoard3DDice(visualDice = [], entry = null) {
+  if (!visualDice.length) return;
+  const overlay = getOrCreateBoardDiceOverlay();
+
+  clearTimeout(boardDiceFadeTimer);
+  clearTimeout(boardDiceClearTimer);
+
+  overlay.classList.remove('hidden', 'fading-out');
+  overlay.innerHTML = '';
+
+  const cluster = document.createElement('div');
+  cluster.className = 'board-dice-cluster';
+  overlay.appendChild(cluster);
+
+  const maxShow = 8;
+  const shown = visualDice.slice(0, maxShow);
+  const overflow = visualDice.length - shown.length;
+
+  const hostW = overlay.clientWidth || window.innerWidth;
+  const hostH = overlay.clientHeight || window.innerHeight;
+  const cols = shown.length <= 4 ? shown.length : Math.ceil(shown.length / 2);
+  const rows = Math.ceil(shown.length / cols);
+  const gapX = hostW < 520 ? 64 : 84;
+  const gapY = hostW < 520 ? 68 : 84;
+  const throwDir = Math.random() < 0.5 ? 1 : -1;
+
+  shown.forEach((d, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const itemsInRow = row === rows - 1 ? shown.length - row * cols : cols;
+
+    const jitterX = Math.round((Math.random() - 0.5) * 14);
+    const jitterY = Math.round((Math.random() - 0.5) * 12);
+    const landX = Math.round((col - (itemsInRow - 1) / 2) * gapX + jitterX);
+    const landY = Math.round((row - (rows - 1) / 2) * gapY - 14 + jitterY);
+
+    const startX = Math.round(throwDir * Math.min(480, hostW * 0.48) + (Math.random() - 0.5) * 110);
+    const startY = Math.round(Math.min(260, hostH * 0.34) + (Math.random() - 0.5) * 90);
+    const finalTilt = Math.round((Math.random() - 0.5) * 24);
+    const delayMs = i * 70;
+
+    const mover = document.createElement('div');
+    mover.className = 'board-die-mover';
+    mover.style.setProperty('--sx', startX + 'px');
+    mover.style.setProperty('--sy', startY + 'px');
+    mover.style.setProperty('--ex', landX + 'px');
+    mover.style.setProperty('--ey', landY + 'px');
+    mover.style.setProperty('--delay', delayMs + 'ms');
+    mover.style.setProperty('--tilt', finalTilt + 'deg');
+
+    const stateCls =
+      (d.crit ? ' is-crit' : '') +
+      (d.fumble ? ' is-fumble' : '') +
+      (d.kept === false ? ' is-dropped' : '');
+
+    let dieHtml = '';
+    if (d.sides === 6) {
+      const f1 = d.value;
+      const f2 = (d.value % 6) + 1;
+      const f3 = ((d.value + 1) % 6) + 1;
+      const f4 = ((d.value + 2) % 6) + 1;
+      const f5 = ((d.value + 3) % 6) + 1;
+      const f6 = ((d.value + 4) % 6) + 1;
+      dieHtml =
+        '<div class="board-die-cube' + stateCls + '">' +
+          '<div class="bd-cube-face bd-front">' + f1 + '</div>' +
+          '<div class="bd-cube-face bd-back">' + f6 + '</div>' +
+          '<div class="bd-cube-face bd-right">' + f2 + '</div>' +
+          '<div class="bd-cube-face bd-left">' + f5 + '</div>' +
+          '<div class="bd-cube-face bd-top">' + f3 + '</div>' +
+          '<div class="bd-cube-face bd-bottom">' + f4 + '</div>' +
+        '</div>';
+    } else if (d.sides === 2) {
+      const backVal = d.value === 1 ? 2 : 1;
+      dieHtml =
+        '<div class="board-die-coin' + stateCls + '">' +
+          '<div class="bd-coin-face bd-coin-front">' + d.value + '</div>' +
+          '<div class="bd-coin-face bd-coin-back">' + backVal + '</div>' +
+        '</div>';
+    } else {
+      const svg = getPolyhedronSvg(d.sides);
+      dieHtml =
+        '<div class="board-die-poly' + stateCls + '">' +
+          '<div class="bd-poly-layer bd-poly-back"><svg viewBox="0 0 100 100" aria-hidden="true">' + svg + '</svg></div>' +
+          '<div class="bd-poly-layer bd-poly-mid"><svg viewBox="0 0 100 100" aria-hidden="true">' + svg + '</svg></div>' +
+          '<div class="bd-poly-layer bd-poly-front">' +
+            '<svg viewBox="0 0 100 100" aria-hidden="true">' + svg + '</svg>' +
+            '<span class="bd-poly-val">' + d.value + '</span>' +
+          '</div>' +
+        '</div>';
+    }
+
+    mover.innerHTML =
+      '<div class="board-die-shadow"></div>' +
+      '<div class="board-die-bouncer">' + dieHtml + '</div>' +
+      '<span class="board-die-tag">D' + d.sides + '</span>';
+
+    cluster.appendChild(mover);
+  });
+
+  // Card de resumo do resultado que aparece logo abaixo dos dados no centro do cenário
+  if (entry) {
+    const banner = document.createElement('div');
+    const bannerTone = entry.hasCrit ? ' crit' : entry.hasFumble ? ' fumble' : '';
+    banner.className = 'board-dice-banner glass' + bannerTone;
+    banner.style.setProperty('--banner-y', Math.round((rows * gapY) / 2 + 34) + 'px');
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'bd-banner-title';
+    const extraTxt = overflow > 0 ? ' (+' + overflow + ' dados)' : '';
+    titleSpan.textContent =
+      (entry.speaker || 'Mesa') + ' • ' + (entry.label || entry.formula || 'Rolagem') + extraTxt;
+
+    const totalStrong = document.createElement('strong');
+    totalStrong.className = 'bd-banner-total';
+    totalStrong.textContent = String(entry.total ?? 0);
+
+    banner.appendChild(titleSpan);
+    banner.appendChild(totalStrong);
+
+    if (entry.damageResult) {
+      const dmgBadge = document.createElement('span');
+      dmgBadge.className = 'bd-banner-dmg';
+      dmgBadge.textContent = 'Dano: ' + entry.damageResult.total;
+      banner.appendChild(dmgBadge);
+    }
+    if (entry.secret) {
+      const secBadge = document.createElement('span');
+      secBadge.className = 'bd-banner-secret';
+      secBadge.textContent = 'Só Mestre';
+      banner.appendChild(secBadge);
+    }
+
+    overlay.appendChild(banner);
+  }
+
+  // Mantém os dados visíveis no cenário por 3,8s e depois desaparece suavemente
+  boardDiceFadeTimer = setTimeout(() => {
+    overlay.classList.add('fading-out');
+  }, 3800);
+
+  boardDiceClearTimer = setTimeout(() => {
+    overlay.classList.add('hidden');
+    overlay.classList.remove('fading-out');
+    overlay.innerHTML = '';
+  }, 4350);
 }
 
 function syncUnreadBadge() {
@@ -427,8 +594,9 @@ function appendEntry(entry, { broadcast = true, animate3d = false } = {}) {
 
   renderChatFeed();
 
-  if (animate3d && entry.kind === 'roll' && Array.isArray(entry.visualDice) && entry.visualDice.length) {
+    if (animate3d && entry.kind === 'roll' && Array.isArray(entry.visualDice) && entry.visualDice.length) {
     animate3DDiceStage(entry.visualDice);
+    animateBoard3DDice(entry.visualDice, entry);
   }
 
   if (broadcast && !entry.secret) {
@@ -601,9 +769,14 @@ export function initChat() {
 
       <!-- BANDEJA DE DADOS 3D -->
       <div class="dice-tray-section" id="dice-tray-section">
-        <button type="button" class="dice-tray-header" id="btn-toggle-tray">
-          <span>${getUiIcon('d20', 13)} Bandeja de Dados 3D</span>
-          <span class="dice-tray-preview" id="dice-tray-preview">1D20</span>
+      <button type="button" class="dice-tray-header" id="btn-toggle-tray" aria-expanded="true" title="Clique para minimizar ou expandir a bandeja de dados">
+          <span class="dice-tray-title">${getUiIcon('d20', 13)} Bandeja de Dados 3D</span>
+          <span class="dice-tray-header-right">
+            <span class="dice-tray-preview" id="dice-tray-preview">1D20</span>
+            <span class="dice-tray-min-pill" id="dice-tray-min-pill">
+              ${getUiIcon('minus', 11)}<span>Minimizar</span>
+            </span>
+          </span>
         </button>
 
         <div class="dice-tray-body" id="dice-tray-body">
@@ -697,9 +870,17 @@ export function initChat() {
 
   // Recolher/expandir bandeja 3D
   const trayBody = document.getElementById('dice-tray-body');
-  document.getElementById('btn-toggle-tray').onclick = () => {
+  const trayToggleBtn = document.getElementById('btn-toggle-tray');
+  const trayMinPill = document.getElementById('dice-tray-min-pill');
+  trayToggleBtn.onclick = () => {
     chatState.trayOpen = !chatState.trayOpen;
     trayBody.classList.toggle('hidden', !chatState.trayOpen);
+    trayToggleBtn.setAttribute('aria-expanded', String(chatState.trayOpen));
+    if (trayMinPill) {
+      trayMinPill.innerHTML = chatState.trayOpen
+        ? getUiIcon('minus', 11) + '<span>Minimizar</span>'
+        : getUiIcon('plus', 11) + '<span>Expandir</span>';
+    }
   };
 
   // Controles de quantidade, modificador e vantagem
