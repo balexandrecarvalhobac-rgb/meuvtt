@@ -207,6 +207,7 @@ export function addLocalPin(parentSceneId, config) {
     password: config.password || '',
     effect: config.effect || 'float',
     isOpen: Boolean(config.isOpen),
+    hidden: Boolean(config.hidden),
     targetSceneId: subScene.id
   };
 
@@ -307,7 +308,8 @@ export function addNpcPin(sceneId, config) {
     ac: Number(config.ac ?? 12),
     macros: Array.isArray(config.macros) ? config.macros : [],
     recruitable: Boolean(config.recruitable),
-    recruited: Boolean(config.recruited)
+    recruited: Boolean(config.recruited),
+    hidden: config.roleTag === 'player' ? false : Boolean(config.hidden)
   };
 
   if (!Array.isArray(scene.pins)) scene.pins = [];
@@ -374,7 +376,8 @@ export function addDocumentPin(sceneId, config) {
     description: config.description || '',
     imageId: config.imageId || null,
     hideAfterCollect: Boolean(config.hideAfterCollect),
-    collected: false
+    collected: false,
+    hidden: Boolean(config.hidden)
   };
 
   if (!Array.isArray(scene.pins)) scene.pins = [];
