@@ -40,6 +40,7 @@ export const state = {
   selectedPinId: null,
   lastMovedPlayerId: null,
   combat: { order: [], turnIndex: 0 },
+  inventory: [],
   scenes: [],
   sheets: [] // Reservado para o módulo de fichas genéricas
 };
@@ -77,14 +78,16 @@ export function hydrateProject(data) {
     state.activeSceneId = state.scenes.some((s) => s.id === data.activeSceneId)
       ? data.activeSceneId
       : state.scenes[0].id;
-    state.sheets = Array.isArray(data.sheets) ? data.sheets : [];
+        state.sheets = Array.isArray(data.sheets) ? data.sheets : [];
     state.combat = data.combat?.order ? data.combat : { order: [], turnIndex: 0 };
+    state.inventory = Array.isArray(data.inventory) ? data.inventory : [];
   } else {
     const initial = createDefaultScene('Mapa Principal');
     state.scenes = [initial];
     state.activeSceneId = initial.id;
     state.sheets = [];
     state.combat = { order: [], turnIndex: 0 };
+    state.inventory = [];
   }
   state.selectedPinId = null;
   notify('hydrate');
@@ -142,6 +145,7 @@ export function getSerializableProject() {
     version: state.version,
     activeSceneId: state.activeSceneId,
     combat: state.combat,
+    inventory: state.inventory,
     scenes: state.scenes,
     sheets: state.sheets
   };
