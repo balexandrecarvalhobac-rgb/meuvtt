@@ -477,3 +477,12 @@ export function setActivePlayerPin(pinId) {
   state.activePlayerPinId = pinId || null;
   notify('selection');
 }
+export function isPlayerCharacterPin(pin) {
+  return Boolean(pin && (pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player')));
+}
+
+export function isOwnPlayerPin(pin) {
+  if (!isPlayerCharacterPin(pin)) return false;
+  if (state.role === 'gm') return true;
+  return Boolean(state.activePlayerPinId && pin.id === state.activePlayerPinId);
+}
