@@ -21,8 +21,16 @@ import { attachColorPicker } from './colorpicker.js';
 
 const docImageCache = new Map();
 
-function getDocWorldRadius(zoom) {
-  return 22 / Math.max(0.45, Math.min(1.8, zoom || 1));
+function getDocGridMetrics(grid) {
+  const cell = Math.max(24, grid?.size || 70);
+  const gridType = grid?.type || 'square-flat';
+  const isHex = gridType === 'hex-flat' || gridType === 'hex-iso';
+  // Metade de uma célula padrão de 1,5m (quadrado: 0.5; hexágono: 0.5 * 0.866)
+  const boxSize = cell * (isHex ? 0.433 : 0.5);
+  return {
+    boxSize,
+    radius: boxSize / 2
+  };
 }
 
 function getCachedDocImage(imageId, onReady) {
@@ -130,7 +138,8 @@ async function getDocPreviewUrl(imageId) {
 export function hitTestDocumentPin(worldX, worldY, scene, zoom) {
   const docs = (scene?.pins || []).filter((p) => p.type === 'document');
   if (!docs.length) return null;
-  const hitR = getDocWorldRadius(zoom) * 1.25;
+  const { radius } = getDocGridMetrics(scene?.grid);
+  const hitR = Math.max(radius * 1.25, 14 / Math.max(0.4, zoom || 1));
 
   for (let i = docs.length - 1; i >= 0; i--) {
     const pin = docs[i];
@@ -143,7 +152,7 @@ export function hitTestDocumentPin(worldX, worldY, scene, zoom) {
 export function drawDocumentPins(ctx, scene, zoom, role, onImageReady) {
   const docs = (scene?.pins || []).filter((p) => p.type === 'document');
   if (!docs.length) return;
-  const r = getDocWorldRadius(zoom);
+  const { boxSize, radius: r } = getDocGridMetrics(scene?.grid);
 
   for (const pin of docs) {
     if (role !== 'gm' && pin.hideAfterCollect && pin.collected) continue;
@@ -160,22 +169,21 @@ export function drawDocumentPins(ctx, scene, zoom, role, onImageReady) {
     const customImg = pin.imageId ? getCachedDocImage(pin.imageId, onImageReady) : null;
 
     if (customImg) {
-      // Desenha a própria imagem do documento (respeitando transparência .png e proporção)
-      const maxBox = r * 2.5;
-      const scale = Math.min(maxBox / customImg.width, maxBox / customImg.height);
+      // Imagem sempre proporcional à metade de um grid de 1,5m (preservando .png)
+      const scale = Math.min(boxSize / customImg.width, boxSize / customImg.height);
       const dw = customImg.width * scale;
       const dh = customImg.height * scale;
 
       // Sombra suave sob a imagem
       ctx.beginPath();
-      ctx.ellipse(cx, cy + dh * 0.48, dw * 0.42, Math.max(4, r * 0.2), 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + dh * 0.46, dw * 0.42, Math.max(3, r * 0.2), 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
       ctx.fill();
 
       ctx.save();
       ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
-      ctx.shadowBlur = 10 / Math.max(0.5, zoom);
-      ctx.shadowOffsetY = 3 / Math.max(0.5, zoom);
+      ctx.shadowBlur = 8 / Math.max(0.5, zoom);
+      ctx.shadowOffsetY = 2.5 / Math.max(0.5, zoom);
       ctx.drawImage(customImg, cx - dw / 2, cy - dh / 2, dw, dh);
       ctx.restore();
     } else {
