@@ -176,6 +176,7 @@ export class BoardEngine {
             }
             pin.x = nextX;
             pin.y = nextY;
+            window.dispatchEvent(new CustomEvent('vtt:pin-drag', { detail: { sceneId: scene.id, pin } }));
             this.requestRender();
           }
         }
