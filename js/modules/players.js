@@ -723,16 +723,32 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   shProfText.oninput = () => { pin.sheet.proficiencies = shProfText.value; persistPlayer(); };
   shFeatures.oninput = () => { pin.sheet.features = shFeatures.value; persistPlayer(); };
 
+    const emitSheetStats = () => {
+    window.dispatchEvent(
+      new CustomEvent('vtt:pin-stats-changed', {
+        detail: {
+          sceneId,
+          pinId: pin.id,
+          hp: pin.hp,
+          maxHp: pin.maxHp,
+          ac: pin.ac
+        }
+      })
+    );
+  };
+
   shAc.oninput = () => {
     const ac = Math.max(0, Number(shAc.value) || 10);
     pin.ac = ac;
     persistPlayer({ ac });
+    emitSheetStats();
   };
   shHp.oninput = () => {
     const maxHp = Math.max(1, Number(pin.maxHp) || 1);
     const hp = Math.max(0, Math.min(maxHp, Number(shHp.value) || 0));
     pin.hp = hp;
     persistPlayer({ hp });
+    emitSheetStats();
   };
   shMaxHp.oninput = () => {
     const maxHp = Math.max(1, Number(shMaxHp.value) || 1);
@@ -742,6 +758,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       shHp.value = maxHp;
     }
     persistPlayer({ maxHp, hp: pin.hp });
+    emitSheetStats();
   };
 
   // Lista de Ataques / Macros (sincronizada entre Ficha e Perfil)
@@ -1052,7 +1069,20 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   dragHandle.addEventListener('pointermove', onDragMove);
   dragHandle.addEventListener('pointerup', onDragEnd);
   dragHandle.addEventListener('pointercancel', onDragEnd);
+    const onExternalStatsSync = () => {
+    const live = getSceneById(sceneId)?.pins?.find((p) => p.id === pin.id);
+    if (!live) return;
+    pin.hp = live.hp;
+    pin.maxHp = live.maxHp;
+    pin.ac = live.ac;
+    if (document.activeElement !== shHp) shHp.value = live.hp ?? 20;
+    if (document.activeElement !== shMaxHp) shMaxHp.value = live.maxHp ?? 20;
+    if (document.activeElement !== shAc) shAc.value = live.ac ?? 12;
+  };
+
   window.addEventListener('resize', clampOnResize);
+  window.addEventListener('vtt:remote-sync', onExternalStatsSync);
+  window.addEventListener('vtt:pin-stats-changed', onExternalStatsSync);
 
   const minBtn = document.getElementById('pl-hub-minimize');
   minBtn.onclick = () => {
@@ -1062,8 +1092,10 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     clampOnResize();
   };
 
-  const close = () => {
+    const close = () => {
     window.removeEventListener('resize', clampOnResize);
+    window.removeEventListener('vtt:remote-sync', onExternalStatsSync);
+    window.removeEventListener('vtt:pin-stats-changed', onExternalStatsSync);
     tempUrls.forEach((u) => URL.revokeObjectURL(u));
     root.classList.add('hidden');
     root.classList.remove('minimized');
