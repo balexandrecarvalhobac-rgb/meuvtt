@@ -77,6 +77,11 @@ export async function exportBundleJSON(projectData) {
     if (scene.imageId) mediaIds.add(scene.imageId);
     for (const pin of scene.pins || []) {
       if (pin.imageId) mediaIds.add(pin.imageId);
+      if (pin.sprites) {
+        for (const sid of Object.values(pin.sprites)) {
+          if (sid) mediaIds.add(sid);
+        }
+      }
     }
   }
 
