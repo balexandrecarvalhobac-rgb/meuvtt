@@ -23,6 +23,9 @@ export const PIN_EFFECT_LABELS = {
 
 const sessionUnlockedPins = new Set();
 const pinImageCache = new Map();
+window.addEventListener('vtt:media-arrived', (e) => {
+  if (e.detail?.id) pinImageCache.delete(e.detail.id);
+});
 
 export function getPinWorldRadius(grid) {
   const cell = Math.max(24, grid?.size || 70);
