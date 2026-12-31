@@ -44,14 +44,17 @@
   <main class="workspace">
     <!-- Painel Lateral (Apenas Mestre) -->
     <aside id="sidebar" class="sidebar glass gm-only">
-            <!-- Seção: PINs do Mapa Atual -->
+    <!-- Seção: PINs do Mapa Atual -->
       <section class="panel-section">
         <div class="section-header">
           <h2>PINs deste Mapa</h2>
+        </div>
+        <div class="btn-row">
           <button id="btn-add-pin-local" class="btn btn-primary btn-sm">+ Pin Local</button>
+          <button id="btn-add-pin-npc" class="btn btn-primary btn-sm">+ NPC / Inimigo</button>
         </div>
         <p id="pin-place-hint" class="place-hint hidden">
-          Clique ou toque no mapa onde deseja posicionar o Pin Local.
+          Clique ou toque no mapa onde deseja posicionar o Pin.
         </p>
         <div id="pin-list" class="scene-list"></div>
       </section>
@@ -161,7 +164,13 @@
 
     <!-- Palco do Tabuleiro -->
     <section class="board-stage">
-      <canvas id="board-canvas"></canvas>
+            <canvas id="board-canvas"></canvas>
+
+      <!-- Barra Flutuante do Mestre em cima do Pin NPC -->
+      <div id="gm-pin-float-bar" class="gm-pin-float glass gm-only hidden"></div>
+
+      <!-- Rastreador de Ordem de Combate (Somente Mestre) -->
+      <div id="gm-combat-bar" class="gm-combat-bar glass gm-only hidden"></div>
 
       <!-- Controles Flutuantes de Câmera -->
       <div class="camera-controls glass">
