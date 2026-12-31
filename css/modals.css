@@ -878,4 +878,16 @@
     grid-template-columns: 1fr;
   }
 }
+/* Destaque do botão "Mostrar" quando o PIN está oculto dos jogadores */
+.float-hidden-on {
+  background: linear-gradient(135deg, #d97706, #b45309);
+  color: #fffbeb;
+  border-color: rgba(251, 191, 36, 0.7);
+  box-shadow: 0 4px 14px rgba(217, 119, 6, 0.35);
+}
+
+.float-hidden-on:hover {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  border-color: #fde68a;
+}
 /* FIM DO MODALS.CSS */
