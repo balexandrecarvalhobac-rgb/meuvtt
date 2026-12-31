@@ -178,8 +178,9 @@ export function initUI(board) {
     syncPlacementUI(Boolean(next));
   };
 
-  // Botão "← Voltar" para o mapa pai
+    // Botão "← Voltar" para o mapa pai (exclusivo do Mestre)
   btnMapBack.onclick = async () => {
+    if (state.role !== 'gm') return;
     const scene = getActiveScene();
     if (!scene?.parentId) return;
     selectScene(scene.parentId);
@@ -314,29 +315,38 @@ export function initUI(board) {
     inputMapName.value = scene.name;
     inputMapWidth.value = scene.width;
 
-    // Atualiza botão Voltar e trilha de navegação (Breadcrumb)
+        // Atualiza botão Voltar e trilha de navegação (trava total no Mestre)
+    const isGM = state.role === 'gm';
     const trail = getSceneBreadcrumb(scene.id);
-    btnMapBack.classList.toggle('hidden', trail.length <= 1);
+    btnMapBack.classList.toggle('hidden', !isGM || trail.length <= 1);
     breadcrumbEl.innerHTML = '';
 
-    trail.forEach((sc, idx) => {
-      if (idx > 0) {
-        const sep = document.createElement('span');
-        sep.className = 'crumb-sep';
-        sep.textContent = '›';
-        breadcrumbEl.appendChild(sep);
-      }
-      const btn = document.createElement('button');
-      btn.className = `crumb-btn ${sc.id === scene.id ? 'active' : ''}`;
-      btn.textContent = sc.name;
-      btn.onclick = async () => {
-        if (sc.id === state.activeSceneId) return;
-        selectScene(sc.id);
-        await board.syncSceneImage();
-        board.fitToScreen();
-      };
-      breadcrumbEl.appendChild(btn);
-    });
+    if (!isGM) {
+      const label = document.createElement('span');
+      label.className = 'crumb-btn active';
+      label.style.cursor = 'default';
+      label.textContent = scene.name;
+      breadcrumbEl.appendChild(label);
+    } else {
+      trail.forEach((sc, idx) => {
+        if (idx > 0) {
+          const sep = document.createElement('span');
+          sep.className = 'crumb-sep';
+          sep.textContent = '›';
+          breadcrumbEl.appendChild(sep);
+        }
+        const btn = document.createElement('button');
+        btn.className = `crumb-btn ${sc.id === scene.id ? 'active' : ''}`;
+        btn.textContent = sc.name;
+        btn.onclick = async () => {
+          if (sc.id === state.activeSceneId) return;
+          selectScene(sc.id);
+          await board.syncSceneImage();
+          board.fitToScreen();
+        };
+        breadcrumbEl.appendChild(btn);
+      });
+    }
     inputMapHeight.value = scene.height;
     inputMapBg.value = scene.bgColor || '#1b2230';
 
