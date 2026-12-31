@@ -149,7 +149,7 @@ export function getSerializableProject() {
     activeSceneId: state.activeSceneId,
     combat: state.combat,
     inventory: state.inventory,
-    customCatalog: state.customCatalog || []
+    customCatalog: state.customCatalog || [],
     scenes: state.scenes,
     sheets: state.sheets
   };
