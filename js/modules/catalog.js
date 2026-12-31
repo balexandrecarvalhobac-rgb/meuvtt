@@ -485,14 +485,28 @@ export function triggerEquippedItemAttack(pin, item) {
  * Abre o modal do "Catálogo de Armas e Itens" com:
  * - Armas (37) | Armaduras (13) | Vestuário & Acessórios | Aventura & Consumíveis | Itens Criados (Mestre)
  */
+let activeCatalogCleanup = null;
+
+function getOrCreateCatalogPopupRoot() {
+  let el = document.getElementById('catalog-popup');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'catalog-popup';
+    el.className = 'catalog-popup hidden';
+    el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
 export function openCatalogModal({
   pin = null,
   board = null,
   initialTab = 'weapon',
   onAddToBag = null
 } = {}) {
-  const root = document.getElementById('modal-root');
-  if (!root) return;
+  if (activeCatalogCleanup) activeCatalogCleanup();
+  const root = getOrCreateCatalogPopupRoot();
 
   const isGM = state.role === 'gm';
   let activeTab = initialTab || 'weapon';
@@ -506,22 +520,25 @@ export function openCatalogModal({
   );
   let targetPin = pin || (scenePlayers.length === 1 ? scenePlayers[0] : null);
 
+  root.classList.remove('minimized');
   root.innerHTML = `
-    <div class="modal-card modal-card-xl catalog-modal-card">
-      <div class="pin-viewer-header">
+    <div class="modal-card catalog-popup-card">
+      <div class="pin-viewer-header player-hub-header" id="cat-drag-handle" title="Arraste para mover o catálogo">
         <div class="pin-avatar doc-avatar">
           <span class="pin-avatar-svg" style="color:var(--accent-bright)">${getUiIcon('swords', 24)}</span>
         </div>
         <div class="pin-viewer-title">
-          <h3>Catálogo de Armas e Itens (D&D 5e 2014)</h3>
+          <h3>Catálogo de Armas e Itens</h3>
           <div class="pin-badges">
-            <span class="mini-badge">37 Armas • 13 Armaduras • Equipamentos</span>
+            <span class="mini-badge">D&D 5e (2014)</span>
             <span class="mini-badge" id="cat-target-badge"></span>
           </div>
         </div>
-        <button type="button" class="mini-btn" id="cat-close-top" title="Fechar">${getUiIcon('close', 14)}</button>
+        <div class="player-hub-win-controls">
+          <button type="button" class="mini-btn" id="cat-minimize" title="Minimizar / Expandir">${getUiIcon('minus', 14)}</button>
+          <button type="button" class="mini-btn" id="cat-close-top" title="Fechar">${getUiIcon('close', 14)}</button>
+        </div>
       </div>
-
       ${
         !pin && isGM && scenePlayers.length > 0
           ? `<div class="cat-gm-target-row">
@@ -892,16 +909,99 @@ export function openCatalogModal({
     renderCatalogList();
   };
 
+    renderGmCreator();
+  renderCatalogList();
+
+  // Posiciona ao lado da ficha (se estiver aberta) ou centralizado sem travar o mapa
+  const positionCatalog = () => {
+    const isSmall = window.innerWidth <= 640;
+    const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 600, window.innerWidth - 20);
+    const popH = root.offsetHeight || Math.min(580, window.innerHeight - 82);
+
+    let initLeft = Math.round((window.innerWidth - popW) / 2);
+    let initTop = 68;
+
+    const hubEl = document.getElementById('player-hub-popup');
+    if (!isSmall && hubEl && !hubEl.classList.contains('hidden')) {
+      const hubRect = hubEl.getBoundingClientRect();
+      if (hubRect.left > window.innerWidth * 0.42) {
+        initLeft = 16;
+      } else {
+        initLeft = window.innerWidth - popW - 16;
+      }
+    }
+
+    const maxL = Math.max(8, window.innerWidth - popW - 8);
+    const maxT = Math.max(60, window.innerHeight - popH - 12);
+    root.style.left = Math.max(8, Math.min(maxL, Math.round(initLeft))) + 'px';
+    root.style.top = Math.max(60, Math.min(maxT, Math.round(initTop))) + 'px';
+  };
+  positionCatalog();
+
+  // Arraste fluido pelo cabeçalho (PC, tablet e celular)
+  const dragHandle = document.getElementById('cat-drag-handle');
+  let dragging = false;
+  let dragOffX = 0;
+  let dragOffY = 0;
+
+  const onDragStart = (e) => {
+    if (e.target.closest('button') || e.target.closest('input') || e.target.closest('select')) return;
+    dragging = true;
+    const rect = root.getBoundingClientRect();
+    dragOffX = e.clientX - rect.left;
+    dragOffY = e.clientY - rect.top;
+    dragHandle.setPointerCapture?.(e.pointerId);
+  };
+
+  const onDragMove = (e) => {
+    if (!dragging) return;
+    const maxL = Math.max(8, window.innerWidth - root.offsetWidth - 8);
+    const maxT = Math.max(60, window.innerHeight - 64);
+    root.style.left = Math.max(8, Math.min(maxL, Math.round(e.clientX - dragOffX))) + 'px';
+    root.style.top = Math.max(60, Math.min(maxT, Math.round(e.clientY - dragOffY))) + 'px';
+  };
+
+  const onDragEnd = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    dragHandle.releasePointerCapture?.(e.pointerId);
+  };
+
+  const clampOnResize = () => {
+    const maxL = Math.max(8, window.innerWidth - root.offsetWidth - 8);
+    const maxT = Math.max(60, window.innerHeight - 64);
+    const curL = parseFloat(root.style.left) || 14;
+    const curT = parseFloat(root.style.top) || 68;
+    root.style.left = Math.max(8, Math.min(maxL, Math.round(curL))) + 'px';
+    root.style.top = Math.max(60, Math.min(maxT, Math.round(curT))) + 'px';
+  };
+
+  dragHandle.addEventListener('pointerdown', onDragStart);
+  dragHandle.addEventListener('pointermove', onDragMove);
+  dragHandle.addEventListener('pointerup', onDragEnd);
+  dragHandle.addEventListener('pointercancel', onDragEnd);
+  window.addEventListener('resize', clampOnResize);
+
+  const minBtn = document.getElementById('cat-minimize');
+  minBtn.onclick = () => {
+    const minimized = root.classList.toggle('minimized');
+    minBtn.innerHTML = getUiIcon(minimized ? 'plus' : 'minus', 14);
+    minBtn.title = minimized ? 'Expandir catálogo' : 'Minimizar catálogo';
+    clampOnResize();
+  };
+
   const close = () => {
+    window.removeEventListener('resize', clampOnResize);
     root.classList.add('hidden');
+    root.classList.remove('minimized');
     root.setAttribute('aria-hidden', 'true');
     root.innerHTML = '';
+    if (activeCatalogCleanup === close) activeCatalogCleanup = null;
   };
+  activeCatalogCleanup = close;
 
   document.getElementById('cat-close-btn').onclick = close;
   document.getElementById('cat-close-top').onclick = close;
-
-  renderGmCreator();
-  renderCatalogList();
 }
 // FIM DO CATALOG.JS
+
