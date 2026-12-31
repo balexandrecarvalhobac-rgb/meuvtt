@@ -360,3 +360,51 @@ export function clearCombat() {
   state.combat.turnIndex = 0;
   notify('combat');
 }
+export function addDocumentPin(sceneId, config) {
+  const scene = getSceneById(sceneId);
+  if (!scene) return null;
+
+  const pin = {
+    id: `pin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    type: 'document',
+    name: config.name || 'Documento',
+    x: config.x ?? scene.width / 2,
+    y: config.y ?? scene.height / 2,
+    color: config.color || '#d4a64f',
+    description: config.description || '',
+    imageId: config.imageId || null,
+    hideAfterCollect: Boolean(config.hideAfterCollect),
+    collected: false
+  };
+
+  if (!Array.isArray(scene.pins)) scene.pins = [];
+  scene.pins.push(pin);
+  notify('pins');
+  return pin;
+}
+
+export function isDocumentInInventory(sourcePinId) {
+  if (!sourcePinId) return false;
+  return state.inventory.some((item) => item.sourcePinId === sourcePinId || item.id === sourcePinId);
+}
+
+export function addToInventory(item) {
+  if (item.sourcePinId && isDocumentInInventory(item.sourcePinId)) {
+    return false;
+  }
+  state.inventory.push({
+    id: `inv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    collectedAt: Date.now(),
+    ...item
+  });
+  notify('inventory');
+  return true;
+}
+
+export function removeFromInventory(itemId) {
+  const prevLen = state.inventory.length;
+  state.inventory = state.inventory.filter((item) => item.id !== itemId);
+  if (state.inventory.length !== prevLen) {
+    notify('inventory');
+  }
+}
