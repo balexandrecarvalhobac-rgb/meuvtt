@@ -30,6 +30,7 @@ import { GRID_LABELS } from './grid.js';
 import { openPinEditor, openPinViewer } from './pins.js';
 import { openNpcEditor, openNpcViewer } from './npcs.js';
 import { openDocumentEditor, openDocumentViewer, openInventoryModal } from './documents.js';
+import { openPlayerEditor, openPlayerHub } from './players.js';
 import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
 import { getUiIcon } from './icons.js';
 
@@ -114,6 +115,7 @@ export function initUI(board) {
   const btnAddPinLocal = document.getElementById('btn-add-pin-local');
   const btnAddPinNpc = document.getElementById('btn-add-pin-npc');
   const btnAddPinDoc = document.getElementById('btn-add-pin-doc');
+  const btnAddPinPlayer = document.getElementById('btn-add-pin-player');
   const btnOpenInventory = document.getElementById('btn-open-inventory');
   const inventoryCountBadge = document.getElementById('inventory-count-badge');
   const pinPlaceHint = document.getElementById('pin-place-hint');
@@ -188,8 +190,11 @@ export function initUI(board) {
     if (btnAddPinNpc) {
       btnAddPinNpc.textContent = active === 'npc' ? 'Cancelar' : '+ NPC / Inimigo';
     }
-    if (btnAddPinDoc) {
+        if (btnAddPinDoc) {
       btnAddPinDoc.textContent = active === 'document' ? 'Cancelar' : '+ Documento';
+    }
+    if (btnAddPinPlayer) {
+      btnAddPinPlayer.textContent = active === 'player' ? 'Cancelar' : '+ Jogador';
     }
     if (active === 'local') {
       pinPlaceHint.textContent = 'Clique ou toque no mapa para posicionar o Pin Local.';
@@ -197,6 +202,8 @@ export function initUI(board) {
       pinPlaceHint.textContent = 'Clique ou toque no mapa para posicionar o Pin Personagem / Inimigo.';
     } else if (active === 'document') {
       pinPlaceHint.textContent = 'Clique ou toque no mapa para posicionar o Pin Documento.';
+    } else if (active === 'player') {
+      pinPlaceHint.textContent = 'Clique ou toque no mapa para posicionar o Personagem (Jogador).';
     }
   }
 
@@ -214,9 +221,17 @@ export function initUI(board) {
     };
   }
 
-  if (btnAddPinDoc) {
+    if (btnAddPinDoc) {
     btnAddPinDoc.onclick = () => {
       const next = board.placementMode === 'document' ? null : 'document';
+      board.setPlacementMode(next);
+      syncPlacementUI(next);
+    };
+  }
+
+  if (btnAddPinPlayer) {
+    btnAddPinPlayer.onclick = () => {
+      const next = board.placementMode === 'player' ? null : 'player';
       board.setPlacementMode(next);
       syncPlacementUI(next);
     };
@@ -439,7 +454,31 @@ export function initUI(board) {
         const item = document.createElement('div');
         item.className = `scene-item ${state.selectedPinId === pin.id ? 'active' : ''}`;
 
-        if (pin.type === 'npc') {
+                if (pin.type === 'player') {
+          item.innerHTML = `
+            <span class="pin-dot-swatch"></span>
+            <span class="scene-item-name"></span>
+            <div class="scene-item-actions">
+              <button class="mini-btn btn-open-sheet" title="Abrir Ficha / Inventário / Diário">${getUiIcon('fileText', 13)}</button>
+              <button class="mini-btn btn-edit-pin" title="Editar Jogador">${getUiIcon('edit', 13)}</button>
+            </div>
+          `;
+          item.querySelector('.pin-dot-swatch').style.background = pin.color || '#2563eb';
+          item.querySelector('.scene-item-name').textContent = `${pin.name} (${pin.hp}/${pin.maxHp})`;
+
+          item.onclick = () => {
+            setSelectedPin(pin.id);
+            board.requestRender();
+          };
+          item.querySelector('.btn-open-sheet').onclick = (ev) => {
+            ev.stopPropagation();
+            openPlayerHub({ pin, sceneId: scene.id, board });
+          };
+          item.querySelector('.btn-edit-pin').onclick = (ev) => {
+            ev.stopPropagation();
+            openPlayerEditor({ mode: 'edit', sceneId: scene.id, pin, board });
+          };
+        } else if (pin.type === 'npc') {
           item.innerHTML = `
             <span class="pin-dot-swatch"></span>
             <span class="scene-item-name"></span>
@@ -614,13 +653,19 @@ export function initUI(board) {
     };
   });
 
-    // Conecta o botão "Abrir" da barra flutuante a qualquer tipo de PIN
+      // Conecta o botão "Abrir" da barra flutuante a qualquer tipo de PIN
   window.addEventListener('vtt:open-pin', (ev) => {
     const { pin, sceneId } = ev.detail || {};
     if (!pin || !sceneId) return;
-    if (pin.type === 'npc') openNpcViewer({ pin, sceneId, board });
-    else if (pin.type === 'document') openDocumentViewer({ pin, sceneId, board });
-    else openPinViewer({ pin, sceneId, board });
+    if (pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player')) {
+      openPlayerHub({ pin, sceneId, board });
+    } else if (pin.type === 'npc') {
+      openNpcViewer({ pin, sceneId, board });
+    } else if (pin.type === 'document') {
+      openDocumentViewer({ pin, sceneId, board });
+    } else {
+      openPinViewer({ pin, sceneId, board });
+    }
   });
 
   return { syncUI, syncPlacementUI };
