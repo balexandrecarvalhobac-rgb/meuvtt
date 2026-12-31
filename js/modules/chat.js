@@ -562,7 +562,7 @@ export function openChatDrawer() {
   syncUnreadBadge();
   const toggleBtn = document.getElementById('btn-toggle-chat');
   if (toggleBtn) {
-    toggleBtn.querySelector('.chat-toggle-arrow').innerHTML = getUiIcon('chevronLeft', 14);
+  toggleBtn.querySelector('.chat-toggle-arrow').innerHTML = getUiIcon('chevronRight', 14);
   }
 }
 
@@ -573,9 +573,9 @@ export function initChat() {
   chatState.initialized = true;
 
   drawer.innerHTML = `
-    <button type="button" id="btn-toggle-chat" class="chat-edge-toggle glass" title="Abrir/Fechar Chat e Dados 3D">
+        <button type="button" id="btn-toggle-chat" class="chat-edge-toggle glass" title="Abrir/Fechar Chat e Dados 3D">
       ${getUiIcon('chat', 16)}
-      <span class="chat-toggle-arrow">${getUiIcon('chevronRight', 14)}</span>
+      <span class="chat-toggle-arrow">${getUiIcon('chevronLeft', 14)}</span>
       <span id="chat-unread-badge" class="chat-unread-badge hidden">0</span>
     </button>
 
@@ -587,7 +587,7 @@ export function initChat() {
         </div>
         <div class="chat-header-actions">
           <button type="button" class="mini-btn" id="chat-btn-clear" title="Limpar histórico local">${getUiIcon('trash', 13)}</button>
-          <button type="button" class="mini-btn" id="chat-btn-close" title="Recolher barra">${getUiIcon('chevronLeft', 14)}</button>
+          <button type="button" class="mini-btn" id="chat-btn-close" title="Recolher barra">${getUiIcon('chevronRight', 14)}</button>
         </div>
       </div>
 
@@ -675,7 +675,7 @@ export function initChat() {
     if (chatState.isOpen) chatState.unreadCount = 0;
     syncUnreadBadge();
     const arrow = document.querySelector('#btn-toggle-chat .chat-toggle-arrow');
-    if (arrow) arrow.innerHTML = getUiIcon(chatState.isOpen ? 'chevronLeft' : 'chevronRight', 14);
+    if (arrow) arrow.innerHTML = getUiIcon(chatState.isOpen ? 'chevronRight' : 'chevronLeft', 14);
   };
 
   document.getElementById('btn-toggle-chat').onclick = toggleDrawer;
