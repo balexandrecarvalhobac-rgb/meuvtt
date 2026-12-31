@@ -40,6 +40,9 @@ export const ROLE_TAG_LABELS = {
 };
 
 const spriteCache = new Map();
+window.addEventListener('vtt:media-arrived', (e) => {
+  if (e.detail?.id) spriteCache.delete(e.detail.id);
+});
 const leaderMotion = new Map(); // pinId -> { ux, uy }
 
 function getCachedSprite(imageId, onReady) {
