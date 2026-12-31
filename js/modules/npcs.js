@@ -22,12 +22,12 @@ import { showToast, showModalConfirm, showModalPrompt } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
 
 export const DND_SIZES = {
-  tiny:       { label: 'Miúdo (0,75m)',  cellsW: 0.6, cellsH: 1.0 },
-  small:      { label: 'Pequeno (1,5m)', cellsW: 0.9, cellsH: 1.5 },
-  medium:     { label: 'Médio (1,5m)',   cellsW: 1.0, cellsH: 2.0 },
-  large:      { label: 'Grande (3m)',    cellsW: 2.0, cellsH: 2.7 },
-  huge:       { label: 'Enorme (4,5m)',  cellsW: 3.0, cellsH: 3.6 },
-  gargantuan: { label: 'Imenso (6m+)',   cellsW: 4.0, cellsH: 4.6 }
+  tiny:       { label: 'Miúdo (0,75m)',  baseCells: 0.5, cellsW: 0.55, cellsH: 1.0 },
+  small:      { label: 'Pequeno (1,5m)', baseCells: 1.0, cellsW: 0.85, cellsH: 1.45 },
+  medium:     { label: 'Médio (1,5m)',   baseCells: 1.0, cellsW: 1.0,  cellsH: 2.0 },
+  large:      { label: 'Grande (3m)',    baseCells: 2.0, cellsW: 2.0,  cellsH: 2.7 },
+  huge:       { label: 'Enorme (4,5m)',  baseCells: 3.0, cellsW: 3.0,  cellsH: 3.6 },
+  gargantuan: { label: 'Imenso (6m+)',   baseCells: 4.0, cellsW: 4.0,  cellsH: 4.6 }
 };
 
 export const ROLE_TAG_LABELS = {
@@ -67,9 +67,20 @@ function getCachedSprite(imageId, onReady) {
 export function getNpcDimensions(pin, grid) {
   const cell = Math.max(24, grid?.size || 70);
   const spec = DND_SIZES[pin.sizeKey] || DND_SIZES.medium;
+  const gridType = grid?.type || 'square-flat';
+  const isIso = gridType === 'square-iso' || gridType === 'hex-iso';
+  const isHex = gridType === 'hex-flat' || gridType === 'hex-iso';
+
+  // Raio circular calibrado para ocupar exatamente o espaço D&D dentro do quadrado ou hexágono
+  const cellRadiusFactor = isHex ? 0.433 : 0.48;
+  const baseRx = cell * spec.baseCells * cellRadiusFactor;
+  const baseRy = isIso ? baseRx * 0.5 : baseRx;
+
   return {
     w: cell * spec.cellsW,
     h: cell * spec.cellsH,
+    baseRx,
+    baseRy,
     cell
   };
 }
@@ -139,12 +150,13 @@ export function hitTestNpcPin(worldX, worldY, scene) {
   const pins = (scene?.pins || []).filter((p) => p.type === 'npc');
   for (let i = pins.length - 1; i >= 0; i--) {
     const pin = pins[i];
-    const { w, h } = getNpcDimensions(pin, scene.grid);
-    const padX = Math.max(10, w * 0.14);
-    const left = pin.x - w / 2 - padX;
-    const right = pin.x + w / 2 + padX;
-    const top = pin.y - h - 10;
-    const bottom = pin.y + Math.max(12, w * 0.22);
+    const { w, h, baseRx, baseRy } = getNpcDimensions(pin, scene.grid);
+    const halfW = Math.max(w / 2, baseRx);
+    const padX = Math.max(8, halfW * 0.12);
+    const left = pin.x - halfW - padX;
+    const right = pin.x + halfW + padX;
+    const top = Math.min(pin.y - h, pin.y - baseRy) - 10;
+    const bottom = pin.y + baseRy + 8;
 
     if (worldX >= left && worldX <= right && worldY >= top && worldY <= bottom) {
       return pin;
@@ -177,8 +189,8 @@ export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
   // Ordena por profundidade Y (quem está mais abaixo aparece na frente)
   const sorted = [...pins].sort((a, b) => a.y - b.y);
 
-  for (const pin of sorted) {
-    const { w, h } = getNpcDimensions(pin, scene.grid);
+    for (const pin of sorted) {
+    const { w, h, baseRx, baseRy } = getNpcDimensions(pin, scene.grid);
     const color = pin.color || '#ef4444';
     const isSelected = role === 'gm' && state.selectedPinId === pin.id;
     const combatPos = getPinCombatIndex(scene.id, pin.id);
@@ -187,13 +199,29 @@ export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
 
     ctx.save();
 
-    // 1. Base / Sombra no piso (marca a área de ocupação D&D)
+    // 1. Base circular no piso (respeita escala D&D 5e e proporção 1:1 ou 2:1 do grid)
     ctx.beginPath();
-    ctx.ellipse(pin.x, pin.y, w * 0.48, Math.max(8, w * 0.2), 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.ellipse(pin.x, pin.y, baseRx, baseRy, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.34)';
     ctx.fill();
-    ctx.lineWidth = Math.max(1.5, (isSelected || isCurrentTurn ? 3 : 2) / zoom);
+
+    // Preenchimento sutil na cor do pin
+    ctx.save();
+    ctx.globalAlpha = isSelected || isCurrentTurn ? 0.26 : 0.14;
+    ctx.fillStyle = isCurrentTurn ? '#facc15' : color;
+    ctx.fill();
+    ctx.restore();
+
+    // Borda externa marcando o limite exato do espaço ocupado
+    ctx.lineWidth = Math.max(1.6, (isSelected || isCurrentTurn ? 3.2 : 2.2) / zoom);
     ctx.strokeStyle = isCurrentTurn ? '#facc15' : color;
+    ctx.stroke();
+
+    // Anel interno discreto estilo base de miniatura
+    ctx.beginPath();
+    ctx.ellipse(pin.x, pin.y, baseRx * 0.84, baseRy * 0.84, 0, 0, Math.PI * 2);
+    ctx.lineWidth = Math.max(0.8, 1 / zoom);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.stroke();
 
     // 2. Sprite direcional (ou silhueta estilizada se não houver imagem)
@@ -247,10 +275,11 @@ export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
     const rawRatio = curHp / maxHp;
     const visualRatio = Math.max(0.1, rawRatio); // Nunca zera visualmente
 
-    const barW = Math.max(46, Math.min(w * 1.15, 130));
+    const barW = Math.max(46, Math.min(Math.max(w, baseRx * 2) * 1.05, 140));
     const barH = Math.max(8, 11 / Math.max(0.6, Math.min(1.5, zoom)));
     const barX = pin.x - barW / 2;
-    const barY = pin.y - h - barH - 8 / Math.max(0.6, zoom);
+    const topY = Math.min(pin.y - h, pin.y - baseRy);
+    const barY = topY - barH - 8 / Math.max(0.6, zoom);
 
     ctx.beginPath();
     ctx.roundRect(barX, barY, barW, barH, barH / 2);
@@ -311,7 +340,7 @@ export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
     const pw = tw + fs * 1.25;
     const ph = fs * 1.65;
     const px = pin.x - pw / 2;
-    const py = pin.y + Math.max(8, w * 0.22);
+    const py = pin.y + baseRy + 6 / Math.max(0.6, Math.min(1.6, zoom));
 
     ctx.beginPath();
     ctx.roundRect(px, py, pw, ph, ph / 2);
@@ -404,8 +433,9 @@ export function syncGmPinFloatBar(board) {
     return;
   }
 
-  const { h } = getNpcDimensions(pin, scene.grid);
-  const topScreen = board.worldToScreen(pin.x, pin.y - h - 26 / Math.max(0.6, board.camera.zoom));
+  const { h, baseRy } = getNpcDimensions(pin, scene.grid);
+  const topWorldY = Math.min(pin.y - h, pin.y - baseRy);
+  const topScreen = board.worldToScreen(pin.x, topWorldY - 26 / Math.max(0.6, board.camera.zoom));
 
   const combatPos = getPinCombatIndex(scene.id, pin.id);
   const isTurn = combatPos > 0 && state.combat.turnIndex === combatPos - 1;
