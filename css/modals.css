@@ -1461,7 +1461,7 @@
 /* =========================================================
    MULTIPLAYER ONLINE (PEERJS) E TRAVA DE PAPEL
    ========================================================= */
-body[data-net-role="guest"] #btn-role-gm {
+body[data-net-role="guest"] .role-switch {
   display: none !important;
 }
 
