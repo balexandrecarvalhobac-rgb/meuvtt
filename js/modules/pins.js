@@ -10,6 +10,7 @@ import {
 import { compressImage, formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm } from './ui.js';
+import { attachColorPicker } from './colorpicker.js';
 
 export const PIN_EFFECT_LABELS = {
   static: 'Estático',
@@ -456,12 +457,12 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
   const mapStatus = document.getElementById('pin-ed-map-status');
 
   nameInput.value = isEdit ? pin.name : `Local ${(getSceneById(sceneId)?.pins?.length || 0) + 1}`;
-  colorInput.value = isEdit ? pin.color || '#7c9cff' : '#7c9cff';
-  colorHex.textContent = colorInput.value;
+  colorInput.value = isEdit ? pin.color || '#2563eb' : '#2563eb';
+  colorHex.style.display = 'none';
+  attachColorPicker(colorInput);
   effectSelect.value = isEdit ? pin.effect || 'static' : 'float';
   descInput.value = isEdit ? pin.description || '' : '';
   passInput.value = isEdit ? pin.password || '' : '';
-  colorInput.oninput = () => (colorHex.textContent = colorInput.value);
 
   const renderPreviews = () => {
     iconPreview.innerHTML = draftPinUrl ? `<img src="${draftPinUrl}" alt="" />` : `<span class="thumb-empty">PIN</span>`;
