@@ -19,6 +19,7 @@ import { formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
+import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin } from './icons.js';
 
 const docImageCache = new Map();
 
@@ -140,7 +141,7 @@ export function hitTestDocumentPin(worldX, worldY, scene, zoom) {
   const docs = (scene?.pins || []).filter((p) => p.type === 'document');
   if (!docs.length) return null;
   const { radius } = getDocGridMetrics(scene?.grid);
-  const hitR = Math.max(radius * 1.25, 14 / Math.max(0.4, zoom || 1));
+  const hitR = Math.max(radius * 1.25, 10);
 
     for (let i = docs.length - 1; i >= 0; i--) {
     const pin = docs[i];
@@ -151,12 +152,14 @@ export function hitTestDocumentPin(worldX, worldY, scene, zoom) {
   return null;
 }
 
-export function drawDocumentPins(ctx, scene, zoom, role, onImageReady) {
+export function drawDocumentPins(ctx, scene, _zoom, role, onImageReady) {
   const docs = (scene?.pins || []).filter((p) => p.type === 'document');
   if (!docs.length) return;
+
+  const cell = Math.max(24, scene?.grid?.size || 70);
   const { boxSize, radius: r } = getDocGridMetrics(scene?.grid);
 
-    for (const pin of docs) {
+  for (const pin of docs) {
     if (isPinHiddenForRole(pin, role)) continue;
     if (role !== 'gm' && pin.hideAfterCollect && pin.collected) continue;
 
@@ -169,79 +172,42 @@ export function drawDocumentPins(ctx, scene, zoom, role, onImageReady) {
     if (isHiddenGM || (role === 'gm' && pin.hideAfterCollect && pin.collected)) {
       ctx.globalAlpha = 0.42;
     }
+
     const customImg = pin.imageId ? getCachedDocImage(pin.imageId, onImageReady) : null;
 
     if (customImg) {
-      // Imagem sempre proporcional à metade de um grid de 1,5m (preservando .png)
       const scale = Math.min(boxSize / customImg.width, boxSize / customImg.height);
       const dw = customImg.width * scale;
       const dh = customImg.height * scale;
 
-      // Sombra suave sob a imagem
       ctx.beginPath();
-      ctx.ellipse(cx, cy + dh * 0.46, dw * 0.42, Math.max(3, r * 0.2), 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + dh * 0.46, dw * 0.42, Math.max(2.5, r * 0.18), 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
       ctx.fill();
 
       ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
-      ctx.shadowBlur = 8 / Math.max(0.5, zoom);
-      ctx.shadowOffsetY = 2.5 / Math.max(0.5, zoom);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.46)';
+      ctx.shadowBlur = r * 0.35;
+      ctx.shadowOffsetY = r * 0.12;
       ctx.drawImage(customImg, cx - dw / 2, cy - dh / 2, dw, dh);
       ctx.restore();
     } else {
-      // Ícone genérico (apenas quando o documento não possui imagem)
       ctx.beginPath();
       ctx.ellipse(cx, cy + r * 0.92, r * 0.68, r * 0.24, 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
       ctx.fill();
 
-      ctx.beginPath();
-      ctx.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba(color, 0.94);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(1.5, 2.2 / zoom);
-      ctx.stroke();
-
-      const pw = r * 0.86;
-      const ph = r * 1.04;
-      const fold = r * 0.26;
-      const px = cx - pw / 2;
-      const py = cy - ph / 2;
-
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(px + pw - fold, py);
-      ctx.lineTo(px + pw, py + fold);
-      ctx.lineTo(px + pw, py + ph);
-      ctx.lineTo(px, py + ph);
-      ctx.closePath();
-      ctx.fillStyle = '#f8fafc';
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(px + pw - fold, py);
-      ctx.lineTo(px + pw - fold, py + fold);
-      ctx.lineTo(px + pw, py + fold);
-      ctx.closePath();
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fill();
-
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = Math.max(1, 1.4 / zoom);
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 3; i++) {
-        const ly = py + ph * (0.42 + i * 0.19);
-        const lw = i === 2 ? pw * 0.45 : pw * 0.64;
-        ctx.beginPath();
-        ctx.moveTo(px + pw * 0.18, ly);
-        ctx.lineTo(px + pw * 0.18 + lw, ly);
-        ctx.stroke();
-      }
+      drawPinIconMedallion(ctx, {
+        x: cx,
+        y: cy,
+        radius: r,
+        color,
+        iconId: pin.iconId || getDefaultIconForPin(pin),
+        onReady: onImageReady
+      });
     }
 
-    // Selo discreto se já foi guardado no inventário
+    // Selo discreto se já foi guardado no inventário (escala de mundo)
     if (isDocumentInInventory(pin.id)) {
       const bx = cx + r * 0.72;
       const by = cy - r * 0.7;
@@ -251,46 +217,46 @@ export function drawDocumentPins(ctx, scene, zoom, role, onImageReady) {
       ctx.fillStyle = '#10b981';
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(1, 1.4 / zoom);
+      ctx.lineWidth = Math.max(0.8, r * 0.08);
       ctx.stroke();
-      ctx.font = `800 ${Math.round(br * 1.2)}px sans-serif`;
+      ctx.font = `800 ${br * 1.15}px sans-serif`;
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('✓', bx, by + 0.5);
+      ctx.fillText('✓', bx, by + br * 0.05);
     }
 
-    // Nome abaixo do pin
+    // Nome abaixo do pin (100% travado à escala do mapa)
     if (pin.name) {
-      const fs = Math.max(10, 12 / Math.max(0.55, Math.min(1.6, zoom)));
+      const fs = cell * 0.15;
       ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`;
       const tw = ctx.measureText(pin.name).width;
-      const lw = tw + fs * 1.3;
-      const lh = fs * 1.7;
+      const lw = tw + fs * 1.25;
+      const lh = fs * 1.6;
       const lx = cx - lw / 2;
-      const ly = cy + r * 1.15;
+      const ly = cy + r * 1.14;
 
       ctx.beginPath();
       ctx.roundRect(lx, ly, lw, lh, lh / 2);
-      ctx.fillStyle = 'rgba(11, 14, 20, 0.85)';
+      ctx.fillStyle = 'rgba(11, 14, 20, 0.86)';
       ctx.fill();
       ctx.strokeStyle = hexToRgba(color, 0.65);
-      ctx.lineWidth = Math.max(1, 1.2 / zoom);
+      ctx.lineWidth = Math.max(0.8, cell * 0.016);
       ctx.stroke();
       ctx.fillStyle = '#f1f5f9';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(pin.name, cx, ly + lh / 2 + 0.5);
+      ctx.fillText(pin.name, cx, ly + lh / 2 + fs * 0.04);
     }
 
     if (isHiddenGM) {
       ctx.save();
       ctx.globalAlpha = 0.92;
-      ctx.setLineDash([5 / zoom, 4 / zoom]);
+      ctx.setLineDash([r * 0.28, r * 0.2]);
       ctx.beginPath();
-      ctx.arc(cx, cy, r * 1.22, 0, Math.PI * 2);
+      ctx.arc(cx, cy, r * 1.24, 0, Math.PI * 2);
       ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = Math.max(1.4, 2 / zoom);
+      ctx.lineWidth = Math.max(1.1, r * 0.1);
       ctx.stroke();
       ctx.restore();
     }
@@ -312,8 +278,8 @@ export async function openDocumentViewer({ pin, sceneId = null, board = null, fr
   root.innerHTML = `
     <div class="modal-card modal-card-wide">
       <div class="pin-viewer-header">
-        <div class="pin-avatar doc-avatar" style="border-color:${pin.color || '#d4a64f'}; background:${pin.color || '#d4a64f'}22;">
-          <span class="doc-avatar-icon">📄</span>
+      <div class="pin-avatar doc-avatar" style="border-color:${pin.color || '#d4a64f'}; background:${pin.color || '#d4a64f'}22;">
+          <span class="pin-avatar-svg" style="color:${pin.color || '#d4a64f'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>
         </div>
         <div class="pin-viewer-title">
           <h3></h3>
@@ -463,6 +429,7 @@ export async function openDocumentEditor({ mode = 'create', sceneId, pin = null,
   const root = document.getElementById('modal-root');
   const isEdit = mode === 'edit' && Boolean(pin);
 
+  let draftIconId = isEdit ? pin.iconId || getDefaultIconForPin(pin) : 'scroll';
   let draftImageId = isEdit ? pin.imageId || null : null;
   let draftImageUrl = await getDocPreviewUrl(draftImageId);
   const tempUrls = draftImageUrl ? [draftImageUrl] : [];
@@ -471,8 +438,13 @@ export async function openDocumentEditor({ mode = 'create', sceneId, pin = null,
     <div class="modal-card modal-card-wide">
       <h3>${isEdit ? 'Editar Pin Documento' : 'Novo Pin Documento'}</h3>
       <div class="modal-scroll-body">
+        <div class="field">
+          <span>Ícone Exclusivo (usado quando não há imagem)</span>
+          <div id="doc-ed-icon-picker"></div>
+        </div>
+
         <label class="field">
-          <span>Nome do Documento</span>
+          <span>Descrição / Texto do Documento</span>
           <input class="modal-input" id="doc-ed-name" type="text" placeholder="Ex.: Carta Lacrada / Mapa do Tesouro" />
         </label>
 
@@ -527,7 +499,12 @@ export async function openDocumentEditor({ mode = 'create', sceneId, pin = null,
 
   nameInput.value = isEdit ? pin.name : `Documento ${(getSceneById(sceneId)?.pins?.length || 0) + 1}`;
   colorInput.value = isEdit ? pin.color || '#d4a64f' : '#d4a64f';
-  attachColorPicker(colorInput);
+    attachColorPicker(colorInput);
+  renderIconPicker(document.getElementById('doc-ed-icon-picker'), {
+    selectedId: draftIconId,
+    defaultCategory: 'document',
+    onChange: (id) => (draftIconId = id)
+  });
   descInput.value = isEdit ? pin.description || '' : '';
   hideCheck.checked = isEdit ? Boolean(pin.hideAfterCollect) : false;
 
@@ -597,6 +574,7 @@ export async function openDocumentEditor({ mode = 'create', sceneId, pin = null,
       name: nameInput.value.trim() || 'Documento sem título',
       color: colorInput.value,
       description: descInput.value.trim(),
+      iconId: draftIconId,
       imageId: draftImageId,
       hideAfterCollect: hideCheck.checked
     };
