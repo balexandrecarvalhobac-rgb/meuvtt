@@ -725,4 +725,136 @@ input[type="range"]::-moz-range-thumb {
 .panel-accordion.is-open .scene-list {
   max-height: 270px;
 }
+/* =========================================================
+   CORREÇÃO DE ALINHAMENTO E RESPONSIVIDADE DA BARRA SUPERIOR
+   ========================================================= */
+.topbar {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.topbar::-webkit-scrollbar {
+  display: none;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.breadcrumb-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.breadcrumb-trail {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.breadcrumb-trail::-webkit-scrollbar {
+  display: none;
+}
+
+.topbar-center {
+  position: static !important;
+  left: auto !important;
+  top: auto !important;
+  transform: none !important;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+body[data-role="player"] .topbar-right.gm-only {
+  display: none !important;
+}
+
+.topbar .role-switch {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.topbar .btn,
+.topbar .role-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 12px;
+  padding: 6px 10px;
+}
+
+/* Telas de tablet / notebooks menores: libera espaço ocultando o título fixo */
+@media (max-width: 1180px) {
+  .brand strong {
+    display: none;
+  }
+
+  .topbar {
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .topbar .btn,
+  .topbar .role-btn {
+    font-size: 11.5px;
+    padding: 5px 8px;
+  }
+}
+
+/* Telas estreitas / retrato: permite deslizar a barra sem cortar nada */
+@media (max-width: 820px) {
+  .topbar-left {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .breadcrumb-bar {
+    flex: 0 0 auto;
+  }
+}
 /* FIM DO LAYOUT.CSS */
