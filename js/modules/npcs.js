@@ -23,8 +23,7 @@ import { compressImage, formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm, showModalPrompt } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
-import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin } from './icons.js';
-
+import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin, getUiIcon } from './icons.js';
 export const DND_SIZES = {
   tiny:       { label: 'Miúdo (0,75m)',  baseCells: 0.5, cellsW: 0.55, cellsH: 1.0 },
   small:      { label: 'Pequeno (1,5m)', baseCells: 1.0, cellsW: 0.85, cellsH: 1.45 },
@@ -462,29 +461,29 @@ export function syncGmPinFloatBar(board) {
     bar.dataset.pinId = pin.id;
     bar.dataset.sig = sig;
 
-    const hideBtnHtml = hideable
+        const hideBtnHtml = hideable
       ? `<button type="button" class="float-pill ${isHidden ? 'float-hidden-on' : ''}" id="fp-hide-btn" title="${isHidden ? 'Oculto dos jogadores (clique para mostrar)' : 'Visível para jogadores (clique para ocultar)'}">
-           ${isHidden ? '👁 Mostrar' : '🙈 Ocultar'}
+           ${isHidden ? `${getUiIcon('eye', 14)}<span>Mostrar</span>` : `${getUiIcon('eyeOff', 14)}<span>Ocultar</span>`}
          </button>`
       : '';
 
     if (pin.type === 'npc') {
       bar.innerHTML = `
         <div class="float-group">
-          <button type="button" class="float-btn" id="fp-hp-minus" title="Tirar 1 de vida">−</button>
+          <button type="button" class="float-btn" id="fp-hp-minus" title="Tirar 1 de vida">${getUiIcon('minus', 13)}</button>
           <button type="button" class="float-pill float-hp" id="fp-hp-custom" title="Clique para somar/subtrair vida">
-            ♥ ${pin.hp}/${pin.maxHp}
+            ${getUiIcon('heart', 14)}<span>${pin.hp}/${pin.maxHp}</span>
           </button>
-          <button type="button" class="float-btn" id="fp-hp-plus" title="Acrescentar 1 de vida">+</button>
+          <button type="button" class="float-btn" id="fp-hp-plus" title="Acrescentar 1 de vida">${getUiIcon('plus', 13)}</button>
         </div>
         <button type="button" class="float-pill float-ac" id="fp-ac-btn" title="Alterar CA">
-          🛡 ${pin.ac}
+          ${getUiIcon('shield', 14)}<span>${pin.ac}</span>
         </button>
         <button type="button" class="float-pill ${combatPos > 0 ? 'float-combat-on' : ''}" id="fp-combat-btn" title="${combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate'}">
-          ${combatPos > 0 ? `⚔ #${combatPos}` : '⚔ Combate'}
+          ${getUiIcon('swords', 14)}<span>${combatPos > 0 ? `#${combatPos}` : 'Combate'}</span>
         </button>
         ${hideBtnHtml}
-        <button type="button" class="float-btn" id="fp-open-btn" title="Abrir ficha / macros / editar">⚙</button>
+        <button type="button" class="float-btn" id="fp-open-btn" title="Abrir ficha / macros / editar">${getUiIcon('settings', 14)}</button>
       `;
 
       bar.querySelector('#fp-hp-minus').onclick = (e) => {
@@ -527,13 +526,13 @@ export function syncGmPinFloatBar(board) {
         const added = togglePinCombat(scene.id, pin.id);
         showToast(added ? `${pin.name} entrou no combate!` : `${pin.name} saiu do combate.`);
       };
-    } else if (!pin.type || pin.type === 'local') {
+        } else if (!pin.type || pin.type === 'local') {
       bar.innerHTML = `
         ${hideBtnHtml}
         <button type="button" class="float-pill ${pin.isOpen ? 'float-combat-on' : ''}" id="fp-local-open-toggle" title="Liberar ou fechar entrada dos jogadores">
-          ${pin.isOpen ? '🔓 Liberado' : '🔒 Fechado'}
+          ${pin.isOpen ? `${getUiIcon('unlock', 14)}<span>Liberado</span>` : `${getUiIcon('lock', 14)}<span>Fechado</span>`}
         </button>
-        <button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin Local">📂 Abrir</button>
+        <button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin Local">${getUiIcon('open', 14)}<span>Abrir</span></button>
       `;
 
       bar.querySelector('#fp-local-open-toggle').onclick = (e) => {
@@ -546,7 +545,7 @@ export function syncGmPinFloatBar(board) {
       // Pin Documento e qualquer futuro tipo de PIN
       bar.innerHTML = `
         ${hideBtnHtml}
-        <button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin">📂 Abrir</button>
+        <button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin">${getUiIcon('open', 14)}<span>Abrir</span></button>
       `;
     }
 
@@ -555,11 +554,10 @@ export function syncGmPinFloatBar(board) {
       hideBtn.onclick = (e) => {
         e.stopPropagation();
         const nowHidden = togglePinHidden(scene.id, pin.id);
-        showToast(nowHidden ? `🙈 "${pin.name}" oculto dos jogadores.` : `👁 "${pin.name}" agora está visível!`);
+        showToast(nowHidden ? `"${pin.name}" oculto dos jogadores.` : `"${pin.name}" agora está visível.`);
         board.requestRender();
       };
     }
-
     const openBtn = bar.querySelector('#fp-open-btn');
     if (openBtn) {
       openBtn.onclick = (e) => {
