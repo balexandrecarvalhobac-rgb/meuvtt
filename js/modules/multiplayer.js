@@ -232,8 +232,12 @@ function scheduleGuestSync(reason) {
       return;
     }
 
-        const playerPins = (scene.pins || [])
-      .filter((p) => p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player'))
+      const playerPins = (scene.pins || [])
+      .filter((p) => {
+        const isPl = p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player');
+        if (!isPl) return false;
+        return state.activePlayerPinId ? p.id === state.activePlayerPinId : true;
+      })
       .map((p) => ({
         id: p.id,
         type: 'player',
@@ -368,6 +372,35 @@ function applyRemotePinMove(msg, senderPeerId = null) {
 
   if (net.board) net.board.requestRender();
 
+    if (net.mode === 'host' && senderPeerId) {
+    broadcastFromHost(msg, senderPeerId);
+  }
+}
+
+function applyRemotePinStats(msg, senderPeerId = null) {
+  const scene = getSceneById(msg.sceneId);
+  const pin = scene?.pins?.find((p) => p.id === msg.pinId);
+  if (!pin) return;
+
+  if (net.mode === 'host' && senderPeerId) {
+    const isPlayerPin = pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player');
+    if (!isPlayerPin) return;
+  }
+
+  net.isApplyingRemote = true;
+  try {
+    const patch = {};
+    if (msg.maxHp !== undefined) patch.maxHp = Math.max(1, Number(msg.maxHp) || 1);
+    if (msg.hp !== undefined) patch.hp = Math.max(0, Number(msg.hp) || 0);
+    if (msg.ac !== undefined) patch.ac = Math.max(0, Number(msg.ac) || 0);
+    updatePin(scene.id, pin.id, patch);
+  } finally {
+    net.isApplyingRemote = false;
+  }
+
+  if (net.board) net.board.requestRender();
+  window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
+
   if (net.mode === 'host' && senderPeerId) {
     broadcastFromHost(msg, senderPeerId);
   }
@@ -399,8 +432,13 @@ function handleHostIncoming(conn, msg) {
     return;
   }
 
-  if (msg.type === 'PIN_MOVE') {
+    if (msg.type === 'PIN_MOVE') {
     applyRemotePinMove(msg, senderId);
+    return;
+  }
+
+  if (msg.type === 'PIN_STATS') {
+    applyRemotePinStats(msg, senderId);
     return;
   }
 
@@ -432,6 +470,7 @@ function handleHostIncoming(conn, msg) {
       net.isApplyingRemote = false;
     }
     if (net.board) net.board.requestRender();
+    window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
     scheduleHostStateBroadcast(senderId);
     return;
   }
@@ -589,8 +628,13 @@ async function handleGuestIncoming(msg) {
     return;
   }
 
-  if (msg.type === 'PIN_MOVE') {
+    if (msg.type === 'PIN_MOVE') {
     applyRemotePinMove(msg);
+    return;
+  }
+
+  if (msg.type === 'PIN_STATS') {
+    applyRemotePinStats(msg);
     return;
   }
 
@@ -1036,16 +1080,33 @@ export function initMultiplayer(board) {
   net.board = board;
   updateTopbarBadge();
 
-  subscribe((reason) => {
+    subscribe((reason) => {
     if (net.isApplyingRemote || net.status !== 'online') return;
-    if (reason === 'selection' || reason === 'role') return;
+    if (reason === 'selection' || reason === 'role' || reason === 'camera') return;
 
     if (net.mode === 'host') {
       scheduleHostStateBroadcast();
     } else if (net.mode === 'guest') {
-      if (reason === 'pins' || reason === 'inventory') {
-        scheduleGuestSync(reason);
-      }
+      scheduleGuestSync(reason);
+    }
+  });
+
+  window.addEventListener('vtt:pin-stats-changed', (ev) => {
+    if (net.status !== 'online' || net.isApplyingRemote) return;
+    const d = ev.detail || {};
+    if (!d.sceneId || !d.pinId) return;
+    const packet = {
+      type: 'PIN_STATS',
+      sceneId: d.sceneId,
+      pinId: d.pinId,
+      hp: d.hp,
+      maxHp: d.maxHp,
+      ac: d.ac
+    };
+    if (net.mode === 'host') {
+      broadcastFromHost(packet);
+    } else if (net.mode === 'guest') {
+      safeSend(net.hostConn, packet);
     }
   });
 
