@@ -6,11 +6,9 @@
 import {
   state,
   getActiveScene,
+  getSceneBreadcrumb,
   setRole,
-  addScene,
   selectScene,
-  renameScene,
-  removeScene,
   updateActiveScene,
   updateActiveGrid,
   getSerializableProject,
@@ -23,6 +21,7 @@ import {
   importBundleJSON
 } from '../core/storage.js';
 import { GRID_LABELS } from './grid.js';
+import { openPinEditor, openPinViewer } from './pins.js';
 
 export function showToast(message, type = 'info') {
   const root = document.getElementById('toast-root');
@@ -101,8 +100,12 @@ export function showModalConfirm({ title, message, confirmText = 'Confirmar' }) 
 
 export function initUI(board) {
   const sidebar = document.getElementById('sidebar');
-  const sceneListEl = document.getElementById('scene-list');
-  const activeSceneLabel = document.getElementById('active-scene-label');
+  const pinListEl = document.getElementById('pin-list');
+  const btnAddPinLocal = document.getElementById('btn-add-pin-local');
+  const pinPlaceHint = document.getElementById('pin-place-hint');
+  const btnMapBack = document.getElementById('btn-map-back');
+  const breadcrumbEl = document.getElementById('map-breadcrumb');
+  const inputMapName = document.getElementById('input-map-name');
   const mapMediaInfo = document.getElementById('map-media-info');
 
   const inputMapWidth = document.getElementById('input-map-width');
@@ -144,19 +147,31 @@ export function initUI(board) {
   document.getElementById('btn-zoom-out').onclick = () => board.zoomBy(1 / 1.2);
   document.getElementById('btn-zoom-fit').onclick = () => board.fitToScreen();
 
-  // Nova Cena
-  document.getElementById('btn-new-scene').onclick = async () => {
-    const name = await showModalPrompt({
-      title: 'Nova Cena / Mapa',
-      defaultValue: `Mapa ${state.scenes.length + 1}`,
-      confirmText: 'Criar'
-    });
-    if (name && name.trim()) {
-      addScene(name.trim());
-      await board.syncSceneImage();
-      board.fitToScreen();
-      showToast(`Cena "${name.trim()}" criada.`);
-    }
+    function syncPlacementUI(active) {
+    pinPlaceHint.classList.toggle('hidden', !active);
+    btnAddPinLocal.textContent = active ? 'Cancelar' : '+ Pin Local';
+  }
+
+  // Botão "+ Pin Local" (ativa modo de posicionar no mapa)
+  btnAddPinLocal.onclick = () => {
+    const next = board.placementMode === 'local' ? null : 'local';
+    board.setPlacementMode(next);
+    syncPlacementUI(Boolean(next));
+  };
+
+  // Botão "← Voltar" para o mapa pai
+  btnMapBack.onclick = async () => {
+    const scene = getActiveScene();
+    if (!scene?.parentId) return;
+    selectScene(scene.parentId);
+    await board.syncSceneImage();
+    board.fitToScreen();
+  };
+
+  // Renomear mapa atual
+  inputMapName.onchange = () => {
+    const next = inputMapName.value.trim();
+    if (next) updateActiveScene({ name: next });
   };
 
   // Upload de Mapa com Compressão WebP + IndexedDB
@@ -272,13 +287,37 @@ export function initUI(board) {
     }
   };
 
-  // Renderização da UI quando o estado mudar
+    // Renderização da UI quando o estado mudar
   function syncUI() {
     const scene = getActiveScene();
     if (!scene) return;
 
-    activeSceneLabel.textContent = scene.name;
+    inputMapName.value = scene.name;
     inputMapWidth.value = scene.width;
+
+    // Atualiza botão Voltar e trilha de navegação (Breadcrumb)
+    const trail = getSceneBreadcrumb(scene.id);
+    btnMapBack.classList.toggle('hidden', trail.length <= 1);
+    breadcrumbEl.innerHTML = '';
+
+    trail.forEach((sc, idx) => {
+      if (idx > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'crumb-sep';
+        sep.textContent = '›';
+        breadcrumbEl.appendChild(sep);
+      }
+      const btn = document.createElement('button');
+      btn.className = `crumb-btn ${sc.id === scene.id ? 'active' : ''}`;
+      btn.textContent = sc.name;
+      btn.onclick = async () => {
+        if (sc.id === state.activeSceneId) return;
+        selectScene(sc.id);
+        await board.syncSceneImage();
+        board.fitToScreen();
+      };
+      breadcrumbEl.appendChild(btn);
+    });
     inputMapHeight.value = scene.height;
     inputMapBg.value = scene.bgColor || '#1b2230';
 
@@ -305,57 +344,48 @@ export function initUI(board) {
     valGridOpacity.textContent = `${Math.round(g.opacity * 100)}%`;
     hudGridMode.textContent = GRID_LABELS[g.type] || g.type;
 
-    // Lista de cenas
-    sceneListEl.innerHTML = '';
-    for (const s of state.scenes) {
-      const item = document.createElement('div');
-      item.className = `scene-item ${s.id === scene.id ? 'active' : ''}`;
-      item.innerHTML = `
-        <span class="scene-item-name"></span>
-        <div class="scene-item-actions">
-          <button class="mini-btn btn-rename" title="Renomear">✎</button>
-          <button class="mini-btn btn-delete" title="Excluir">✕</button>
-        </div>
-      `;
-      item.querySelector('.scene-item-name').textContent = s.name;
+        // Lista de PINs do mapa atual
+    pinListEl.innerHTML = '';
+    const pins = scene.pins || [];
 
-      item.onclick = async () => {
-        if (s.id === state.activeSceneId) return;
-        selectScene(s.id);
-        await board.syncSceneImage();
-        board.fitToScreen();
-      };
+    if (pins.length === 0) {
+      pinListEl.innerHTML = `<p class="hint-text">Nenhum pin neste mapa. Clique em "+ Pin Local" para criar um submapa.</p>`;
+    } else {
+      for (const pin of pins) {
+        const item = document.createElement('div');
+        item.className = 'scene-item';
+        item.innerHTML = `
+          <span class="pin-dot-swatch"></span>
+          <span class="scene-item-name"></span>
+          <div class="scene-item-actions">
+            <button class="mini-btn btn-enter-pin" title="Entrar no local">→</button>
+            <button class="mini-btn btn-edit-pin" title="Editar pin">✎</button>
+          </div>
+        `;
+        item.querySelector('.pin-dot-swatch').style.background = pin.color || '#7c9cff';
+        item.querySelector('.scene-item-name').textContent =
+          (pin.password ? '🔒 ' : '') + pin.name;
 
-      item.querySelector('.btn-rename').onclick = async (ev) => {
-        ev.stopPropagation();
-        const nextName = await showModalPrompt({
-          title: 'Renomear Cena',
-          defaultValue: s.name
-        });
-        if (nextName) renameScene(s.id, nextName);
-      };
+        item.onclick = () => openPinViewer({ pin, sceneId: scene.id, board });
 
-      item.querySelector('.btn-delete').onclick = async (ev) => {
-        ev.stopPropagation();
-        if (state.scenes.length <= 1) {
-          showToast('Mantenha pelo menos uma cena ativa.', 'error');
-          return;
-        }
-        const ok = await showModalConfirm({
-          title: 'Excluir Cena',
-          message: `Deseja remover "${s.name}" da campanha?`,
-          confirmText: 'Excluir'
-        });
-        if (ok) {
-          removeScene(s.id);
-          await board.syncSceneImage();
-          board.fitToScreen();
-        }
-      };
+        item.querySelector('.btn-enter-pin').onclick = async (ev) => {
+          ev.stopPropagation();
+          if (pin.targetSceneId) {
+            selectScene(pin.targetSceneId);
+            await board.syncSceneImage();
+            board.fitToScreen();
+          }
+        };
 
-      sceneListEl.appendChild(item);
+        item.querySelector('.btn-edit-pin').onclick = (ev) => {
+          ev.stopPropagation();
+          openPinEditor({ mode: 'edit', sceneId: scene.id, pin, board });
+        };
+
+        pinListEl.appendChild(item);
+      }
     }
   }
 
-  return { syncUI };
+  return { syncUI, syncPlacementUI };
 }
