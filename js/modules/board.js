@@ -3,10 +3,18 @@
  * Preparado para receber camadas futuras (Tokens, Régua, Névoa de Guerra).
  */
 
-import { state, getActiveScene } from '../core/state.js';
+import { state, getActiveScene, setSelectedPin } from '../core/state.js';
 import { getMediaRecord } from '../core/storage.js';
 import { drawGrid, drawCellHighlight, worldToCell } from './grid.js';
 import { drawPins, hitTestPin, hasAnimatedPins } from './pins.js';
+import {
+  drawNpcPins,
+  hitTestNpcPin,
+  updatePinFacing,
+  updateNpcFollowers,
+  hasActiveFollowers,
+  syncGmPinFloatBar
+} from './npcs.js';
 
 export class BoardEngine {
   constructor(canvas, { onCameraChange, onCellHover, onPinClick, onPinMoved, onPlacePin } = {}) {
@@ -55,10 +63,17 @@ export class BoardEngine {
     resize();
   }
 
-  screenToWorld(sx, sy) {
+    screenToWorld(sx, sy) {
     return {
       x: (sx - this.camera.x) / this.camera.zoom,
       y: (sy - this.camera.y) / this.camera.zoom
+    };
+  }
+
+  worldToScreen(wx, wy) {
+    return {
+      x: wx * this.camera.zoom + this.camera.x,
+      y: wy * this.camera.zoom + this.camera.y
     };
   }
 
@@ -98,7 +113,10 @@ export class BoardEngine {
 
       if (this.activePointers.size === 1 && scene) {
         const world = this.screenToWorld(pos.x, pos.y);
-        const hit = hitTestPin(world.x, world.y, scene.pins, this.camera.zoom);
+        const hitNpc = hitTestNpcPin(world.x, world.y, scene);
+        const hitLocal = hitNpc ? null : hitTestPin(world.x, world.y, scene.pins, this.camera.zoom);
+        const hit = hitNpc || hitLocal;
+
         if (hit) {
           this.pointerPinState = {
             pointerId: e.pointerId,
@@ -107,6 +125,9 @@ export class BoardEngine {
             moved: false
           };
           return;
+        }
+        if (state.role === 'gm' && state.selectedPinId) {
+          setSelectedPin(null);
         }
       }
 
@@ -128,19 +149,30 @@ export class BoardEngine {
     el.addEventListener('pointermove', (e) => {
       const pos = this._getLocalPos(e);
 
-      // Arraste exclusivo de PIN (sem arrastar o mapa junto)
+            // Arraste exclusivo de PIN (Mestre move todos; Jogador move pins da categoria Jogador)
       if (this.pointerPinState && this.pointerPinState.pointerId === e.pointerId) {
+        const pin = this.pointerPinState.pin;
+        const canDrag =
+          state.role === 'gm' ||
+          (pin.type === 'npc' && pin.roleTag === 'player');
+
         const dist = Math.hypot(
           pos.x - this.pointerPinState.startScreen.x,
           pos.y - this.pointerPinState.startScreen.y
         );
-        if (dist > 6 && state.role === 'gm') {
+        if (dist > 6 && canDrag) {
           this.pointerPinState.moved = true;
           const scene = getActiveScene();
           if (scene) {
             const world = this.screenToWorld(pos.x, pos.y);
-            this.pointerPinState.pin.x = Math.max(0, Math.min(scene.width, world.x));
-            this.pointerPinState.pin.y = Math.max(0, Math.min(scene.height, world.y));
+            const nextX = Math.max(0, Math.min(scene.width, world.x));
+            const nextY = Math.max(0, Math.min(scene.height, world.y));
+            if (pin.type === 'npc') {
+              updatePinFacing(pin, nextX - pin.x, nextY - pin.y);
+              if (pin.roleTag === 'player') state.lastMovedPlayerId = pin.id;
+            }
+            pin.x = nextX;
+            pin.y = nextY;
             this.requestRender();
           }
         }
@@ -380,20 +412,33 @@ export class BoardEngine {
       );
     }
 
-    // 6. Camada de PINs (com efeitos animados)
+        const now = performance.now();
+    const dtSec = this._lastFrameTime ? (now - this._lastFrameTime) / 1000 : 0.016;
+    this._lastFrameTime = now;
+
+    // Atualiza movimento suave de aliados recrutados
+    const followersMoving = updateNpcFollowers(scene, dtSec);
+
+    // 6. Camada de PINs Locais (com efeitos animados)
     drawPins(
       ctx,
       scene.pins || [],
       this.camera.zoom,
-      performance.now(),
+      now,
       state.role,
       () => this.requestRender()
     );
 
+    // 7. Camada de PINs Personagens / NPCs / Inimigos
+    drawNpcPins(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
+
     ctx.restore();
 
-    // Mantém loop suave de 60fps apenas se existir algum pin animado nesta tela
-    if (hasAnimatedPins(scene)) {
+    // Sincroniza barra flutuante do Mestre acima do pin selecionado
+    syncGmPinFloatBar(this);
+
+    // Loop suave se houver pins animados ou aliados seguindo
+    if (hasAnimatedPins(scene) || followersMoving || hasActiveFollowers(scene)) {
       this.requestRender();
     }
   }
