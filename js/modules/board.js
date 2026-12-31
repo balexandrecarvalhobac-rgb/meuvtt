@@ -1,0 +1,309 @@
+/**
+ * Motor do Tabuleiro (Canvas 2D + Câmera Pan/Zoom com Mouse e Multi-touch).
+ * Preparado para receber camadas futuras (Tokens, Régua, Névoa de Guerra).
+ */
+
+import { getActiveScene } from '../core/state.js';
+import { getMediaRecord } from '../core/storage.js';
+import { drawGrid, drawCellHighlight, worldToCell } from './grid.js';
+
+export class BoardEngine {
+  constructor(canvas, { onCameraChange, onCellHover } = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.onCameraChange = onCameraChange || (() => {});
+    this.onCellHover = onCellHover || (() => {});
+
+    this.camera = { x: 0, y: 0, zoom: 1 };
+    this.minZoom = 0.15;
+    this.maxZoom = 4;
+
+    this.activePointers = new Map();
+    this.lastPinchDist = null;
+    this.lastPinchMid = null;
+    this.hoveredCell = null;
+
+    this.loadedImageId = null;
+    this.loadedImage = null;
+    this.loadedImageUrl = null;
+    this.rafPending = false;
+
+    this._bindEvents();
+    this._setupResize();
+  }
+
+  _setupResize() {
+    const resize = () => {
+      const rect = this.canvas.parentElement.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.viewW = Math.max(1, rect.width);
+      this.viewH = Math.max(1, rect.height);
+      this.canvas.width = Math.round(this.viewW * dpr);
+      this.canvas.height = Math.round(this.viewH * dpr);
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.requestRender();
+    };
+
+    this.resizeObserver = new ResizeObserver(resize);
+    this.resizeObserver.observe(this.canvas.parentElement);
+    resize();
+  }
+
+  screenToWorld(sx, sy) {
+    return {
+      x: (sx - this.camera.x) / this.camera.zoom,
+      y: (sy - this.camera.y) / this.camera.zoom
+    };
+  }
+
+  _getLocalPos(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  _bindEvents() {
+    const el = this.canvas;
+
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      el.setPointerCapture(e.pointerId);
+      const pos = this._getLocalPos(e);
+      this.activePointers.set(e.pointerId, pos);
+      el.classList.add('dragging');
+
+      if (this.activePointers.size === 2) {
+        const pts = [...this.activePointers.values()];
+        this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        this.lastPinchMid = {
+          x: (pts[0].x + pts[1].x) / 2,
+          y: (pts[0].y + pts[1].y) / 2
+        };
+      }
+      this._updateHover(pos);
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      const pos = this._getLocalPos(e);
+
+      if (!this.activePointers.has(e.pointerId)) {
+        this._updateHover(pos);
+        return;
+      }
+
+      const prev = this.activePointers.get(e.pointerId);
+      this.activePointers.set(e.pointerId, pos);
+
+      if (this.activePointers.size === 1) {
+        this.camera.x += pos.x - prev.x;
+        this.camera.y += pos.y - prev.y;
+        this.onCameraChange(this.camera);
+        this.requestRender();
+      } else if (this.activePointers.size === 2) {
+        const pts = [...this.activePointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const mid = {
+          x: (pts[0].x + pts[1].x) / 2,
+          y: (pts[0].y + pts[1].y) / 2
+        };
+
+        if (this.lastPinchDist && this.lastPinchMid) {
+          const factor = dist / this.lastPinchDist;
+          this.camera.x += mid.x - this.lastPinchMid.x;
+          this.camera.y += mid.y - this.lastPinchMid.y;
+          this.zoomAt(mid.x, mid.y, this.camera.zoom * factor);
+        }
+
+        this.lastPinchDist = dist;
+        this.lastPinchMid = mid;
+      }
+    });
+
+    const releasePointer = (e) => {
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size < 2) {
+        this.lastPinchDist = null;
+        this.lastPinchMid = null;
+      }
+      if (this.activePointers.size === 0) {
+        el.classList.remove('dragging');
+      }
+    };
+
+    el.addEventListener('pointerup', releasePointer);
+    el.addEventListener('pointercancel', releasePointer);
+    el.addEventListener('pointerleave', () => {
+      if (this.activePointers.size === 0) {
+        this.hoveredCell = null;
+        this.onCellHover(null);
+        this.requestRender();
+      }
+    });
+
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const pos = this._getLocalPos(e);
+        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        this.zoomAt(pos.x, pos.y, this.camera.zoom * factor);
+      },
+      { passive: false }
+    );
+  }
+
+  _updateHover(pos) {
+    const scene = getActiveScene();
+    if (!scene) return;
+    const world = this.screenToWorld(pos.x, pos.y);
+    const inside =
+      world.x >= 0 && world.x <= scene.width && world.y >= 0 && world.y <= scene.height;
+
+    const cell = inside ? worldToCell(world.x, world.y, scene.grid) : null;
+    const changed =
+      cell?.col !== this.hoveredCell?.col || cell?.row !== this.hoveredCell?.row;
+
+    if (changed) {
+      this.hoveredCell = cell;
+      this.onCellHover(cell);
+      this.requestRender();
+    }
+  }
+
+  zoomAt(screenX, screenY, nextZoom) {
+    const clamped = Math.min(this.maxZoom, Math.max(this.minZoom, nextZoom));
+    const worldBefore = this.screenToWorld(screenX, screenY);
+
+    this.camera.zoom = clamped;
+    this.camera.x = screenX - worldBefore.x * clamped;
+    this.camera.y = screenY - worldBefore.y * clamped;
+
+    this.onCameraChange(this.camera);
+    this.requestRender();
+  }
+
+  zoomBy(factor) {
+    this.zoomAt(this.viewW / 2, this.viewH / 2, this.camera.zoom * factor);
+  }
+
+  fitToScreen() {
+    const scene = getActiveScene();
+    if (!scene || !this.viewW || !this.viewH) return;
+
+    const pad = 48;
+    const scaleX = (this.viewW - pad * 2) / scene.width;
+    const scaleY = (this.viewH - pad * 2) / scene.height;
+    const zoom = Math.min(this.maxZoom, Math.max(this.minZoom, Math.min(scaleX, scaleY, 1)));
+
+    this.camera.zoom = zoom;
+    this.camera.x = (this.viewW - scene.width * zoom) / 2;
+    this.camera.y = (this.viewH - scene.height * zoom) / 2;
+
+    this.onCameraChange(this.camera);
+    this.requestRender();
+  }
+
+  async syncSceneImage() {
+    const scene = getActiveScene();
+    const targetId = scene?.imageId || null;
+
+    if (targetId === this.loadedImageId) {
+      this.requestRender();
+      return;
+    }
+
+    if (this.loadedImageUrl) {
+      URL.revokeObjectURL(this.loadedImageUrl);
+      this.loadedImageUrl = null;
+    }
+    this.loadedImage = null;
+    this.loadedImageId = targetId;
+
+    if (!targetId) {
+      this.requestRender();
+      return;
+    }
+
+    const record = await getMediaRecord(targetId);
+    if (!record?.blob || getActiveScene()?.imageId !== targetId) {
+      this.requestRender();
+      return;
+    }
+
+    const url = URL.createObjectURL(record.blob);
+    const img = new Image();
+    img.onload = () => {
+      if (this.loadedImageId !== targetId) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      this.loadedImageUrl = url;
+      this.loadedImage = img;
+      this.requestRender();
+    };
+    img.src = url;
+  }
+
+  requestRender() {
+    if (this.rafPending) return;
+    this.rafPending = true;
+    requestAnimationFrame(() => {
+      this.rafPending = false;
+      this.render();
+    });
+  }
+
+  render() {
+    const ctx = this.ctx;
+    const scene = getActiveScene();
+    ctx.clearRect(0, 0, this.viewW, this.viewH);
+    if (!scene) return;
+
+    const topLeft = this.screenToWorld(0, 0);
+    const bottomRight = this.screenToWorld(this.viewW, this.viewH);
+    const viewRect = {
+      minX: topLeft.x,
+      minY: topLeft.y,
+      maxX: bottomRight.x,
+      maxY: bottomRight.y
+    };
+
+    ctx.save();
+    ctx.translate(this.camera.x, this.camera.y);
+    ctx.scale(this.camera.zoom, this.camera.zoom);
+
+    // 1. Sombra e base do mapa
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 32 / this.camera.zoom;
+    ctx.fillStyle = scene.bgColor || '#1b2230';
+    ctx.fillRect(0, 0, scene.width, scene.height);
+    ctx.restore();
+
+    // 2. Imagem do mapa (se houver)
+    if (this.loadedImage) {
+      ctx.drawImage(this.loadedImage, 0, 0, scene.width, scene.height);
+    }
+
+    // 3. Borda limpa do mapa
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = Math.max(1, 1.5 / this.camera.zoom);
+    ctx.strokeRect(0, 0, scene.width, scene.height);
+
+    // 4. Camada do Grid (chapado ou isométrico, quadrado ou hex)
+    drawGrid(ctx, scene.grid, scene.width, scene.height, viewRect, this.camera.zoom);
+
+    // 5. Destaque de snap da célula sob o cursor
+    if (this.hoveredCell) {
+      drawCellHighlight(
+        ctx,
+        scene.grid,
+        this.hoveredCell,
+        scene.width,
+        scene.height,
+        this.camera.zoom
+      );
+    }
+
+    ctx.restore();
+  }
+}
