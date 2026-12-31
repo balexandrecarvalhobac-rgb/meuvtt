@@ -12,7 +12,8 @@ import {
   updatePin,
   removePin,
   getPinCombatIndex,
-  setSelectedPin
+  setSelectedPin,
+  setActivePlayerPin
 } from '../core/state.js';
 import { compressImage, formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
@@ -468,9 +469,10 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
       <div class="modal-actions modal-actions-spread">
         <div class="modal-actions-group">
+          <button class="btn btn-secondary" id="pl-hub-edit">${getUiIcon('edit', 14)}<span>Editar Pin / Sprites</span></button>
           ${
-            isGM
-              ? `<button class="btn btn-secondary" id="pl-hub-edit">${getUiIcon('edit', 14)}<span>Editar Pin / Sprites</span></button>`
+            !isGM
+              ? `<button class="btn btn-secondary" id="pl-hub-switch">${getUiIcon('users', 14)}<span>Trocar / Novo</span></button>`
               : ''
           }
         </div>
@@ -971,11 +973,19 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
   document.getElementById('pl-hub-close').onclick = close;
 
-  const editBtn = document.getElementById('pl-hub-edit');
+    const editBtn = document.getElementById('pl-hub-edit');
   if (editBtn) {
     editBtn.onclick = () => {
       close();
       openPlayerEditor({ mode: 'edit', sceneId, pin, board });
+    };
+  }
+
+  const switchBtn = document.getElementById('pl-hub-switch');
+  if (switchBtn) {
+    switchBtn.onclick = () => {
+      close();
+      openPlayerJoinModal({ sceneId, board });
     };
   }
 }
@@ -987,6 +997,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, position = null, board }) {
   const root = document.getElementById('modal-root');
   const isEdit = mode === 'edit' && Boolean(pin);
+  const isGM = state.role === 'gm';
 
   let draftIconId = isEdit ? pin.iconId || getDefaultIconForPin(pin) : 'star';
   let draftDialogueId = isEdit ? pin.dialogueImageId || null : null;
@@ -1064,10 +1075,14 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
             <div id="pl-ed-icon-picker"></div>
           </div>
 
-          <label class="field">
-            <span>Descrição</span>
-            <textarea class="modal-textarea" id="pl-ed-desc" rows="2" placeholder="Aparência, história breve..."></textarea>
-          </label>
+          ${
+            isGM
+              ? `<label class="field">
+                   <span>Nota para o Mestre (oculta dos jogadores)</span>
+                   <textarea class="modal-textarea" id="pl-ed-notes" rows="2" placeholder="Ganchos de campanha, segredos..."></textarea>
+                 </label>`
+              : ''
+          }
 
           <label class="field">
             <span>Nota para o Mestre (oculta dos jogadores)</span>
@@ -1142,8 +1157,8 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
         </div>
       </div>
 
-      <div class="modal-actions modal-actions-spread">
-        <div>${isEdit ? `<button class="btn btn-danger-ghost" id="pl-ed-delete">Excluir</button>` : ''}</div>
+            <div class="modal-actions modal-actions-spread">
+        <div>${isEdit && isGM ? `<button class="btn btn-danger-ghost" id="pl-ed-delete">Excluir</button>` : ''}</div>
         <div class="modal-actions-group">
           <button class="btn btn-secondary" id="pl-ed-cancel">Cancelar</button>
           <button class="btn btn-primary" id="pl-ed-save">${isEdit ? 'Salvar Alterações' : 'Criar Jogador'}</button>
@@ -1183,7 +1198,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
   });
 
   descInput.value = isEdit ? pin.description || '' : '';
-  notesInput.value = isEdit ? pin.gmNotes || '' : '';
+  if (notesInput) notesInput.value = isEdit ? pin.gmNotes || '' : '';
   hpInput.value = isEdit ? pin.hp ?? 20 : 20;
   maxHpInput.value = isEdit ? pin.maxHp ?? 20 : 20;
   acInput.value = isEdit ? pin.ac ?? 14 : 14;
@@ -1340,7 +1355,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
     };
   }
 
-  document.getElementById('pl-ed-save').onclick = () => {
+    document.getElementById('pl-ed-save').onclick = () => {
     const maxHp = Math.max(1, Number(maxHpInput.value) || 20);
     const hp = Math.max(0, Math.min(maxHp, Number(hpInput.value) || 0));
     const payload = {
@@ -1349,7 +1364,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
       sizeKey: sizeSelect.value,
       color: colorInput.value,
       description: descInput.value.trim(),
-      gmNotes: notesInput.value.trim(),
+      gmNotes: notesInput ? notesInput.value.trim() : (isEdit ? pin.gmNotes || '' : ''),
       iconId: draftIconId,
       dialogueImageId: draftDialogueId,
       sprites: { ...draftSprites },
@@ -1360,25 +1375,158 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
       hidden: false
     };
 
+    let savedPin = pin;
     if (isEdit) {
       updatePin(sceneId, pin.id, payload);
       showToast(`Personagem "${payload.name}" atualizado.`);
     } else {
+      const sc = getSceneById(sceneId);
+      const jitterX = (Math.random() - 0.5) * 90;
+      const jitterY = (Math.random() - 0.5) * 90;
+      const spawnX = position?.x ?? Math.max(40, Math.min((sc?.width || 800) - 40, (sc?.width || 800) / 2 + jitterX));
+      const spawnY = position?.y ?? Math.max(40, Math.min((sc?.height || 600) - 40, (sc?.height || 600) / 2 + jitterY));
+
       const created = addPlayerPin(sceneId, {
         ...payload,
-        x: position?.x ?? 400,
-        y: position?.y ?? 300,
+        x: spawnX,
+        y: spawnY,
         sheet: createDefaultDnd5eSheet()
       });
-      if (created) setSelectedPin(created.id);
+      savedPin = created;
+      if (created) {
+        if (isGM) setSelectedPin(created.id);
+        else setActivePlayerPin(created.id);
+      }
       showToast(`Personagem "${payload.name}" criado com Ficha 5e!`);
     }
 
+    const mediaIds = [
+      draftDialogueId,
+      ...Object.values(draftSprites)
+    ].filter(Boolean);
+    window.dispatchEvent(new CustomEvent('vtt:player-pin-saved', { detail: { sceneId, pin: savedPin, mediaIds } }));
+
     close();
     board.requestRender();
+
+    // Ao criar pelo lado do Jogador, já abre a Ficha 5e para preenchimento
+    if (!isGM && !isEdit && savedPin) {
+      openPlayerHub({ pin: savedPin, sceneId, board, initialTab: 'sheet' });
+    }
   };
 
-  nameInput.focus();
+    nameInput.focus();
   nameInput.select();
 }
+
+/**
+ * Modal de boas-vindas / escolha do Jogador (abre ao entrar na sala ou pelo botão da barra superior).
+ */
+export async function openPlayerJoinModal({ sceneId, board }) {
+  const root = document.getElementById('modal-root');
+  const scene = getSceneById(sceneId);
+  if (!root || !scene) return;
+
+  const existingPlayers = (scene.pins || []).filter(
+    (p) => p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player')
+  );
+  const tempUrls = [];
+  const thumbs = new Map();
+
+  for (const p of existingPlayers) {
+    const imgId = p.dialogueImageId || p.sprites?.front || p.sprites?.right || p.sprites?.left || p.sprites?.back;
+    if (imgId) {
+      const u = await getMediaPreviewUrl(imgId);
+      if (u) {
+        thumbs.set(p.id, u);
+        tempUrls.push(u);
+      }
+    }
+  }
+
+  root.innerHTML = `
+    <div class="modal-card modal-card-wide">
+      <div class="pin-viewer-header">
+        <div class="pin-avatar doc-avatar">
+          <span class="pin-avatar-svg" style="color:var(--accent-bright)">${getUiIcon('user', 26)}</span>
+        </div>
+        <div class="pin-viewer-title">
+          <h3>Seu Personagem na Mesa</h3>
+          <div class="pin-badges">
+            <span class="mini-badge">Ficha D&D 5e • Inventário • Diário</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-scroll-body">
+        <div class="mp-card">
+          <div class="dnd-card-title">${getUiIcon('plus', 14)}<span>Criar Novo Personagem</span></div>
+          <p class="hint-text">Crie seu próprio Pin no mapa com sprites direcionais, retrato de conversa, Ficha 5e automática, mochila e diário de campanha.</p>
+          <button type="button" class="btn btn-primary" id="pl-join-create">${getUiIcon('plus', 14)}<span>Criar Novo Personagem</span></button>
+        </div>
+
+        ${
+          existingPlayers.length
+            ? `<div class="mp-card">
+                 <div class="dnd-card-title">${getUiIcon('users', 14)}<span>Ou assumir um Personagem já no mapa</span></div>
+                 <div id="pl-join-list" class="bag-items-list"></div>
+               </div>`
+            : ''
+        }
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="pl-join-close">Ver Mapa Primeiro</button>
+      </div>
+    </div>
+  `;
+
+  const close = () => {
+    tempUrls.forEach((u) => URL.revokeObjectURL(u));
+    root.classList.add('hidden');
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = '';
+  };
+
+  const listEl = document.getElementById('pl-join-list');
+  if (listEl) {
+    existingPlayers.forEach((p) => {
+      const row = document.createElement('div');
+      row.className = 'scene-item';
+      const url = thumbs.get(p.id);
+      row.innerHTML = `
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <div class="pin-avatar" style="width:36px;height:36px;border-color:${p.color || '#2563eb'};">
+            ${url ? `<img src="${url}" alt="" />` : `<span class="pin-avatar-svg" style="color:${p.color || '#2563eb'}">${getIconMarkup(p.iconId || getDefaultIconForPin(p), 18)}</span>`}
+          </div>
+          <div class="macro-row-info">
+            <strong></strong>
+            <span class="hint-text"></span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm pl-claim-btn">Assumir</button>
+      `;
+      row.querySelector('strong').textContent = p.name || 'Personagem';
+      const cls = p.sheet?.className?.trim() ? `${p.sheet.className} • Nv ${p.sheet.level || 1}` : 'Personagem Jogador';
+      row.querySelector('.hint-text').textContent = cls;
+      row.querySelector('.pl-claim-btn').onclick = () => {
+        setActivePlayerPin(p.id);
+        close();
+        showToast(`Você assumiu "${p.name}".`);
+        openPlayerHub({ pin: p, sceneId: scene.id, board });
+      };
+      listEl.appendChild(row);
+    });
+  }
+
+  root.classList.remove('hidden');
+  root.setAttribute('aria-hidden', 'false');
+
+  document.getElementById('pl-join-close').onclick = close;
+  document.getElementById('pl-join-create').onclick = () => {
+    close();
+    openPlayerEditor({ mode: 'create', sceneId: scene.id, board });
+  };
+}
 // FIM DO PLAYERS.JS
+
