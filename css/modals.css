@@ -1,13 +1,15 @@
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(5, 8, 14, 0.72);
-  backdrop-filter: blur(6px);
+  background: rgba(4, 7, 15, 0.64);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 100;
   padding: 16px;
+  animation: fadeInBg 0.18s ease;
 }
 
 .modal-backdrop.hidden {
@@ -16,126 +18,82 @@
 
 .modal-card {
   width: 100%;
-  max-width: 400px;
-  background: var(--bg-glass-strong);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  padding: 20px;
-  box-shadow: var(--shadow-glass);
+  max-width: 420px;
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(26px) saturate(175%);
+  -webkit-backdrop-filter: blur(26px) saturate(175%);
+  border: 1px solid rgba(165, 180, 252, 0.28);
+  border-radius: 22px;
+  padding: 22px;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 15px;
+  animation: modalPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.modal-card-wide {
+  max-width: 500px;
+  max-height: 88vh;
 }
 
 .modal-card h3 {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #ffffff;
 }
 
 .modal-card p {
   font-size: 13px;
   color: var(--text-muted);
-  line-height: 1.5;
-}
-
-.modal-input {
-  width: 100%;
-  background: rgba(0, 0, 0, 0.4);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  padding: 10px 12px;
-  color: var(--text-main);
-  outline: none;
-}
-
-.modal-input:focus {
-  border-color: var(--accent);
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-/* Toasts */
-.toast-container {
-  position: fixed;
-  top: 66px;
-  right: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 120;
-  pointer-events: none;
-}
-
-.toast {
-  background: var(--bg-glass-strong);
-  border: 1px solid var(--border-strong);
-  color: var(--text-main);
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  font-size: 13px;
-  box-shadow: var(--shadow-glass);
-  animation: toastIn 0.2s ease;
-}
-
-.toast.error {
-  border-color: rgba(248, 113, 113, 0.6);
-  color: #fecaca;
-}
-
-@keyframes toastIn {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-/* Editor e Visualizador de PINs */
-.modal-card-wide {
-  max-width: 480px;
-  max-height: 90vh;
+  line-height: 1.55;
 }
 
 .modal-scroll-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 13px;
   overflow-y: auto;
   padding-right: 4px;
 }
 
+.modal-input,
 .modal-select,
 .modal-textarea {
   width: 100%;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(6, 10, 20, 0.56);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  padding: 9px 11px;
+  padding: 10px 12px;
   color: var(--text-main);
+  font-size: 13.5px;
   outline: none;
-  resize: vertical;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
+.modal-textarea {
+  resize: vertical;
+  min-height: 76px;
+}
+
+.modal-input:focus,
 .modal-select:focus,
 .modal-textarea:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.18);
 }
 
 .color-field-box {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: rgba(0, 0, 0, 0.35);
+  background: rgba(6, 10, 20, 0.56);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  padding: 4px 10px;
+  padding: 5px 10px;
 }
 
 .color-field-box input[type="color"] {
@@ -146,33 +104,42 @@
   cursor: pointer;
 }
 
+.color-field-box span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-main);
+  text-transform: uppercase;
+}
+
+/* Cards de upload de imagem dentro do editor de PIN */
 .media-upload-card {
   display: flex;
-  gap: 12px;
+  gap: 13px;
   align-items: center;
-  padding: 10px;
+  padding: 12px;
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .media-thumb {
-  width: 58px;
-  height: 58px;
+  width: 60px;
+  height: 60px;
   border-radius: 50%;
   overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  background: rgba(0, 0, 0, 0.35);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(5, 9, 18, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
 .media-thumb-wide {
   border-radius: var(--radius-sm);
-  width: 74px;
-  height: 54px;
+  width: 78px;
+  height: 56px;
 }
 
 .media-thumb img {
@@ -184,7 +151,7 @@
 .thumb-empty {
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   color: var(--text-muted);
 }
 
@@ -198,8 +165,10 @@
 
 .media-upload-info strong {
   font-size: 13px;
+  color: var(--text-main);
 }
 
+/* Card visualizador de Pin Local */
 .pin-viewer-header {
   display: flex;
   align-items: center;
@@ -207,8 +176,8 @@
 }
 
 .pin-avatar {
-  width: 56px;
-  height: 56px;
+  width: 60px;
+  height: 60px;
   border-radius: 50%;
   border: 2px solid var(--accent);
   overflow: hidden;
@@ -216,6 +185,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: 0 0 20px rgba(129, 140, 248, 0.25);
 }
 
 .pin-avatar img {
@@ -225,15 +195,16 @@
 }
 
 .pin-avatar-dot {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
+  box-shadow: 0 0 12px currentColor;
 }
 
 .pin-viewer-title {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -245,27 +216,30 @@
 
 .mini-badge {
   font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   color: var(--text-muted);
 }
 
 .badge-lock {
   color: #fde68a;
   background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.34);
 }
 
 .pin-description-box {
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid var(--border-subtle);
+  background: rgba(6, 10, 20, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-md);
-  padding: 12px;
-  font-size: 13px;
-  line-height: 1.55;
+  padding: 13px 14px;
+  font-size: 13.5px;
+  line-height: 1.6;
   color: var(--text-main);
   white-space: pre-wrap;
-  max-height: 200px;
+  max-height: 210px;
   overflow-y: auto;
 }
 
@@ -282,7 +256,16 @@
 
 .error-text {
   font-size: 12px;
+  font-weight: 500;
   color: var(--danger);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .modal-actions-spread {
@@ -294,3 +277,64 @@
   display: flex;
   gap: 8px;
 }
+
+/* Toasts flutuantes em vidro */
+.toast-container {
+  position: fixed;
+  top: 80px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 120;
+  pointer-events: none;
+}
+
+.toast {
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent-cyan);
+  color: #f8fafc;
+  padding: 11px 16px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow-glass);
+  animation: toastIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.toast.error {
+  border-color: rgba(251, 113, 133, 0.5);
+  border-left-color: var(--danger);
+  color: #ffe4e6;
+}
+
+@keyframes fadeInBg {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+/* FIM DO MODALS.CSS */
