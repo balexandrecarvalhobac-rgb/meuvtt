@@ -1075,6 +1075,11 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
             <div id="pl-ed-icon-picker"></div>
           </div>
 
+                    <label class="field">
+            <span>Descrição</span>
+            <textarea class="modal-textarea" id="pl-ed-desc" rows="2" placeholder="Aparência, história breve..."></textarea>
+          </label>
+
           ${
             isGM
               ? `<label class="field">
@@ -1083,11 +1088,6 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
                  </label>`
               : ''
           }
-
-          <label class="field">
-            <span>Nota para o Mestre (oculta dos jogadores)</span>
-            <textarea class="modal-textarea" id="pl-ed-notes" rows="2" placeholder="Ganchos de campanha, segredos..."></textarea>
-          </label>
 
           <div class="field">
             <span>Imagens Direcionais (alternam conforme o movimento)</span>
@@ -1197,7 +1197,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
     onChange: (id) => (draftIconId = id)
   });
 
-  descInput.value = isEdit ? pin.description || '' : '';
+  if (descInput) descInput.value = isEdit ? pin.description || '' : '';
   if (notesInput) notesInput.value = isEdit ? pin.gmNotes || '' : '';
   hpInput.value = isEdit ? pin.hp ?? 20 : 20;
   maxHpInput.value = isEdit ? pin.maxHp ?? 20 : 20;
@@ -1363,7 +1363,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
       roleTag: 'player',
       sizeKey: sizeSelect.value,
       color: colorInput.value,
-      description: descInput.value.trim(),
+      description: descInput ? descInput.value.trim() : '',
       gmNotes: notesInput ? notesInput.value.trim() : (isEdit ? pin.gmNotes || '' : ''),
       iconId: draftIconId,
       dialogueImageId: draftDialogueId,
