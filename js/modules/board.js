@@ -116,7 +116,7 @@ export class BoardEngine {
         const world = this.screenToWorld(pos.x, pos.y);
         const hitNpc = hitTestNpcPin(world.x, world.y, scene);
         const hitDoc = hitNpc ? null : hitTestDocumentPin(world.x, world.y, scene, this.camera.zoom);
-        const hitLocal = (hitNpc || hitDoc) ? null : hitTestPin(world.x, world.y, scene.pins, this.camera.zoom);
+        const hitLocal = (hitNpc || hitDoc) ? null : hitTestPin(world.x, world.y, scene.pins, scene.grid);
         const hit = hitNpc || hitDoc || hitLocal;
 
         if (hit) {
@@ -425,7 +425,7 @@ export class BoardEngine {
     drawPins(
       ctx,
       scene.pins || [],
-      this.camera.zoom,
+      scene.grid,
       now,
       state.role,
       () => this.requestRender()
