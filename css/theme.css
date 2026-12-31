@@ -1,43 +1,160 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
+/* =========================================================
+   TEMA PADRÃO — AZUL & BRANCO (GLASSMORPHISM PREMIUM)
+   ========================================================= */
 :root {
-  --bg-deep: #060911;
-  --bg-surface: #0e1422;
+  --bg-deep: #eaf1fb;
+  --stage-bg:
+    radial-gradient(circle at 14% 16%, rgba(37, 99, 235, 0.14), transparent 44%),
+    radial-gradient(circle at 86% 84%, rgba(59, 130, 246, 0.13), transparent 46%),
+    linear-gradient(160deg, #f7faff 0%, #e4eefc 55%, #d9e6f9 100%);
 
-  /* Camadas Glassmorphism */
-  --glass-bg: linear-gradient(145deg, rgba(22, 30, 48, 0.74), rgba(10, 15, 26, 0.64));
-  --glass-bg-strong: linear-gradient(155deg, rgba(24, 33, 54, 0.9), rgba(11, 16, 28, 0.86));
-  --glass-card: rgba(255, 255, 255, 0.038);
-  --glass-card-hover: rgba(255, 255, 255, 0.068);
+  /* Superfícies de vidro e retângulos premium */
+  --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.86), rgba(241, 247, 255, 0.74));
+  --glass-bg-strong: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(238, 245, 255, 0.92));
+  --rect-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.92), rgba(236, 244, 255, 0.72));
+  --rect-item-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.88), rgba(232, 241, 254, 0.65));
+  --rect-item-hover: linear-gradient(145deg, rgba(255, 255, 255, 1), rgba(219, 234, 254, 0.9));
+  --input-bg: rgba(243, 248, 255, 0.92);
+  --switch-bg: rgba(219, 232, 250, 0.68);
+  --option-bg: #ffffff;
 
   /* Bordas e brilhos especulares */
-  --border-subtle: rgba(255, 255, 255, 0.1);
-  --border-specular: rgba(255, 255, 255, 0.18);
-  --border-strong: rgba(129, 140, 248, 0.48);
+  --border-subtle: rgba(29, 78, 216, 0.15);
+  --border-rect: rgba(37, 99, 235, 0.18);
+  --border-specular: rgba(255, 255, 255, 0.95);
+  --border-strong: rgba(29, 78, 216, 0.45);
+  --rect-top-sheen: linear-gradient(90deg, transparent, rgba(37, 99, 235, 0.48), transparent);
 
-  /* Tipografia e acentos */
-  --text-main: #eef3ff;
-  --text-muted: #93a4c3;
-  --accent: #818cf8;
-  --accent-bright: #a5b4fc;
-  --accent-cyan: #38bdf8;
-  --accent-soft: rgba(129, 140, 248, 0.18);
-  --accent-glow: rgba(129, 140, 248, 0.35);
-  --danger: #fb7185;
-  --success: #34d399;
+  /* Tipografia */
+  --text-main: #0f1e3a;
+  --text-strong: #09142b;
+  --text-muted: #52688f;
+  --brand-grad: linear-gradient(120deg, #0f2557 10%, #1d4ed8 100%);
+
+  /* Acentos (Azul Real & Safira) */
+  --accent: #1d4ed8;
+  --accent-bright: #2563eb;
+  --accent-deep: #1e3a8a;
+  --accent-soft: rgba(37, 99, 235, 0.12);
+  --accent-glow: rgba(37, 99, 235, 0.34);
+
+  /* Botões */
+  --btn-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(235, 243, 255, 0.85));
+  --btn-hover: linear-gradient(180deg, #ffffff, rgba(219, 234, 254, 0.95));
+  --btn-primary-bg: linear-gradient(135deg, #2563eb 0%, #1d4ed8 55%, #1e40af 100%);
+  --btn-primary-hover: linear-gradient(135deg, #3b82f6 0%, #2563eb 55%, #1d4ed8 100%);
+  --btn-primary-text: #ffffff;
+  --btn-primary-shadow: 0 8px 20px rgba(29, 78, 216, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+
+  /* Status e badges */
+  --danger: #dc2626;
+  --danger-bg: rgba(220, 38, 38, 0.08);
+  --danger-border: rgba(220, 38, 38, 0.3);
+  --badge-bg: rgba(29, 78, 216, 0.09);
+  --badge-lock-bg: rgba(217, 119, 6, 0.14);
+  --badge-lock-border: rgba(217, 119, 6, 0.35);
+  --badge-lock-text: #92400e;
+  --backdrop-bg: rgba(15, 30, 58, 0.38);
+  --slider-track: rgba(29, 78, 216, 0.16);
+  --slider-thumb-border: #ffffff;
+
+  /* Sombras e raios */
+  --shadow-glass:
+    0 18px 42px rgba(15, 38, 86, 0.13),
+    0 2px 8px rgba(15, 38, 86, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-rect:
+    0 10px 24px rgba(15, 38, 86, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --shadow-modal:
+    0 28px 64px rgba(15, 30, 68, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
 
   --radius-sm: 10px;
-  --radius-md: 14px;
+  --radius-md: 15px;
   --radius-lg: 20px;
   --radius-pill: 999px;
-
-  --shadow-glass:
-    0 18px 42px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.35);
   --font-ui: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
 }
 
+/* =========================================================
+   MODO ESCURO — PRETO, CINZA & DOURADO ESCURO (LUXO OBSIDIANA)
+   ========================================================= */
+body[data-theme="dark"] {
+  --bg-deep: #050506;
+  --stage-bg:
+    radial-gradient(circle at 16% 14%, rgba(168, 126, 48, 0.12), transparent 42%),
+    radial-gradient(circle at 84% 86%, rgba(124, 90, 28, 0.1), transparent 46%),
+    radial-gradient(circle at 50% 50%, #141416 0%, #050506 100%);
+
+  /* Superfícies em preto obsidiana e cinza grafite */
+  --glass-bg: linear-gradient(155deg, rgba(24, 24, 27, 0.88), rgba(10, 10, 12, 0.84));
+  --glass-bg-strong: linear-gradient(155deg, rgba(28, 28, 31, 0.96), rgba(11, 11, 13, 0.95));
+  --rect-bg: linear-gradient(160deg, rgba(34, 34, 38, 0.78), rgba(16, 16, 18, 0.86));
+  --rect-item-bg: linear-gradient(145deg, rgba(26, 26, 30, 0.9), rgba(14, 14, 16, 0.92));
+  --rect-item-hover: linear-gradient(145deg, rgba(42, 38, 31, 0.92), rgba(22, 20, 17, 0.94));
+  --input-bg: rgba(8, 8, 10, 0.82);
+  --switch-bg: rgba(8, 8, 10, 0.76);
+  --option-bg: #141416;
+
+  /* Bordas em cinza metálico e dourado escuro */
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-rect: rgba(176, 134, 58, 0.24);
+  --border-specular: rgba(212, 168, 86, 0.34);
+  --border-strong: rgba(194, 149, 64, 0.56);
+  --rect-top-sheen: linear-gradient(90deg, transparent, rgba(206, 160, 74, 0.65), transparent);
+
+  /* Tipografia em platina e cinza aço */
+  --text-main: #edeae2;
+  --text-strong: #faf7f0;
+  --text-muted: #98989f;
+  --brand-grad: linear-gradient(120deg, #f5e6c4 10%, #c69742 58%, #8f6722 100%);
+
+  /* Acentos em Dourado Escuro / Ouro Envelhecido */
+  --accent: #b38332;
+  --accent-bright: #d4a64f;
+  --accent-deep: #7a5519;
+  --accent-soft: rgba(184, 138, 56, 0.16);
+  --accent-glow: rgba(194, 149, 64, 0.38);
+
+  /* Botões */
+  --btn-bg: linear-gradient(180deg, rgba(42, 42, 46, 0.82), rgba(22, 22, 25, 0.9));
+  --btn-hover: linear-gradient(180deg, rgba(56, 52, 44, 0.92), rgba(30, 28, 24, 0.95));
+  --btn-primary-bg: linear-gradient(135deg, #b88834 0%, #8f651f 60%, #6b4912 100%);
+  --btn-primary-hover: linear-gradient(135deg, #cfa048 0%, #a57729 60%, #7d5618 100%);
+  --btn-primary-text: #fffaf0;
+  --btn-primary-shadow: 0 8px 22px rgba(138, 97, 27, 0.36), inset 0 1px 0 rgba(246, 219, 158, 0.42);
+
+  /* Status e badges */
+  --danger: #f87171;
+  --danger-bg: rgba(248, 113, 113, 0.09);
+  --danger-border: rgba(248, 113, 113, 0.34);
+  --badge-bg: rgba(255, 255, 255, 0.07);
+  --badge-lock-bg: rgba(184, 138, 56, 0.2);
+  --badge-lock-border: rgba(212, 166, 79, 0.45);
+  --badge-lock-text: #f3d492;
+  --backdrop-bg: rgba(0, 0, 0, 0.72);
+  --slider-track: rgba(255, 255, 255, 0.14);
+  --slider-thumb-border: #121214;
+
+  /* Sombras profundas com brilho dourado sutil no topo */
+  --shadow-glass:
+    0 22px 50px rgba(0, 0, 0, 0.72),
+    0 2px 10px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(212, 168, 86, 0.24);
+  --shadow-rect:
+    0 12px 28px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(212, 168, 86, 0.18);
+  --shadow-modal:
+    0 30px 72px rgba(0, 0, 0, 0.84),
+    inset 0 1px 0 rgba(212, 168, 86, 0.3);
+}
+
+/* =========================================================
+   BASE GLOBAL E CONTROLES
+   ========================================================= */
 * {
   box-sizing: border-box;
   margin: 0;
@@ -55,13 +172,14 @@ body {
   font-family: var(--font-ui);
   font-size: 13.5px;
   -webkit-font-smoothing: antialiased;
+  transition: background 0.25s ease, color 0.2s ease;
 }
 
 .glass {
   background: var(--glass-bg);
   backdrop-filter: blur(22px) saturate(165%);
   -webkit-backdrop-filter: blur(22px) saturate(165%);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-rect);
   box-shadow: var(--shadow-glass);
 }
 
@@ -74,14 +192,14 @@ textarea {
 }
 
 select option {
-  background: #101625;
+  background: var(--option-bg);
   color: var(--text-main);
 }
 
-/* Botões refinados */
+/* Botões premium */
 .btn {
-  border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--border-rect);
+  background: var(--btn-bg);
   color: var(--text-main);
   padding: 8px 13px;
   border-radius: var(--radius-sm);
@@ -93,12 +211,13 @@ select option {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
 }
 
 .btn:hover {
-  background: rgba(255, 255, 255, 0.11);
-  border-color: var(--border-specular);
+  background: var(--btn-hover);
+  border-color: var(--border-strong);
 }
 
 .btn:active {
@@ -106,32 +225,32 @@ select option {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, rgba(129, 140, 248, 0.34), rgba(56, 189, 248, 0.22));
+  background: var(--btn-primary-bg);
   border-color: var(--border-strong);
-  color: #f4f7ff;
-  box-shadow: 0 4px 16px rgba(129, 140, 248, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  color: var(--btn-primary-text);
+  box-shadow: var(--btn-primary-shadow);
 }
 
 .btn-primary:hover {
-  background: linear-gradient(135deg, rgba(129, 140, 248, 0.48), rgba(56, 189, 248, 0.32));
-  border-color: rgba(165, 180, 252, 0.72);
-  box-shadow: 0 6px 22px rgba(129, 140, 248, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  background: var(--btn-primary-hover);
+  border-color: var(--accent-bright);
+  box-shadow: var(--btn-primary-shadow);
 }
 
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--btn-bg);
 }
 
 .btn-danger-ghost {
-  color: #fda4af;
-  background: rgba(251, 113, 133, 0.07);
-  border-color: rgba(251, 113, 133, 0.28);
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  box-shadow: none;
 }
 
 .btn-danger-ghost:hover {
-  background: rgba(251, 113, 133, 0.18);
-  border-color: rgba(251, 113, 133, 0.55);
-  color: #ffe4e6;
+  background: var(--danger-border);
+  border-color: var(--danger);
 }
 
 .btn-sm {
@@ -144,8 +263,9 @@ select option {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--border-rect);
+  background: var(--btn-bg);
+  color: var(--text-main);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -155,8 +275,8 @@ select option {
 }
 
 .icon-btn:hover {
-  background: rgba(255, 255, 255, 0.13);
-  border-color: var(--border-specular);
+  background: var(--btn-hover);
+  border-color: var(--border-strong);
 }
 
 .icon-btn:active {
@@ -174,11 +294,7 @@ select option {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--border-strong);
   border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(165, 180, 252, 0.36);
 }
 /* FIM DO THEME.CSS */
