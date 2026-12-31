@@ -181,6 +181,20 @@
   <div id="modal-root" class="modal-backdrop hidden" aria-hidden="true"></div>
   <div id="toast-root" class="toast-container"></div>
 
-  <script type="module" src="./js/main.js"></script>
+    <script type="module">
+    function showVttError(msg) {
+      let box = document.getElementById('vtt-error-box');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'vtt-error-box';
+        box.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#991b1b;color:#fff;padding:12px;font:13px monospace;white-space:pre-wrap;max-height:45vh;overflow:auto;';
+        document.body.appendChild(box);
+      }
+      box.textContent += (box.textContent ? '\n---\n' : 'ERRO NO VTT:\n') + msg;
+    }
+    window.addEventListener('error', (e) => showVttError(`${e.message} (${e.filename}:${e.lineno})`));
+    window.addEventListener('unhandledrejection', (e) => showVttError(String(e.reason?.stack || e.reason)));
+    import('./js/main.js').catch((err) => showVttError(String(err?.stack || err)));
+  </script>
 </body>
 </html>
