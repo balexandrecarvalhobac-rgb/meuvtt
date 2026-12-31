@@ -194,6 +194,7 @@ export function addLocalPin(parentSceneId, config) {
     description: config.description || '',
     password: config.password || '',
     effect: config.effect || 'float',
+    isOpen: Boolean(config.isOpen),
     targetSceneId: subScene.id
   };
 
