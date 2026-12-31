@@ -264,13 +264,36 @@ function buildRollBreakdownHtml(terms = []) {
   if (!terms.length) return '';
   return terms
     .map((t, idx) => {
-      const prefix = idx === 0 ? (t.sign < 0 ? '−' : '') : t.sign < 0 ? ' − ' : ' + ';
+      const prefix = idx === 0 ? (t.sign < 0 ? '-' : '') : t.sign < 0 ? ' - ' : ' + ';
       if (t.kind === 'mod') {
-        return `<span class="roll-mod-chip">${prefix}${t.value}</span>`; } const chips = (t.rolls \vert{}\vert{} []) .map((r) => { const isCrit = r.kept && r.val === t.sides && t.sides >= 4; const isFumble = r.kept && r.val === 1 && t.sides >= 4; const cls = `roll-die-chip ${r.kept ? '' : 'dropped'} ${isCrit ? 'crit' : ''} ${isFumble ? 'fumble' : ''}`;
-          return `<span class="${cls}" title="D${t.sides}">${r.val}</span>`;
+        return '<span class="roll-mod-chip">' + prefix + t.value + '</span>';
+      }
+      const list = Array.isArray(t.rolls) ? t.rolls : [];
+      const chips = list
+        .map((r) => {
+          const isCrit = r.kept && r.val === t.sides && t.sides >= 4;
+          const isFumble = r.kept && r.val === 1 && t.sides >= 4;
+          const cls =
+            'roll-die-chip' +
+            (r.kept ? '' : ' dropped') +
+            (isCrit ? ' crit' : '') +
+            (isFumble ? ' fumble' : '');
+          return '<span class="' + cls + '" title="D' + t.sides + '">' + r.val + '</span>';
         })
         .join('');
-      return `<span class="roll-term-group">${prefix}<em class="roll-term-tag">${t.count}d${t.sides}${t.keepMode ? `k${t.keepMode}${t.keepCount}` : ''}</em>${chips}</span>`;
+      const keepTag = t.keepMode ? 'k' + t.keepMode + t.keepCount : '';
+      return (
+        '<span class="roll-term-group">' +
+        prefix +
+        '<em class="roll-term-tag">' +
+        t.count +
+        'd' +
+        t.sides +
+        keepTag +
+        '</em>' +
+        chips +
+        '</span>'
+      );
     })
     .join('');
 }
@@ -342,8 +365,22 @@ function renderChatFeed() {
         breakdown.innerHTML = buildRollBreakdownHtml(entry.terms || []);
 
         const totalBox = document.createElement('div');
-        totalBox.className = `chat-roll-total ${entry.hasCrit ? 'crit' : ''} ${entry.hasFumble ? 'fumble' : ''}`; totalBox.textContent = String(entry.total ?? 0);  mainRow.appendChild(breakdown); mainRow.appendChild(totalBox); body.appendChild(mainRow);  if (entry.hasCrit \vert{}\vert{} entry.hasFumble) { const badge = document.createElement('div'); badge.className = `chat-roll-callout ${entry.hasCrit ? 'crit' : 'fumble'}`;
-          badge.textContent = entry.hasCrit ? 'ACERTO CRÍTICO (20 NATURAL)' : 'FALHA CRÍTICA (1 NATURAL)';
+        totalBox.className =
+          'chat-roll-total' +
+          (entry.hasCrit ? ' crit' : '') +
+          (entry.hasFumble ? ' fumble' : '');
+        totalBox.textContent = String(entry.total ?? 0);
+
+        mainRow.appendChild(breakdown);
+        mainRow.appendChild(totalBox);
+        body.appendChild(mainRow);
+
+        if (entry.hasCrit || entry.hasFumble) {
+          const badge = document.createElement('div');
+          badge.className = 'chat-roll-callout ' + (entry.hasCrit ? 'crit' : 'fumble');
+          badge.textContent = entry.hasCrit
+            ? 'ACERTO CRÍTICO (20 NATURAL)'
+            : 'FALHA CRÍTICA (1 NATURAL)';
           body.appendChild(badge);
         }
 
@@ -718,7 +755,7 @@ export function initChat() {
   };
   syncGmSecretControls();
 
-  // Clique nos 8 dados da bandeja (D2, D3, D4, D6, D8, D10, D12, D20)
+    // Clique nos 8 dados da bandeja (D2, D3, D4, D6, D8, D10, D12, D20)
   drawer.querySelectorAll('.dice-pick-btn').forEach((btn) => {
     btn.onclick = () => {
       const sides = Number(btn.dataset.sides);
@@ -729,11 +766,58 @@ export function initChat() {
         rollD20ToChat({
           speaker: sp.name,
           color: sp.color,
-          label: `Rolagem D20${modStr}`, bonus: chatState.mod, advMode: chatState.advMode, secret: chatState.secretMode }); } else { const formula = `${chatState.qty}d${sides}${modStr}`;
+          label: 'Rolagem D20' + modStr,
+          bonus: chatState.mod,
+          advMode: chatState.advMode,
+          secret: chatState.secretMode
+        });
+      } else {
+        const formula = chatState.qty + 'd' + sides + modStr;
         rollFormulaToChat({
           speaker: sp.name,
           color: sp.color,
-          label: `Bandeja (${formula.toUpperCase()})`, formula, secret: chatState.secretMode }); } }; });  // Envio no chat (texto comum ou qualquer fórmula de dados) const chatForm = document.getElementById('chat-input-form'); const chatInput = document.getElementById('chat-text-input'); chatForm.onsubmit = (e) => { e.preventDefault(); const raw = chatInput.value.trim(); if (!raw) return; chatInput.value = '';  const sp = getDefaultSpeaker(); let isSecretCmd = false; let formulaCandidate = null; let customLabel = '';  const cmdMatch = /^\/(r\vert{}roll\vert{}rolar\vert{}gm\vert{}s)\s+(.+)$/i.exec(raw); if (cmdMatch) { const cmd = cmdMatch[1].toLowerCase(); isSecretCmd = (cmd === 'gm' \vert{}\vert{} cmd === 's') && state.role === 'gm'; const rest = cmdMatch[2].trim(); const parts = rest.split(/\s+#\s*\vert{}\s+-\s+/); formulaCandidate = parts[0].trim(); customLabel = parts[1]?.trim() \vert{}\vert{} ''; } else if (PURE_DICE_REGEX.test(raw)) { formulaCandidate = raw; }  if (formulaCandidate) { const rolled = rollFormulaToChat({ speaker: sp.name, color: sp.color, label: customLabel \vert{}\vert{} `Rolagem (${formulaCandidate.toUpperCase()})`,
+          label: 'Bandeja (' + formula.toUpperCase() + ')',
+          formula,
+          secret: chatState.secretMode
+        });
+      }
+    };
+  });
+
+  // Envio no chat (texto comum ou qualquer fórmula de dados)
+  const chatForm = document.getElementById('chat-input-form');
+  const chatInput = document.getElementById('chat-text-input');
+  const cmdRegex = new RegExp('^/(r|roll|rolar|gm|s)\\s+(.+)$', 'i');
+  const splitLabelRegex = new RegExp('\\s+#\\s*|\\s+-\\s+');
+
+  chatForm.onsubmit = (e) => {
+    e.preventDefault();
+    const raw = chatInput.value.trim();
+    if (!raw) return;
+    chatInput.value = '';
+
+    const sp = getDefaultSpeaker();
+    let isSecretCmd = false;
+    let formulaCandidate = null;
+    let customLabel = '';
+
+    const cmdMatch = cmdRegex.exec(raw);
+    if (cmdMatch) {
+      const cmd = cmdMatch[1].toLowerCase();
+      isSecretCmd = (cmd === 'gm' || cmd === 's') && state.role === 'gm';
+      const rest = cmdMatch[2].trim();
+      const parts = rest.split(splitLabelRegex);
+      formulaCandidate = parts[0].trim();
+      customLabel = parts[1] ? parts[1].trim() : '';
+    } else if (PURE_DICE_REGEX.test(raw)) {
+      formulaCandidate = raw;
+    }
+
+    if (formulaCandidate) {
+      const rolled = rollFormulaToChat({
+        speaker: sp.name,
+        color: sp.color,
+        label: customLabel || 'Rolagem (' + formulaCandidate.toUpperCase() + ')',
         formula: formulaCandidate,
         secret: isSecretCmd || chatState.secretMode
       });
@@ -742,7 +826,7 @@ export function initChat() {
 
     appendEntry(
       {
-        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         kind: 'msg',
         speaker: sp.name,
         color: sp.color,
