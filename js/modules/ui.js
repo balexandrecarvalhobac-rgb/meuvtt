@@ -126,10 +126,29 @@ export function initUI(board) {
   const valGridOpacity = document.getElementById('val-grid-opacity');
   const hudGridMode = document.getElementById('hud-grid-mode');
 
-  // Toggle sidebar
+    // Toggle sidebar
   document.getElementById('btn-toggle-sidebar').onclick = () => {
     sidebar.classList.toggle('collapsed');
   };
+
+  // Alternância de tema: Padrão (Azul & Branco) <-> Escuro (Preto, Cinza & Dourado Escuro)
+  const btnToggleTheme = document.getElementById('btn-toggle-theme');
+  const applyTheme = (theme) => {
+    const mode = theme === 'dark' ? 'dark' : 'light';
+    document.body.dataset.theme = mode;
+    localStorage.setItem('vtt_theme', mode);
+    if (btnToggleTheme) {
+      btnToggleTheme.textContent = mode === 'dark' ? '☀ Claro' : '☾ Escuro';
+    }
+  };
+  applyTheme(localStorage.getItem('vtt_theme') || 'light');
+  if (btnToggleTheme) {
+    btnToggleTheme.onclick = () => {
+      const next = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      showToast(next === 'dark' ? 'Tema Escuro (Preto & Dourado)' : 'Tema Padrão (Azul & Branco)');
+    };
+  }
 
   // Alternar Mestre / Jogador
   document.querySelectorAll('.role-btn').forEach((btn) => {
