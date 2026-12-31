@@ -411,3 +411,22 @@ export function removeFromInventory(itemId) {
     notify('inventory');
   }
 }
+export function canPinBeHidden(pin) {
+  if (!pin) return false;
+  return !(pin.type === 'npc' && pin.roleTag === 'player');
+}
+
+export function isPinHiddenForRole(pin, role) {
+  if (role === 'gm') return false;
+  if (!canPinBeHidden(pin)) return false;
+  return Boolean(pin?.hidden);
+}
+
+export function togglePinHidden(sceneId, pinId) {
+  const scene = getSceneById(sceneId);
+  const pin = scene?.pins?.find((p) => p.id === pinId);
+  if (!pin || !canPinBeHidden(pin)) return false;
+  pin.hidden = !pin.hidden;
+  notify('pins');
+  return pin.hidden;
+}
