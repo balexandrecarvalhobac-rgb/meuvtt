@@ -230,8 +230,9 @@ async function getPreviewUrl(imageId) {
 export async function openPinViewer({ pin, sceneId, board }) {
   const root = document.getElementById('modal-root');
   const isGM = state.role === 'gm';
+  const isOpen = Boolean(pin.isOpen);
   const hasPass = Boolean(pin.password && pin.password.trim());
-  const needsPass = !isGM && hasPass && !sessionUnlockedPins.has(pin.id);
+  const needsPass = !isGM && isOpen && hasPass && !sessionUnlockedPins.has(pin.id);
   const previewUrl = await getPreviewUrl(pin.imageId);
   const targetScene = getSceneById(pin.targetSceneId);
 
@@ -245,8 +246,9 @@ export async function openPinViewer({ pin, sceneId, board }) {
           <h3></h3>
           <div class="pin-badges">
             <span class="mini-badge">Pin Local</span>
+            <span class="mini-badge ${isOpen ? '' : 'badge-lock'}">${isOpen ? '🔓 Liberado' : '🔒 Fechado'}</span>
             <span class="mini-badge">${PIN_EFFECT_LABELS[pin.effect] || 'Estático'}</span>
-            ${hasPass ? `<span class="mini-badge badge-lock">${needsPass ? '🔒 Protegido' : '🔓 Senha ativa'}</span>` : ''}
+            ${hasPass ? `<span class="mini-badge badge-lock">${needsPass ? '🔑 Com senha' : '🔑 Senha ativa'}</span>` : ''}
           </div>
         </div>
       </div>
@@ -260,11 +262,26 @@ export async function openPinViewer({ pin, sceneId, board }) {
           </label>
           <p id="viewer-pin-error" class="error-text hidden">Senha incorreta. Tente novamente.</p>
         </div>` : ''}
-            <div class="modal-actions modal-actions-spread">
-        <div>${isGM ? `<button class="btn btn-secondary" id="viewer-edit">Editar Pin</button>` : `<span class="hint-text">Apenas o Mestre muda de mapa</span>`}</div>
+      <div class="modal-actions modal-actions-spread">
+        <div class="modal-actions-group">
+          ${
+            isGM
+              ? `<button class="btn btn-secondary" id="viewer-edit">Editar</button>
+                 <button class="btn ${isOpen ? 'btn-primary' : 'btn-danger-ghost'}" id="viewer-toggle-open" title="Alternar acesso dos jogadores">
+                   ${isOpen ? '🔓 Liberado' : '🔒 Fechado'}
+                 </button>`
+              : !isOpen
+                ? `<span class="hint-text">Acesso fechado pelo Mestre</span>`
+                : ''
+          }
+        </div>
         <div class="modal-actions-group">
           <button class="btn btn-secondary" id="viewer-close">Fechar</button>
-          ${isGM ? `<button class="btn btn-primary" id="viewer-enter">Entrar no Local →</button>` : ''}
+          ${
+            isGM || isOpen
+              ? `<button class="btn btn-primary" id="viewer-enter">${needsPass ? 'Destrancar e Entrar' : 'Entrar no Local →'}</button>`
+              : ''
+          }
         </div>
       </div>
     </div>`;
@@ -289,11 +306,22 @@ export async function openPinViewer({ pin, sceneId, board }) {
   };
 
   document.getElementById('viewer-close').onclick = close;
-  const editBtn = document.getElementById('viewer-edit');
+    const editBtn = document.getElementById('viewer-edit');
   if (editBtn) {
     editBtn.onclick = () => {
       close();
       openPinEditor({ mode: 'edit', sceneId, pin, board });
+    };
+  }
+
+  const toggleOpenBtn = document.getElementById('viewer-toggle-open');
+  if (toggleOpenBtn) {
+    toggleOpenBtn.onclick = () => {
+      const nextOpen = !pin.isOpen;
+      updatePin(sceneId, pin.id, { isOpen: nextOpen });
+      showToast(nextOpen ? `"${pin.name}" liberado para jogadores!` : `"${pin.name}" fechado para jogadores.`);
+      close();
+      openPinViewer({ pin, sceneId, board });
     };
   }
 
