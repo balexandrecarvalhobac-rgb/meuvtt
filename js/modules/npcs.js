@@ -96,7 +96,7 @@ export function updatePinFacing(pin, dx, dy) {
   } else {
     pin.facing = dy >= 0 ? 'front' : 'back';
   }
-  if (pin.roleTag === 'player') {
+    if (pin.type === 'player' || pin.roleTag === 'player') {
     leaderMotion.set(pin.id, { ux: dx / dist, uy: dy / dist });
   }
 }
@@ -110,7 +110,7 @@ export function hasActiveFollowers(scene) {
  */
 export function updateNpcFollowers(scene, dtSec) {
   if (!scene?.pins?.length) return false;
-  const players = scene.pins.filter((p) => p.type === 'npc' && p.roleTag === 'player');
+  const players = scene.pins.filter((p) => p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player'));
   const followers = scene.pins.filter((p) => p.type === 'npc' && p.recruited && p.roleTag !== 'player');
   if (!players.length || !followers.length) return false;
 
@@ -150,7 +150,7 @@ export function updateNpcFollowers(scene, dtSec) {
 }
 
 export function hitTestNpcPin(worldX, worldY, scene) {
-  const pins = (scene?.pins || []).filter((p) => p.type === 'npc');
+  const pins = (scene?.pins || []).filter((p) => p.type === 'npc' || p.type === 'player');
   for (let i = pins.length - 1; i >= 0; i--) {
     const pin = pins[i];
     if (isPinHiddenForRole(pin, state.role)) continue;
@@ -187,7 +187,7 @@ function resolveSpriteForFacing(pin, onReady) {
 }
 
 export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
-  const pins = (scene?.pins || []).filter((p) => p.type === 'npc');
+  const pins = (scene?.pins || []).filter((p) => p.type === 'npc' || p.type === 'player');
   if (!pins.length) return;
 
   const sorted = [...pins].sort((a, b) => a.y - b.y);
@@ -437,9 +437,10 @@ export function syncGmPinFloatBar(board) {
     return;
   }
 
-  const cell = Math.max(24, scene.grid?.size || 70);
+    const cell = Math.max(24, scene.grid?.size || 70);
+  const isCharacterPin = pin.type === 'npc' || pin.type === 'player';
   let topWorldY;
-  if (pin.type === 'npc') {
+  if (isCharacterPin) {
     const { h, baseRx, baseRy } = getNpcDimensions(pin, scene.grid);
     const hasSprite = Boolean(pin.sprites && Object.values(pin.sprites).some(Boolean));
     const figTop = hasSprite ? Math.min(pin.y - h, pin.y - baseRy) : Math.min(pin.y - Math.min(baseRx * 0.86, h * 0.44) * 2.02, pin.y - baseRy);
@@ -453,7 +454,7 @@ export function syncGmPinFloatBar(board) {
   const topScreen = board.worldToScreen(pin.x, topWorldY);
   const hideable = canPinBeHidden(pin);
   const isHidden = hideable && Boolean(pin.hidden);
-  const combatPos = pin.type === 'npc' ? getPinCombatIndex(scene.id, pin.id) : 0;
+  const combatPos = isCharacterPin ? getPinCombatIndex(scene.id, pin.id) : 0;
   const isTurn = combatPos > 0 && state.combat.turnIndex === combatPos - 1;
   const sig = `${pin.type || 'local'}|${pin.roleTag || ''}|${pin.hp}/${pin.maxHp}/${pin.ac}|${combatPos}|${isTurn}|${isHidden}|${Boolean(pin.isOpen)}`;
 
@@ -467,7 +468,7 @@ export function syncGmPinFloatBar(board) {
          </button>`
       : '';
 
-    if (pin.type === 'npc') {
+      if (isCharacterPin) {
       bar.innerHTML = `
         <div class="float-group">
           <button type="button" class="float-btn" id="fp-hp-minus" title="Tirar 1 de vida">${getUiIcon('minus', 13)}</button>
