@@ -1458,4 +1458,62 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+/* =========================================================
+   MULTIPLAYER ONLINE (PEERJS) E TRAVA DE PAPEL
+   ========================================================= */
+body[data-net-role="guest"] #btn-role-gm {
+  display: none !important;
+}
+
+.net-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.net-status-dot[data-status="connecting"] {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+}
+
+.net-status-dot[data-status="online"] {
+  background: #10b981;
+  box-shadow: 0 0 9px rgba(16, 185, 129, 0.75);
+}
+
+.net-btn.is-online {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.mp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px;
+  border-radius: var(--radius-md);
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+}
+
+.mp-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+}
+
+.mp-room-code {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--accent-bright);
+}
 /* FIM DO MODALS.CSS */
