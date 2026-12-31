@@ -3,16 +3,20 @@
  * Preparado para receber camadas futuras (Tokens, Régua, Névoa de Guerra).
  */
 
-import { getActiveScene } from '../core/state.js';
+import { state, getActiveScene } from '../core/state.js';
 import { getMediaRecord } from '../core/storage.js';
 import { drawGrid, drawCellHighlight, worldToCell } from './grid.js';
+import { drawPins, hitTestPin, hasAnimatedPins } from './pins.js';
 
 export class BoardEngine {
-  constructor(canvas, { onCameraChange, onCellHover } = {}) {
+  constructor(canvas, { onCameraChange, onCellHover, onPinClick, onPinMoved, onPlacePin } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.onCameraChange = onCameraChange || (() => {});
     this.onCellHover = onCellHover || (() => {});
+    this.onPinClick = onPinClick || (() => {});
+    this.onPinMoved = onPinMoved || (() => {});
+    this.onPlacePin = onPlacePin || (() => {});
 
     this.camera = { x: 0, y: 0, zoom: 1 };
     this.minZoom = 0.15;
@@ -22,6 +26,8 @@ export class BoardEngine {
     this.lastPinchDist = null;
     this.lastPinchMid = null;
     this.hoveredCell = null;
+    this.placementMode = null;
+    this.pointerPinState = null;
 
     this.loadedImageId = null;
     this.loadedImage = null;
@@ -61,17 +67,52 @@ export class BoardEngine {
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }
 
+    setPlacementMode(mode) {
+    this.placementMode = mode || null;
+    this.canvas.classList.toggle('placing-pin', Boolean(this.placementMode));
+  }
+
   _bindEvents() {
     const el = this.canvas;
 
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      el.setPointerCapture(e.pointerId);
       const pos = this._getLocalPos(e);
-      this.activePointers.set(e.pointerId, pos);
-      el.classList.add('dragging');
+      const scene = getActiveScene();
 
+      // Modo de posicionar novo Pin Local
+      if (this.placementMode && scene) {
+        const world = this.screenToWorld(pos.x, pos.y);
+        const clamped = {
+          x: Math.max(0, Math.min(scene.width, world.x)),
+          y: Math.max(0, Math.min(scene.height, world.y))
+        };
+        const mode = this.placementMode;
+        this.setPlacementMode(null);
+        this.onPlacePin(mode, clamped);
+        return;
+      }
+
+      el.setPointerCapture(e.pointerId);
+      this.activePointers.set(e.pointerId, pos);
+
+      if (this.activePointers.size === 1 && scene) {
+        const world = this.screenToWorld(pos.x, pos.y);
+        const hit = hitTestPin(world.x, world.y, scene.pins, this.camera.zoom);
+        if (hit) {
+          this.pointerPinState = {
+            pointerId: e.pointerId,
+            pin: hit,
+            startScreen: pos,
+            moved: false
+          };
+          return;
+        }
+      }
+
+      // Se entrar um 2º dedo (pinça), cancela arraste de pin
       if (this.activePointers.size === 2) {
+        this.pointerPinState = null;
         const pts = [...this.activePointers.values()];
         this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         this.lastPinchMid = {
@@ -79,11 +120,32 @@ export class BoardEngine {
           y: (pts[0].y + pts[1].y) / 2
         };
       }
+
+      el.classList.add('dragging');
       this._updateHover(pos);
     });
 
     el.addEventListener('pointermove', (e) => {
       const pos = this._getLocalPos(e);
+
+      // Arraste exclusivo de PIN (sem arrastar o mapa junto)
+      if (this.pointerPinState && this.pointerPinState.pointerId === e.pointerId) {
+        const dist = Math.hypot(
+          pos.x - this.pointerPinState.startScreen.x,
+          pos.y - this.pointerPinState.startScreen.y
+        );
+        if (dist > 6 && state.role === 'gm') {
+          this.pointerPinState.moved = true;
+          const scene = getActiveScene();
+          if (scene) {
+            const world = this.screenToWorld(pos.x, pos.y);
+            this.pointerPinState.pin.x = Math.max(0, Math.min(scene.width, world.x));
+            this.pointerPinState.pin.y = Math.max(0, Math.min(scene.height, world.y));
+            this.requestRender();
+          }
+        }
+        return;
+      }
 
       if (!this.activePointers.has(e.pointerId)) {
         this._updateHover(pos);
@@ -119,6 +181,12 @@ export class BoardEngine {
     });
 
     const releasePointer = (e) => {
+      const pinAction =
+        this.pointerPinState && this.pointerPinState.pointerId === e.pointerId
+          ? this.pointerPinState
+          : null;
+      if (pinAction) this.pointerPinState = null;
+
       this.activePointers.delete(e.pointerId);
       if (this.activePointers.size < 2) {
         this.lastPinchDist = null;
@@ -126,6 +194,14 @@ export class BoardEngine {
       }
       if (this.activePointers.size === 0) {
         el.classList.remove('dragging');
+      }
+
+      if (pinAction && e.type === 'pointerup') {
+        if (pinAction.moved) {
+          this.onPinMoved(pinAction.pin);
+        } else {
+          this.onPinClick(pinAction.pin);
+        }
       }
     };
 
@@ -292,7 +368,7 @@ export class BoardEngine {
     // 4. Camada do Grid (chapado ou isométrico, quadrado ou hex)
     drawGrid(ctx, scene.grid, scene.width, scene.height, viewRect, this.camera.zoom);
 
-    // 5. Destaque de snap da célula sob o cursor
+        // 5. Destaque de snap da célula sob o cursor
     if (this.hoveredCell) {
       drawCellHighlight(
         ctx,
@@ -304,6 +380,21 @@ export class BoardEngine {
       );
     }
 
+    // 6. Camada de PINs (com efeitos animados)
+    drawPins(
+      ctx,
+      scene.pins || [],
+      this.camera.zoom,
+      performance.now(),
+      state.role,
+      () => this.requestRender()
+    );
+
     ctx.restore();
+
+    // Mantém loop suave de 60fps apenas se existir algum pin animado nesta tela
+    if (hasAnimatedPins(scene)) {
+      this.requestRender();
+    }
   }
 }
