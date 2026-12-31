@@ -604,8 +604,8 @@ export async function openNpcViewer({ pin, sceneId, board }) {
   root.innerHTML = `
     <div class="modal-card modal-card-wide">
       <div class="pin-viewer-header">
-        <div class="pin-avatar" style="border-color:${pin.color || '#ef4444'}; background:${pin.color || '#ef4444'}22;">
-          ${avatarUrl ? `<img sr          ${avatarUrl ? `<img src="${avatarUrl}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#ef4444'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`}
+      <div class="pin-avatar" style="border-color:${pin.color || '#ef4444'}; background:${pin.color || '#ef4444'}22;">
+          ${avatarUrl ? `<img src="${avatarUrl}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#ef4444'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`}
         </div>
         <div class="pin-viewer-title">
           <h3></h3>
@@ -776,17 +776,17 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       </div>
 
       <div class="modal-scroll-body">
-        <!-- SUBABA 1: Geral & 4 Sprites -->
+      <!-- SUBABA 1: Geral & 4 Sprites -->
         <div class="tab-pane active" data-pane="general">
-        <div class="field">
+          <label class="field">
+            <span>Nome</span>
+            <input class="modal-input" id="npc-ed-name" type="text" placeholder="Ex.: Goblin Batedor / Aria" />
+          </label>
+
+          <div class="field">
             <span>Ícone Exclusivo (usado quando não houver sprites)</span>
             <div id="npc-ed-icon-picker"></div>
           </div>
-
-          <label class="field">
-            <span>Descrição (visível aos jogadores)</span>
-            <input class="modal-input" id="npc-ed-name" type="text" placeholder="Ex.: Goblin Batedor / Aria" />
-          </label>
 
           <div class="field-grid-2">
             <label class="field">
