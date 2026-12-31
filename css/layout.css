@@ -365,3 +365,92 @@ body[data-role="player"] .gm-only {
     font-size: 12px;
   }
 }
+/* Trilha de navegação (Submapas) */
+.breadcrumb-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.breadcrumb-trail {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  max-width: 40vw;
+  scrollbar-width: none;
+}
+
+.breadcrumb-trail::-webkit-scrollbar {
+  display: none;
+}
+
+.crumb-btn {
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.crumb-btn:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.crumb-btn.active {
+  color: #e2ebff;
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  font-weight: 600;
+}
+
+.crumb-sep {
+  color: var(--text-muted);
+  opacity: 0.45;
+  font-size: 12px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Campo de texto na sidebar + lista de PINs */
+.field .text-input {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  color: var(--text-main);
+  outline: none;
+}
+
+.field .text-input:focus {
+  border-color: var(--accent);
+}
+
+.place-hint {
+  font-size: 12px;
+  color: #dbe6ff;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  line-height: 1.4;
+}
+
+.pin-dot-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+#board-canvas.placing-pin {
+  cursor: crosshair;
+}
