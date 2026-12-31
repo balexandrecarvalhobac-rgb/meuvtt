@@ -19,8 +19,35 @@ import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
 
+const docImageCache = new Map();
+
 function getDocWorldRadius(zoom) {
   return 22 / Math.max(0.45, Math.min(1.8, zoom || 1));
+}
+
+function getCachedDocImage(imageId, onReady) {
+  if (!imageId) return null;
+  const cached = docImageCache.get(imageId);
+  if (cached) return cached.status === 'ready' ? cached.img : null;
+
+  docImageCache.set(imageId, { status: 'loading', img: null });
+  getMediaRecord(imageId)
+    .then((rec) => {
+      if (!rec?.blob) return docImageCache.set(imageId, { status: 'error', img: null });
+      const url = URL.createObjectURL(rec.blob);
+      const img = new Image();
+      img.onload = () => {
+        docImageCache.set(imageId, { status: 'ready', img });
+        if (onReady) onReady();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        docImageCache.set(imageId, { status: 'error', img: null });
+      };
+      img.src = url;
+    })
+    .catch(() => docImageCache.set(imageId, { status: 'error', img: null }));
+  return null;
 }
 
 function hexToRgba(hex, alpha) {
@@ -113,7 +140,7 @@ export function hitTestDocumentPin(worldX, worldY, scene, zoom) {
   return null;
 }
 
-export function drawDocumentPins(ctx, scene, zoom, role) {
+export function drawDocumentPins(ctx, scene, zoom, role, onImageReady) {
   const docs = (scene?.pins || []).filter((p) => p.type === 'document');
   if (!docs.length) return;
   const r = getDocWorldRadius(zoom);
@@ -130,58 +157,77 @@ export function drawDocumentPins(ctx, scene, zoom, role) {
       ctx.globalAlpha = 0.45;
     }
 
-    // Sombra no solo
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + r * 0.92, r * 0.68, r * 0.24, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
-    ctx.fill();
+    const customImg = pin.imageId ? getCachedDocImage(pin.imageId, onImageReady) : null;
 
-    // Base circular colorida
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
-    ctx.fillStyle = hexToRgba(color, 0.94);
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.max(1.5, 2.2 / zoom);
-    ctx.stroke();
+    if (customImg) {
+      // Desenha a própria imagem do documento (respeitando transparência .png e proporção)
+      const maxBox = r * 2.5;
+      const scale = Math.min(maxBox / customImg.width, maxBox / customImg.height);
+      const dw = customImg.width * scale;
+      const dh = customImg.height * scale;
 
-    // Ícone vetorial de documento com dobra no canto
-    const pw = r * 0.86;
-    const ph = r * 1.04;
-    const fold = r * 0.26;
-    const px = cx - pw / 2;
-    const py = cy - ph / 2;
-
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(px + pw - fold, py);
-    ctx.lineTo(px + pw, py + fold);
-    ctx.lineTo(px + pw, py + ph);
-    ctx.lineTo(px, py + ph);
-    ctx.closePath();
-    ctx.fillStyle = '#f8fafc';
-    ctx.fill();
-
-    // Dobra do papel
-    ctx.beginPath();
-    ctx.moveTo(px + pw - fold, py);
-    ctx.lineTo(px + pw - fold, py + fold);
-    ctx.lineTo(px + pw, py + fold);
-    ctx.closePath();
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fill();
-
-    // Linhas simulando texto
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = Math.max(1, 1.4 / zoom);
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 3; i++) {
-      const ly = py + ph * (0.42 + i * 0.19);
-      const lw = i === 2 ? pw * 0.45 : pw * 0.64;
+      // Sombra suave sob a imagem
       ctx.beginPath();
-      ctx.moveTo(px + pw * 0.18, ly);
-      ctx.lineTo(px + pw * 0.18 + lw, ly);
+      ctx.ellipse(cx, cy + dh * 0.48, dw * 0.42, Math.max(4, r * 0.2), 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.fill();
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+      ctx.shadowBlur = 10 / Math.max(0.5, zoom);
+      ctx.shadowOffsetY = 3 / Math.max(0.5, zoom);
+      ctx.drawImage(customImg, cx - dw / 2, cy - dh / 2, dw, dh);
+      ctx.restore();
+    } else {
+      // Ícone genérico (apenas quando o documento não possui imagem)
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + r * 0.92, r * 0.68, r * 0.24, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.92, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(color, 0.94);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.5, 2.2 / zoom);
       ctx.stroke();
+
+      const pw = r * 0.86;
+      const ph = r * 1.04;
+      const fold = r * 0.26;
+      const px = cx - pw / 2;
+      const py = cy - ph / 2;
+
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + pw - fold, py);
+      ctx.lineTo(px + pw, py + fold);
+      ctx.lineTo(px + pw, py + ph);
+      ctx.lineTo(px, py + ph);
+      ctx.closePath();
+      ctx.fillStyle = '#f8fafc';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(px + pw - fold, py);
+      ctx.lineTo(px + pw - fold, py + fold);
+      ctx.lineTo(px + pw, py + fold);
+      ctx.closePath();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fill();
+
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = Math.max(1, 1.4 / zoom);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const ly = py + ph * (0.42 + i * 0.19);
+        const lw = i === 2 ? pw * 0.45 : pw * 0.64;
+        ctx.beginPath();
+        ctx.moveTo(px + pw * 0.18, ly);
+        ctx.lineTo(px + pw * 0.18 + lw, ly);
+        ctx.stroke();
+      }
     }
 
     // Selo discreto se já foi guardado no inventário
