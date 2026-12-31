@@ -5,7 +5,8 @@ import {
   updatePin,
   removePin,
   updateSceneById,
-  selectScene
+  selectScene,
+  isPinHiddenForRole
 } from '../core/state.js';
 import { compressImage, formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
@@ -65,7 +66,9 @@ function hexToRgba(hex, alpha) {
 }
 
 export function hitTestPin(worldX, worldY, pins, zoom) {
-  const locals = (pins || []).filter((p) => !p.type || p.type === 'local');
+  const locals = (pins || []).filter(
+    (p) => (!p.type || p.type === 'local') && !isPinHiddenForRole(p, state.role)
+  );
   if (!locals.length) return null;
   const hitR = getPinWorldRadius(zoom) * 1.25;
   for (let i = locals.length - 1; i >= 0; i--) {
@@ -75,7 +78,9 @@ export function hitTestPin(worldX, worldY, pins, zoom) {
 }
 
 export function drawPins(ctx, pins, zoom, timeMs, role, onImageReady) {
-  const locals = (pins || []).filter((p) => !p.type || p.type === 'local');
+  const locals = (pins || []).filter(
+    (p) => (!p.type || p.type === 'local') && !isPinHiddenForRole(p, role)
+  );
   if (!locals.length) return;
   pins = locals;
   const r = getPinWorldRadius(zoom);
@@ -88,8 +93,10 @@ export function drawPins(ctx, pins, zoom, timeMs, role, onImageReady) {
     const wave = Math.sin(t * 2.8 + phase);
     const cx = pin.x;
     const cy = pin.y + (effect === 'float' ? wave * (r * 0.26) - r * 0.22 : 0);
+    const isHiddenGM = role === 'gm' && Boolean(pin.hidden);
 
     ctx.save();
+    if (isHiddenGM) ctx.globalAlpha = 0.42;
 
     // Sombra no solo
     const sScale = effect === 'float' ? 0.85 - wave * 0.14 : 1;
@@ -219,6 +226,18 @@ export function drawPins(ctx, pins, zoom, timeMs, role, onImageReady) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(pin.name, cx, py + ph / 2 + 0.5);
+    }
+
+    if (isHiddenGM) {
+      ctx.save();
+      ctx.globalAlpha = 0.92;
+      ctx.setLineDash([5 / zoom, 4 / zoom]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.16, 0, Math.PI * 2);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = Math.max(1.4, 2 / zoom);
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.restore();
