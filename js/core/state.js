@@ -206,6 +206,7 @@ export function addLocalPin(parentSceneId, config) {
     description: config.description || '',
     password: config.password || '',
     effect: config.effect || 'float',
+    iconId: config.iconId || 'compass',
     isOpen: Boolean(config.isOpen),
     hidden: Boolean(config.hidden),
     targetSceneId: subScene.id
@@ -296,6 +297,7 @@ export function addNpcPin(sceneId, config) {
     sizeKey: config.sizeKey || 'medium',
     description: config.description || '',
     gmNotes: config.gmNotes || '',
+    iconId: config.iconId || (config.roleTag === 'player' ? 'star' : config.roleTag === 'npc' ? 'hood' : 'skull'),
     sprites: {
       front: config.sprites?.front || null,
       back: config.sprites?.back || null,
@@ -374,6 +376,7 @@ export function addDocumentPin(sceneId, config) {
     y: config.y ?? scene.height / 2,
     color: config.color || '#d4a64f',
     description: config.description || '',
+    iconId: config.iconId || 'scroll',
     imageId: config.imageId || null,
     hideAfterCollect: Boolean(config.hideAfterCollect),
     collected: false,
