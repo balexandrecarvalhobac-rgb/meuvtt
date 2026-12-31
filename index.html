@@ -33,6 +33,10 @@
         <span>Inventário</span>
         <span id="inventory-count-badge" class="inv-badge">0</span>
       </button>
+            <button id="btn-multiplayer" class="btn btn-secondary btn-sm net-btn" title="Multiplayer Online (PeerJS)">
+        <span class="net-status-dot" data-status="offline"></span>
+        <span class="net-btn-label">Online</span>
+      </button>
       <button id="btn-toggle-theme" class="btn btn-secondary btn-sm theme-toggle-btn" title="Alternar entre Azul & Branco e Preto & Dourado">
         ☾ Escuro
       </button>
@@ -219,6 +223,7 @@
       showVttError(String(e.reason?.stack || e.reason));
     });
   </script>
-    <script type="module" src="./js/main.js"></script>
+      <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script type="module" src="./js/main.js"></script>
 </body>
 </html>
