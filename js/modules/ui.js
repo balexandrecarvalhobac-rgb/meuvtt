@@ -478,6 +478,10 @@ export function initUI(board) {
       }
     }
 
+  // Atualiza contador de PINs no cabeçalho do submenu
+    const pinsCountEl = document.getElementById('sidebar-pins-count');
+    if (pinsCountEl) pinsCountEl.textContent = String((scene.pins || []).length);
+
     // Barra flutuante de Combate (somente Mestre quando há pins no turno)
     if (gmCombatBar) {
       const order = state.combat?.order || [];
@@ -502,6 +506,70 @@ export function initUI(board) {
       }
     }
   }
+
+    // Organiza as seções da barra lateral em submenus recolhíveis
+  const savedAccordions = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('vtt_sidebar_accordions') || '{}');
+    } catch {
+      return {};
+    }
+  })();
+
+  sidebar.querySelectorAll(':scope > .panel-section').forEach((section, idx) => {
+    if (section.classList.contains('panel-accordion')) return;
+
+    const heading = section.querySelector('h2');
+    const rawTitle = heading ? heading.textContent.trim() : `Seção ${idx + 1}`;
+    const isPinsSection = Boolean(section.querySelector('#pin-list'));
+    const key = isPinsSection ? 'pins' : `sec_${idx}`;
+
+    const headerWrapper = heading?.closest('.section-header');
+    if (headerWrapper && headerWrapper.children.length === 1) {
+      headerWrapper.remove();
+    } else if (heading) {
+      heading.remove();
+    }
+
+    const body = document.createElement('div');
+    body.className = 'accordion-body';
+    while (section.firstChild) {
+      body.appendChild(section.firstChild);
+    }
+
+    const initCount = getActiveScene()?.pins?.length || 0;
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'accordion-trigger';
+    trigger.innerHTML = `
+      <span class="accordion-title-group">
+        <span class="accordion-accent"></span>
+        <span class="accordion-title"></span>
+        ${isPinsSection ? `<span class="accordion-badge" id="sidebar-pins-count">${initCount}</span>` : ''}
+      </span>
+      <span class="accordion-chevron" aria-hidden="true">▾</span>
+    `;
+    trigger.querySelector('.accordion-title').textContent = rawTitle;
+
+    // PINs começa aberto; Mapa e Grid começam recolhidos
+    const isOpen = key in savedAccordions ? Boolean(savedAccordions[key]) : isPinsSection;
+
+    const applyOpenState = (open) => {
+      section.classList.toggle('is-open', open);
+      trigger.setAttribute('aria-expanded', String(open));
+    };
+
+    section.classList.add('panel-accordion');
+    section.append(trigger, body);
+    applyOpenState(isOpen);
+
+    trigger.onclick = () => {
+      const nextOpen = !section.classList.contains('is-open');
+      applyOpenState(nextOpen);
+      savedAccordions[key] = nextOpen;
+      localStorage.setItem('vtt_sidebar_accordions', JSON.stringify(savedAccordions));
+    };
+  });
 
   return { syncUI, syncPlacementUI };
 }
