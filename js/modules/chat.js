@@ -6,7 +6,7 @@
 
 import { state, getActiveScene } from '../core/state.js';
 import { getUiIcon } from './icons.js';
-import { rollDiceOnBoard3D } from './dice3d.js';
+import { rollDiceOnBoard3D, preloadDice3D } from './dice3d.js';
 
 const TRAY_DICE = [2, 3, 4, 6, 8, 10, 12, 20];
 const MAX_HISTORY = 120;
@@ -595,10 +595,21 @@ function appendEntry(entry, { broadcast = true, animate3d = false } = {}) {
 
   renderChatFeed();
 
-      if (animate3d && entry.kind === 'roll' && Array.isArray(entry.visualDice) && entry.visualDice.length) {
-    animate3DDiceStage(entry.visualDice);
+        if (animate3d && entry.kind === 'roll' && Array.isArray(entry.visualDice) && entry.visualDice.length) {
     rollDiceOnBoard3D(entry.visualDice, entry).then((ok) => {
-      if (!ok) animateBoard3DDice(entry.visualDice, entry);
+      if (!ok) {
+        animate3DDiceStage(entry.visualDice);
+        animateBoard3DDice(entry.visualDice, entry);
+      } else {
+        animate3DDiceStage(entry.visualDice);
+        const stage = document.getElementById('dice-3d-stage');
+        if (stage) {
+          stage.querySelectorAll('.rolling').forEach((el) => {
+            el.classList.remove('rolling');
+            el.classList.add('settled');
+          });
+        }
+      }
     });
   }
 
@@ -1051,7 +1062,12 @@ export function initChat() {
   const roleObserver = new MutationObserver(syncGmSecretControls);
   roleObserver.observe(document.body, { attributes: true, attributeFilter: ['data-role'] });
 
-  syncTrayPreview();
+    syncTrayPreview();
   renderChatFeed();
+
+  // Pré-aquece o motor 3D silenciosamente em segundo plano para a 1ª rolagem ser lisa
+  setTimeout(() => {
+    preloadDice3D();
+  }, 1200);
 }
 // FIM DO CHAT.JS
