@@ -27,6 +27,20 @@ import { renderIconPicker, getIconMarkup, getDefaultIconForPin, getUiIcon } from
 import { DND_SIZES } from './npcs.js';
 import { openDocumentViewer } from './documents.js';
 import { rollD20ToChat, rollFormulaToChat, rollMacroToChat } from './chat.js';
+import {
+  BODY_SLOTS,
+  ensureEquipmentMap,
+  getItemBodySlot,
+  isItemEquipped,
+  canItemAttack,
+  getPreferredSlotForItem,
+  equipItemToBodySlot,
+  unequipBodySlot,
+  computeItemAttackStats,
+  computeEquippedAc,
+  triggerEquippedItemAttack,
+  openCatalogModal
+} from './catalog.js';
 
 export const DND_ABILITIES = [
   { key: 'str', short: 'FOR', label: 'Força' },
@@ -102,6 +116,7 @@ function ensurePlayerData(pin) {
     pin.bag.coins = { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0, ...(pin.bag.coins || {}) };
     if (!Array.isArray(pin.bag.items)) pin.bag.items = [];
   }
+  ensureEquipmentMap(pin);
   if (!pin.sprites) {
     pin.sprites = { front: null, back: null, left: null, right: null };
   }
@@ -307,6 +322,7 @@ function mountDnd5eSheet({
         <div id="sh-saves-list" class="dnd-check-list"></div>
 
         <div class="dnd-card-title" style="margin-top:12px;">Ataques & Macros</div>
+        <div id="sh-equipped-attacks" class="macro-roll-list equipped-atk-list"></div>
         <div id="sh-attacks-list" class="macro-roll-list"></div>
         <div class="dnd-quick-atk">
           <input class="modal-input" id="sh-atk-name" type="text" placeholder="Ataque / Magia" />
@@ -603,13 +619,48 @@ function mountDnd5eSheet({
     emitSheetStats();
   };
 
-  // Ataques & Macros (integrados ao Chat 3D)
+    // Ataques Automáticos (itens no Corpo Humano + itens marcados como Equipados na mochila)
+  const renderEquippedAttacks = () => {
+    const eqBox = q('#sh-equipped-attacks');
+    if (!eqBox) return;
+    eqBox.innerHTML = '';
+    if (isNpc) return;
+
+    const bagItems = Array.isArray(pin.bag?.items) ? pin.bag.items : [];
+    const equippedWeapons = bagItems.filter((it) => isItemEquipped(pin, it) && canItemAttack(it));
+    if (!equippedWeapons.length) return;
+
+    equippedWeapons.forEach((it) => {
+      const stats = computeItemAttackStats(it, pin);
+      const slotKey = getItemBodySlot(pin, it.id);
+      const slotDef = BODY_SLOTS.find((s) => s.key === slotKey);
+      const row = document.createElement('div');
+      row.className = 'macro-roll-wrap equipped-atk-row';
+      row.innerHTML = `
+        <button type="button" class="macro-roll-btn equipped-atk-btn" title="Atacar / Rolar no Chat 3D">
+          <strong>${getUiIcon('swords', 14)}<span></span><em class="eq-origin-pill"></em></strong>
+          <span class="macro-formula-lbl"></span>
+        </button>
+      `;
+      row.querySelector('.macro-roll-btn strong span').textContent = it.name;
+      row.querySelector('.eq-origin-pill').textContent = slotDef ? slotDef.label : 'Mochila';
+      row.querySelector('.macro-formula-lbl').textContent = stats.summary || 'Atacar';
+      row.querySelector('.macro-roll-btn').onclick = () => triggerEquippedItemAttack(pin, it);
+      eqBox.appendChild(row);
+    });
+  };
+  renderEquippedAttacks();
+
+  // Ataques & Macros manuais (integrados ao Chat 3D)
   const renderAttackMacros = () => {
     const box = q('#sh-attacks-list');
     if (!box) return;
     box.innerHTML = '';
     if (!pin.macros.length) {
-      box.innerHTML = `<p class="hint-text">Nenhum ataque ou macro cadastrado.</p>`;
+      const hasEq = q('#sh-equipped-attacks')?.children.length > 0;
+      box.innerHTML = hasEq
+        ? ''
+        : '<p class="hint-text">Equipe uma arma no Corpo Humano/Mochila ou adicione um macro abaixo.</p>';
       return;
     }
     pin.macros.forEach((m, idx) => {
@@ -645,6 +696,41 @@ function mountDnd5eSheet({
       showToast('Informe o nome do ataque ou magia.', 'error');
       return;
     }
+    pin.macros.push({ id: 'mac_' + Date.now(), name, formula, damage });
+    q('#sh-atk-name').value = '';
+    q('#sh-atk-form').value = '';
+    q('#sh-atk-dmg').value = '';
+    renderAttackMacros();
+    onPersist();
+  };
+
+  // Atualiza bônus das armas equipadas sempre que atributo ou nível mudar
+  const origRecalc = recalcSheetDom;
+  const refreshAllSheet = () => {
+    origRecalc();
+    renderEquippedAttacks();
+  };
+  DND_ABILITIES.forEach((ab) => {
+    const inp = q('#sh-score-' + ab.key);
+    if (inp) {
+      const prevHandler = inp.oninput;
+      inp.oninput = () => {
+        prevHandler?.();
+        renderEquippedAttacks();
+      };
+    }
+  });
+  const prevLvlHandler = shLevel.oninput;
+  shLevel.oninput = () => {
+    prevLvlHandler?.();
+    renderEquippedAttacks();
+  };
+
+  return {
+    refreshEquippedAttacks() {
+      renderEquippedAttacks();
+      renderAttackMacros();
+    },
     pin.macros.push({ id: `mac_${Date.now()}`, name, formula, damage });
     q('#sh-atk-name').value = '';
     q('#sh-atk-form').value = '';
@@ -835,8 +921,33 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       <div class="modal-scroll-body">
         <div class="tab-pane ${initialTab === 'sheet' ? 'active' : ''}" data-pane="sheet" id="pl-sheet-mount"></div>
 
-        <!-- SUBABA 2: INVENTÁRIO -->
+                <!-- SUBABA 2: INVENTÁRIO & CORPO HUMANO -->
         <div class="tab-pane ${initialTab === 'inventory' ? 'active' : ''}" data-pane="inventory">
+          <div class="dnd-card body-equip-card">
+            <div class="dnd-card-title dnd-title-spread">
+              <span>${getUiIcon('user', 14)} Equipamentos no Corpo Humano</span>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-open-catalog">
+                ${getUiIcon('swords', 13)}<span>Catálogo D&D 5e</span>
+              </button>
+            </div>
+
+            <div class="body-doll-stage" id="body-doll-stage">
+              <svg class="body-silhouette-svg" viewBox="0 0 180 260" aria-hidden="true">
+                <circle cx="90" cy="34" r="21" />
+                <path d="M56 64 C56 56 124 56 124 64 L144 128 C146 135 136 139 132 132 L118 88 L114 148 L124 236 C125 245 112 247 110 238 L94 166 L86 166 L70 238 C68 247 55 245 56 236 L66 148 L62 88 L48 132 C44 139 34 135 36 128 Z" />
+              </svg>
+              <div id="body-main-slots" class="body-main-slots"></div>
+            </div>
+
+            <div class="body-acc-section">
+              <span class="body-acc-title">Acessórios (3 espaços)</span>
+              <div id="body-acc-slots" class="body-acc-slots"></div>
+            </div>
+
+            <div id="body-slot-picker" class="body-slot-picker hidden"></div>
+            <div id="body-ac-bar" class="body-ac-bar"></div>
+          </div>
+
           <div class="dnd-card">
             <div class="dnd-card-title">${getUiIcon('coins', 14)}<span>Moedas</span></div>
             <div class="bag-coins-grid">
@@ -860,11 +971,11 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
           <div class="dnd-card">
             <div class="dnd-card-title dnd-title-spread">
-              <span>Equipamentos & Itens</span>
+              <span>Mochila (Equipamentos & Itens)</span>
               <span class="mini-badge" id="bag-total-weight">0 kg</span>
             </div>
             <div class="bag-add-row">
-              <input class="modal-input" id="bag-item-name" type="text" placeholder="Nome do item (ex.: Corda 15m)" />
+              <input class="modal-input" id="bag-item-name" type="text" placeholder="Item rápido (ou use o Catálogo acima)" />
               <input class="modal-input" id="bag-item-qty" type="number" min="1" value="1" placeholder="Qtd" />
               <input class="modal-input" id="bag-item-weight" type="number" min="0" step="0.1" placeholder="kg" />
               <button type="button" class="btn btn-primary btn-sm" id="bag-item-add">${getUiIcon('plus', 13)}<span>Adicionar</span></button>
@@ -879,7 +990,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
             <div id="bag-docs-grid" class="inventory-grid"></div>
           </div>
         </div>
-
         <!-- SUBABA 3: DIÁRIO DE CAMPANHA -->
         <div class="tab-pane ${initialTab === 'journal' ? 'active' : ''}" data-pane="journal">
           <div class="macro-add-box">
@@ -1014,6 +1124,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     updatePin(sceneId, pin.id, {
       sheet: pin.sheet,
       bag: pin.bag,
+      equipment: pin.equipment,
       journal: pin.journal,
       macros: pin.macros,
       ...extra
@@ -1055,7 +1166,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     onHeaderRefresh: syncHeaderVisuals
   });
 
-  // 2. Inventário
+    // 2. Inventário, Corpo Humano & Catálogo D&D 5e
   root.querySelectorAll('.bag-coin-input').forEach((inp) => {
     const k = inp.dataset.coin;
     inp.value = pin.bag.coins[k] ?? 0;
@@ -1065,55 +1176,326 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     };
   });
 
+  const bodyMainEl = document.getElementById('body-main-slots');
+  const bodyAccEl = document.getElementById('body-acc-slots');
+  const slotPickerEl = document.getElementById('body-slot-picker');
+  const bodyAcBarEl = document.getElementById('body-ac-bar');
   const bagListEl = document.getElementById('bag-items-list');
   const bagWeightEl = document.getElementById('bag-total-weight');
+  let activeSlotPickKey = null;
+
+  const openSlotPicker = (slotDef) => {
+    if (activeSlotPickKey === slotDef.key) {
+      activeSlotPickKey = null;
+      slotPickerEl.classList.add('hidden');
+      slotPickerEl.innerHTML = '';
+      return;
+    }
+    activeSlotPickKey = slotDef.key;
+    slotPickerEl.classList.remove('hidden');
+
+    const candidates = pin.bag.items.filter((it) => {
+      const currentSlot = getItemBodySlot(pin, it.id);
+      if (currentSlot === slotDef.key) return false;
+      const st = it.slotType || 'bag';
+      if (slotDef.accepts.includes(st)) return true;
+      if (slotDef.key === 'leftHand' || slotDef.key === 'rightHand') {
+        return it.category === 'weapon' || it.armorType === 'shield';
+      }
+      return false;
+    });
+    const otherItems = pin.bag.items.filter(
+      (it) => getItemBodySlot(pin, it.id) !== slotDef.key && !candidates.includes(it)
+    );
+    const ordered = [...candidates, ...otherItems];
+
+    slotPickerEl.innerHTML = `
+      <div class="slot-picker-head">
+        <strong>Equipar em: ${slotDef.label}</strong>
+        <button type="button" class="mini-btn" id="slot-picker-close">${getUiIcon('close', 12)}</button>
+      </div>
+      <div class="slot-picker-list" id="slot-picker-list"></div>
+    `;
+    slotPickerEl.querySelector('#slot-picker-close').onclick = () => {
+      activeSlotPickKey = null;
+      slotPickerEl.classList.add('hidden');
+      slotPickerEl.innerHTML = '';
+    };
+
+    const listBox = slotPickerEl.querySelector('#slot-picker-list');
+    if (!ordered.length) {
+      listBox.innerHTML =
+        '<span class="hint-text">Nenhum item na mochila. Abra o Catálogo D&D 5e para adicionar armas e equipamentos.</span>';
+    } else {
+      ordered.forEach((it) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'slot-picker-item';
+        const meta = [it.damage ? it.damage + (it.damageType ? ' ' + it.damageType : '') : '', it.acBase ? 'CA ' + it.acBase : '', it.acBonus ? '+' + it.acBonus + ' CA' : '']
+          .filter(Boolean)
+          .join(' • ');
+        btn.innerHTML = '<strong></strong><span></span>';
+        btn.querySelector('strong').textContent = it.name;
+        btn.querySelector('span').textContent = meta || it.subcat || 'Equipar';
+        btn.onclick = () => {
+          equipItemToBodySlot(pin, it.id, slotDef.key);
+          activeSlotPickKey = null;
+          slotPickerEl.classList.add('hidden');
+          slotPickerEl.innerHTML = '';
+          renderInventoryAndBody();
+          persistPlayer();
+        };
+        listBox.appendChild(btn);
+      });
+    }
+  };
+
+  const renderBodyDoll = () => {
+    const eq = ensureEquipmentMap(pin);
+    bodyMainEl.innerHTML = '';
+    bodyAccEl.innerHTML = '';
+
+    BODY_SLOTS.forEach((slotDef) => {
+      const itemId = eq[slotDef.key];
+      const item = itemId ? pin.bag.items.find((it) => it.id === itemId) : null;
+      if (itemId && !item) eq[slotDef.key] = null;
+
+      const card = document.createElement('div');
+      card.className =
+        'body-slot-card ' +
+        (slotDef.compact ? 'body-slot-acc ' : 'body-slot-main ') +
+        'area-' +
+        slotDef.area +
+        (item ? ' filled' : ' empty');
+
+      if (!item) {
+        card.innerHTML = `
+          <span class="bs-label">${slotDef.label}</span>
+          <button type="button" class="bs-empty-pick" title="Escolher item da mochila para ${slotDef.label}">
+            ${getUiIcon('plus', 11)}<span>Vazio</span>
+          </button>
+        `;
+        card.querySelector('.bs-empty-pick').onclick = () => openSlotPicker(slotDef);
+      } else {
+        const attackable = canItemAttack(item);
+        const atkStats = attackable ? computeItemAttackStats(item, pin) : null;
+        const badgeTxt = atkStats
+          ? atkStats.summary
+          : item.acBase
+          ? 'CA ' + item.acBase
+          : item.acBonus
+          ? '+' + item.acBonus + ' CA'
+          : 'Equipado';
+
+        card.innerHTML = `
+          <div class="bs-top-row">
+            <span class="bs-label">${slotDef.label}</span>
+            <button type="button" class="bs-unequip-btn" title="Desequipar (volta para a mochila)">${getUiIcon('close', 10)}</button>
+          </div>
+          <strong class="bs-item-name" title=""></strong>
+          <span class="bs-item-meta"></span>
+          <div class="bs-btn-row">
+            ${
+              attackable
+                ? '<button type="button" class="bs-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 11) + '<span>Atacar</span></button>'
+                : ''
+            }
+            <button type="button" class="bs-swap-btn" title="Trocar item deste espaço">Trocar</button>
+          </div>
+        `;
+        const nameEl = card.querySelector('.bs-item-name');
+        nameEl.textContent = item.name;
+        nameEl.title = item.name;
+        card.querySelector('.bs-item-meta').textContent = badgeTxt;
+
+        card.querySelector('.bs-unequip-btn').onclick = (e) => {
+          e.stopPropagation();
+          unequipBodySlot(pin, slotDef.key);
+          renderInventoryAndBody();
+          persistPlayer();
+        };
+        card.querySelector('.bs-swap-btn').onclick = (e) => {
+          e.stopPropagation();
+          openSlotPicker(slotDef);
+        };
+        const atkBtn = card.querySelector('.bs-atk-btn');
+        if (atkBtn) {
+          atkBtn.onclick = (e) => {
+            e.stopPropagation();
+            triggerEquippedItemAttack(pin, item);
+          };
+        }
+      }
+
+      if (slotDef.compact) bodyAccEl.appendChild(card);
+      else bodyMainEl.appendChild(card);
+    });
+
+    // Barra de CA calculada pelos equipamentos vestidos
+    const acInfo = computeEquippedAc(pin);
+    if (acInfo.hasArmorOrBonus) {
+      bodyAcBarEl.innerHTML = `
+        <span class="hint-text">${getUiIcon('shield', 13)} CA pelos equipamentos: <strong>${acInfo.total}</strong> (${acInfo.armorName}${acInfo.bonusAc ? ' ' + (acInfo.bonusAc > 0 ? '+' : '') + acInfo.bonusAc : ''})</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-eq-ac">Aplicar CA ${acInfo.total}</button>
+      `;
+      bodyAcBarEl.querySelector('#btn-apply-eq-ac').onclick = () => {
+        pin.ac = acInfo.total;
+        persistPlayer({ ac: acInfo.total });
+        window.dispatchEvent(
+          new CustomEvent('vtt:pin-stats-changed', {
+            detail: { sceneId, pinId: pin.id, hp: pin.hp, maxHp: pin.maxHp, ac: pin.ac }
+          })
+        );
+        showToast('CA atualizada para ' + acInfo.total + '.');
+      };
+    } else {
+      bodyAcBarEl.innerHTML =
+        '<span class="hint-text">Tudo que estiver no Corpo Humano conta automaticamente como equipado.</span>';
+    }
+  };
+
   const renderBagItems = () => {
     bagListEl.innerHTML = '';
     let totalWeight = 0;
     if (!pin.bag.items.length) {
-      bagListEl.innerHTML = `<p class="hint-text">Mochila vazia. Adicione equipamentos acima.</p>`;
+      bagListEl.innerHTML = '<p class="hint-text">Mochila vazia. Use o botão <strong>Catálogo D&D 5e</strong> acima ou adicione um item rápido.</p>';
     } else {
       pin.bag.items.forEach((it, idx) => {
         const qty = Math.max(1, Number(it.qty) || 1);
         const w = Math.max(0, Number(it.weight) || 0);
         totalWeight += qty * w;
 
+        const bodySlotKey = getItemBodySlot(pin, it.id);
+        const bodySlotDef = BODY_SLOTS.find((s) => s.key === bodySlotKey);
+        const equipped = isItemEquipped(pin, it);
+        const attackable = canItemAttack(it);
+        const atkStats = attackable ? computeItemAttackStats(it, pin) : null;
+
+        const metaBits = [];
+        if (atkStats && atkStats.summary) metaBits.push(atkStats.summary);
+        else if (it.acBase) metaBits.push('CA ' + it.acBase);
+        else if (it.acBonus) metaBits.push('+' + it.acBonus + ' CA');
+        if (w > 0) metaBits.push((qty * w).toFixed(1).replace('.', ',') + ' kg');
+        if (bodySlotDef) metaBits.push('No corpo: ' + bodySlotDef.label);
+
         const row = document.createElement('div');
-        row.className = 'scene-item';
+        row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '');
         row.innerHTML = `
           <div class="macro-row-info">
-            <strong></strong>
+            <div class="bag-item-title-line">
+              <strong></strong>
+              ${equipped ? '<span class="bag-eq-badge">' + (bodySlotDef ? bodySlotDef.label : 'Equipado') + '</span>' : ''}
+            </div>
             <span class="hint-text"></span>
           </div>
-          <div class="scene-item-actions">
+          <div class="bag-row-controls">
+            ${
+              equipped && attackable
+                ? '<button type="button" class="btn btn-primary btn-sm bag-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 12) + '<span>Atacar</span></button>'
+                : ''
+            }
+            <button type="button" class="mini-btn bag-toggle-eq ${equipped ? 'active' : ''}" title="${bodySlotDef ? 'Equipado no Corpo Humano (clique para desequipar)' : equipped ? 'Desmarcar como equipado' : 'Marcar como equipado (habilita ataque)'}">
+              ${getUiIcon('shield', 12)}
+            </button>
+            <button type="button" class="mini-btn bag-send-body" title="Colocar no Corpo Humano">
+              ${getUiIcon('user', 12)}
+            </button>
             <button type="button" class="mini-btn bag-dec" title="Diminuir">${getUiIcon('minus', 12)}</button>
             <span class="bag-qty-pill">${qty}</span>
             <button type="button" class="mini-btn bag-inc" title="Aumentar">${getUiIcon('plus', 12)}</button>
             <button type="button" class="mini-btn bag-del" title="Remover">${getUiIcon('trash', 12)}</button>
           </div>
         `;
+
         row.querySelector('strong').textContent = it.name;
-        row.querySelector('.hint-text').textContent = w > 0 ? `${(qty * w).toFixed(1).replace('.', ',')} kg (${w} kg/un)` : 'Sem peso informado';
-        row.querySelector('.bag-dec').onclick = () => { it.qty = Math.max(1, qty - 1); renderBagItems(); persistPlayer(); };
-        row.querySelector('.bag-inc').onclick = () => { it.qty = qty + 1; renderBagItems(); persistPlayer(); };
-        row.querySelector('.bag-del').onclick = () => { pin.bag.items.splice(idx, 1); renderBagItems(); persistPlayer(); };
+        row.querySelector('.hint-text').textContent = metaBits.join(' • ') || (it.props || 'Item na mochila');
+
+        const bagAtkBtn = row.querySelector('.bag-atk-btn');
+        if (bagAtkBtn) {
+          bagAtkBtn.onclick = () => triggerEquippedItemAttack(pin, it);
+        }
+
+        row.querySelector('.bag-toggle-eq').onclick = () => {
+          if (bodySlotKey) {
+            unequipBodySlot(pin, bodySlotKey);
+          } else {
+            it.equipped = !it.equipped;
+          }
+          renderInventoryAndBody();
+          persistPlayer();
+        };
+
+        row.querySelector('.bag-send-body').onclick = () => {
+          const targetSlot = getPreferredSlotForItem(pin, it) || 'rightHand';
+          equipItemToBodySlot(pin, it.id, targetSlot);
+          const lbl = BODY_SLOTS.find((s) => s.key === targetSlot)?.label || targetSlot;
+          showToast('"' + it.name + '" equipado em ' + lbl + '.');
+          renderInventoryAndBody();
+          persistPlayer();
+        };
+
+        row.querySelector('.bag-dec').onclick = () => {
+          it.qty = Math.max(1, qty - 1);
+          renderInventoryAndBody();
+          persistPlayer();
+        };
+        row.querySelector('.bag-inc').onclick = () => {
+          it.qty = qty + 1;
+          renderInventoryAndBody();
+          persistPlayer();
+        };
+        row.querySelector('.bag-del').onclick = () => {
+          if (bodySlotKey) unequipBodySlot(pin, bodySlotKey);
+          pin.bag.items.splice(idx, 1);
+          renderInventoryAndBody();
+          persistPlayer();
+        };
         bagListEl.appendChild(row);
       });
     }
-    bagWeightEl.textContent = `${totalWeight.toFixed(1).replace('.', ',')} kg`;
+    bagWeightEl.textContent = totalWeight.toFixed(1).replace('.', ',') + ' kg';
   };
-  renderBagItems();
+
+  const renderInventoryAndBody = () => {
+    renderBodyDoll();
+    renderBagItems();
+    sheetHandle.refreshEquippedAttacks?.();
+  };
+  renderInventoryAndBody();
+
+  document.getElementById('btn-open-catalog').onclick = () => {
+    openCatalogModal({
+      pin,
+      board,
+      onAddToBag: (bagItem) => {
+        pin.bag.items.push(bagItem);
+        renderInventoryAndBody();
+        persistPlayer();
+      }
+    });
+  };
 
   document.getElementById('bag-item-add').onclick = () => {
     const name = document.getElementById('bag-item-name').value.trim();
     const qty = Math.max(1, Number(document.getElementById('bag-item-qty').value) || 1);
     const weight = Math.max(0, Number(document.getElementById('bag-item-weight').value) || 0);
-    if (!name) { showToast('Digite o nome do item.', 'error'); return; }
-    pin.bag.items.push({ id: `item_${Date.now()}`, name, qty, weight });
+    if (!name) {
+      showToast('Digite o nome do item.', 'error');
+      return;
+    }
+    pin.bag.items.push({
+      id: 'item_' + Date.now(),
+      name,
+      category: 'gear',
+      slotType: 'bag',
+      qty,
+      weight,
+      equipped: false
+    });
     document.getElementById('bag-item-name').value = '';
     document.getElementById('bag-item-qty').value = '1';
     document.getElementById('bag-item-weight').value = '';
-    renderBagItems();
+    renderInventoryAndBody();
     persistPlayer();
   };
 
