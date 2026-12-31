@@ -1,11 +1,12 @@
 /**
- * Módulo Unificado de Personagens (Jogadores).
- * - Criação Rápida (1 tela) para entrar no mapa sem burocracia.
+ * Módulo Unificado de Personagens (Jogadores) e Ficha D&D 5e (2014) para Jogadores & NPCs.
+ * - Criação Rápida (1 tela) para Jogadores.
  * - Pop-up Flutuante Unificado (arrastável e recolhível, sem tapar o mapa):
- *   1. Ficha 5e (D&D 2014 automática + único gerenciador de HP/CA e Ataques/Macros)
+ *   1. Ficha 5e (100% integrada ao Chat & Dados 3D)
  *   2. Inventário (moedas, mochila com peso e documentos do mapa)
  *   3. Diário de Campanha
- *   4. Pin & Perfil (edição ao vivo de nome, cor, tamanho, retrato, 4 sprites, ícone e descrição)
+ *   4. Pin & Perfil (edição ao vivo)
+ * - Pop-up de Ficha D&D 5e dedicada para Pins NPC / Inimigo (com rolagem secreta do Mestre).
  */
 
 import {
@@ -23,8 +24,9 @@ import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
 import { renderIconPicker, getIconMarkup, getDefaultIconForPin, getUiIcon } from './icons.js';
-import { DND_SIZES, triggerMacroRoll } from './npcs.js';
+import { DND_SIZES } from './npcs.js';
 import { openDocumentViewer } from './documents.js';
+import { rollD20ToChat, rollFormulaToChat, rollMacroToChat } from './chat.js';
 
 export const DND_ABILITIES = [
   { key: 'str', short: 'FOR', label: 'Força' },
@@ -79,7 +81,7 @@ export function createDefaultDnd5eSheet() {
   };
 }
 
-function ensurePlayerData(pin) {
+export function ensureDndSheetData(pin) {
   const def = createDefaultDnd5eSheet();
   if (!pin.sheet) {
     pin.sheet = def;
@@ -89,6 +91,11 @@ function ensurePlayerData(pin) {
     pin.sheet.skills = { ...(pin.sheet.skills || {}) };
     pin.sheet.deathSaves = { ...def.deathSaves, ...(pin.sheet.deathSaves || {}) };
   }
+  if (!Array.isArray(pin.macros)) pin.macros = [];
+}
+
+function ensurePlayerData(pin) {
+  ensureDndSheetData(pin);
   if (!pin.bag) {
     pin.bag = { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] };
   } else {
@@ -99,7 +106,6 @@ function ensurePlayerData(pin) {
     pin.sprites = { front: null, back: null, left: null, right: null };
   }
   if (!Array.isArray(pin.journal)) pin.journal = [];
-  if (!Array.isArray(pin.macros)) pin.macros = [];
 }
 
 function calcMod(score) {
@@ -114,15 +120,6 @@ function calcProfBonus(level) {
 
 function fmtSigned(n) {
   return n >= 0 ? `+${n}` : `${n}`;
-}
-
-function rollD20Check(charName, label, bonus) {
-  const nat = 1 + Math.floor(Math.random() * 20);
-  const total = nat + bonus;
-  const tag = nat === 20 ? ' • CRÍTICO' : nat === 1 ? ' • FALHA CRÍTICA' : '';
-  const msg = `${charName} • ${label}: ${total} (d20[${nat}] ${fmtSigned(bonus)})${tag}`;
-  showToast(msg);
-  window.dispatchEvent(new CustomEvent('vtt:dice-roll', { detail: { text: msg } }));
 }
 
 /**
@@ -196,8 +193,582 @@ function getOrCreatePlayerPopupRoot() {
 }
 
 /**
- * Pop-up Flutuante Unificado do Personagem:
- * 1. Ficha 5e | 2. Inventário | 3. Diário | 4. Pin & Perfil (edição ao vivo)
+ * Monta a Ficha Automática D&D 5e (2014) dentro de um container — reutilizada por Jogadores e NPCs.
+ * Todas as rolagens vão direto para o Chat & Bandeja 3D.
+ */
+function mountDnd5eSheet({
+  container,
+  pin,
+  sceneId,
+  isNpc = false,
+  getSecret = () => false,
+  onPersist,
+  onHeaderRefresh
+}) {
+  ensureDndSheetData(pin);
+
+  container.innerHTML = `
+    <div class="dnd-header-grid">
+      <label class="field">
+        <span>${isNpc ? 'Tipo / Papel' : 'Classe'}</span>
+        <input class="modal-input" id="sh-class" type="text" placeholder="${isNpc ? 'Ex.: Chefe / Bandido' : 'Ex.: Guerreiro'}" />
+      </label>
+      <label class="field">
+        <span>${isNpc ? 'Nível / ND' : 'Nível'}</span>
+        <input class="modal-input" id="sh-level" type="number" min="1" max="20" />
+      </label>
+      <label class="field">
+        <span>${isNpc ? 'Criatura / Raça' : 'Raça'}</span>
+        <input class="modal-input" id="sh-race" type="text" placeholder="${isNpc ? 'Ex.: Humanoide / Morto-Vivo' : 'Ex.: Meio-Elfo'}" />
+      </label>
+      <label class="field">
+        <span>${isNpc ? 'Facção / Origem' : 'Antecedente'}</span>
+        <input class="modal-input" id="sh-bg" type="text" placeholder="${isNpc ? 'Ex.: Culto / Guarda' : 'Ex.: Soldado'}" />
+      </label>
+      <label class="field">
+        <span>Tendência</span>
+        <input class="modal-input" id="sh-align" type="text" placeholder="Ex.: Neutro e Bom" />
+      </label>
+      <label class="field">
+        <span>XP</span>
+        <input class="modal-input" id="sh-xp" type="number" min="0" />
+      </label>
+    </div>
+
+    <div class="dnd-vitals-strip">
+      <div class="dnd-stat-box">
+        <span class="dnd-stat-label">Proficiência</span>
+        <strong class="dnd-stat-big" id="sh-prof-val">+2</strong>
+      </div>
+      <div class="dnd-stat-box">
+        <span class="dnd-stat-label">CA</span>
+        <input class="dnd-stat-input" id="sh-ac" type="number" min="0" max="99" />
+      </div>
+      <button type="button" class="dnd-stat-box dnd-stat-roll" id="sh-init-roll" title="Rolar Iniciativa no Chat">
+        <span class="dnd-stat-label">${getUiIcon('d20', 12)} Iniciativa</span>
+        <strong class="dnd-stat-big" id="sh-init-val">+0</strong>
+      </button>
+      <div class="dnd-stat-box">
+        <span class="dnd-stat-label">Deslocamento</span>
+        <input class="dnd-stat-input" id="sh-speed" type="text" placeholder="9m" />
+      </div>
+      <div class="dnd-stat-box">
+        <span class="dnd-stat-label">Perc. Passiva</span>
+        <strong class="dnd-stat-big" id="sh-passive-perc">10</strong>
+      </div>
+      <label class="dnd-stat-box dnd-insp-box">
+        <span class="dnd-stat-label">Inspiração</span>
+        <input type="checkbox" id="sh-inspiration" />
+      </label>
+    </div>
+
+    <div class="dnd-hp-panel">
+      <div class="dnd-hp-inputs">
+        <label class="field">
+          <span>HP Atual</span>
+          <input class="modal-input" id="sh-hp" type="number" min="0" max="9999" />
+        </label>
+        <label class="field">
+          <span>HP Máximo</span>
+          <input class="modal-input" id="sh-maxhp" type="number" min="1" max="9999" />
+        </label>
+        <label class="field">
+          <span>HP Temp.</span>
+          <input class="modal-input" id="sh-temphp" type="number" min="0" max="9999" />
+        </label>
+        <label class="field">
+          <span>Dados de Vida</span>
+          <div class="dnd-inline-roll">
+            <input class="modal-input" id="sh-hitdice" type="text" placeholder="1d10" />
+            <button type="button" class="mini-btn" id="sh-hitdice-roll" title="Rolar Dado de Vida no Chat">${getUiIcon('d20', 13)}</button>
+          </div>
+        </label>
+      </div>
+      <div class="dnd-death-row">
+        <div class="dnd-death-group">
+          <span>Sucessos (Morte)</span>
+          <div class="death-dots" id="sh-ds-success"></div>
+        </div>
+        <div class="dnd-death-group">
+          <span>Falhas (Morte)</span>
+          <div class="death-dots" id="sh-ds-fail"></div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="sh-death-roll" title="Rolar Teste contra a Morte (d20)">
+          ${getUiIcon('d20', 13)}<span>Rolar Morte</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="dnd-abilities-grid" id="sh-abilities-grid"></div>
+
+    <div class="dnd-columns-2">
+      <div class="dnd-card">
+        <div class="dnd-card-title">Testes de Resistência</div>
+        <div id="sh-saves-list" class="dnd-check-list"></div>
+
+        <div class="dnd-card-title" style="margin-top:12px;">Ataques & Macros</div>
+        <div id="sh-attacks-list" class="macro-roll-list"></div>
+        <div class="dnd-quick-atk">
+          <input class="modal-input" id="sh-atk-name" type="text" placeholder="Ataque / Magia" />
+          <input class="modal-input" id="sh-atk-form" type="text" placeholder="1d20+5" />
+          <input class="modal-input" id="sh-atk-dmg" type="text" placeholder="1d8+3" />
+          <button type="button" class="btn btn-primary btn-sm" id="sh-atk-add" title="Adicionar ataque ou macro">${getUiIcon('plus', 13)}<span>Adicionar</span></button>
+        </div>
+      </div>
+
+      <div class="dnd-card">
+        <div class="dnd-card-title">
+          <span>Perícias (clique na bolinha para alternar)</span>
+        </div>
+        <div id="sh-skills-list" class="dnd-check-list"></div>
+      </div>
+    </div>
+
+    <div class="dnd-columns-2">
+      <label class="field">
+        <span>Idiomas & Proficiências</span>
+        <textarea class="modal-textarea" id="sh-proficiencies" rows="3" placeholder="Armas simples, armaduras leves, Comum, Élfico..."></textarea>
+      </label>
+      <label class="field">
+        <span>${isNpc ? 'Ações, Traços & Habilidades Especiais' : 'Características, Talentos & Traços'}</span>
+        <textarea class="modal-textarea" id="sh-features" rows="3" placeholder="Visão no Escuro, Ataque Múltiplo, Retomar Fôlego..."></textarea>
+      </label>
+    </div>
+  `;
+
+  const q = (sel) => container.querySelector(sel);
+  const shClass = q('#sh-class');
+  const shLevel = q('#sh-level');
+  const shRace = q('#sh-race');
+  const shBg = q('#sh-bg');
+  const shAlign = q('#sh-align');
+  const shXp = q('#sh-xp');
+  const shAc = q('#sh-ac');
+  const shSpeed = q('#sh-speed');
+  const shInsp = q('#sh-inspiration');
+  const shHp = q('#sh-hp');
+  const shMaxHp = q('#sh-maxhp');
+  const shTempHp = q('#sh-temphp');
+  const shHitDice = q('#sh-hitdice');
+  const shProfText = q('#sh-proficiencies');
+  const shFeatures = q('#sh-features');
+
+  shClass.value = pin.sheet.className || '';
+  shLevel.value = pin.sheet.level || 1;
+  shRace.value = pin.sheet.race || '';
+  shBg.value = pin.sheet.background || '';
+  shAlign.value = pin.sheet.alignment || '';
+  shXp.value = pin.sheet.xp || 0;
+  shAc.value = pin.ac ?? 12;
+  shSpeed.value = pin.sheet.speed || '9m';
+  shInsp.checked = Boolean(pin.sheet.inspiration);
+  shHp.value = pin.hp ?? 20;
+  shMaxHp.value = pin.maxHp ?? 20;
+  shTempHp.value = pin.sheet.tempHp || 0;
+  shHitDice.value = pin.sheet.hitDice || '1d8';
+  shProfText.value = pin.sheet.proficiencies || '';
+  shFeatures.value = pin.sheet.features || '';
+
+  const rollWithPin = (label, bonus) => {
+    rollD20ToChat({
+      speaker: pin.name || 'Personagem',
+      color: pin.color || '#2563eb',
+      label,
+      bonus,
+      secret: getSecret()
+    });
+  };
+
+  // 6 Atributos
+  const abGrid = q('#sh-abilities-grid');
+  DND_ABILITIES.forEach((ab) => {
+    const card = document.createElement('div');
+    card.className = 'dnd-ability-card';
+    card.innerHTML = `
+      <span class="dnd-ab-short">${ab.short}</span>
+      <button type="button" class="dnd-ab-mod" id="sh-mod-${ab.key}" title="Rolar teste de ${ab.label} no Chat">+0</button>
+      <input class="dnd-ab-score" id="sh-score-${ab.key}" type="number" min="1" max="30" />
+    `;
+    abGrid.appendChild(card);
+    const input = card.querySelector(`#sh-score-${ab.key}`);
+    input.value = pin.sheet.abilities[ab.key] ?? 10;
+    input.oninput = () => {
+      pin.sheet.abilities[ab.key] = Math.max(1, Math.min(30, Number(input.value) || 10));
+      recalcSheetDom();
+      onPersist();
+    };
+    card.querySelector(`#sh-mod-${ab.key}`).onclick = () => {
+      rollWithPin(`Atributo: ${ab.label}`, calcMod(pin.sheet.abilities[ab.key]));
+    };
+  });
+
+  // 6 Salvaguardas
+  const savesList = q('#sh-saves-list');
+  DND_ABILITIES.forEach((ab) => {
+    const row = document.createElement('div');
+    row.className = 'dnd-check-row';
+    row.innerHTML = `
+      <button type="button" class="dnd-prof-dot" id="sh-save-prof-${ab.key}" title="Alternar proficiência"></button>
+      <button type="button" class="dnd-check-roll" id="sh-save-roll-${ab.key}">
+        <span>${ab.label}</span>
+        <strong id="sh-save-val-${ab.key}">+0</strong>
+      </button>
+    `;
+    savesList.appendChild(row);
+    row.querySelector(`#sh-save-prof-${ab.key}`).onclick = () => {
+      pin.sheet.saves[ab.key] = !pin.sheet.saves[ab.key];
+      recalcSheetDom();
+      onPersist();
+    };
+    row.querySelector(`#sh-save-roll-${ab.key}`).onclick = () => {
+      const pb = calcProfBonus(pin.sheet.level);
+      const total = calcMod(pin.sheet.abilities[ab.key]) + (pin.sheet.saves[ab.key] ? pb : 0);
+      rollWithPin(`Resistência (${ab.short})`, total);
+    };
+  });
+
+  // 18 Perícias
+  const skillsList = q('#sh-skills-list');
+  const abShortMap = Object.fromEntries(DND_ABILITIES.map((a) => [a.key, a.short]));
+  DND_SKILLS.forEach((sk) => {
+    const row = document.createElement('div');
+    row.className = 'dnd-check-row';
+    row.innerHTML = `
+      <button type="button" class="dnd-prof-dot" id="sh-sk-prof-${sk.key}" title="Clique: Sem proficiência / Proficiente / Especialista (2x)"></button>
+      <button type="button" class="dnd-check-roll" id="sh-sk-roll-${sk.key}">
+        <span>${sk.label} <em class="dnd-sk-ab">(${abShortMap[sk.ab]})</em></span>
+        <strong id="sh-sk-val-${sk.key}">+0</strong>
+      </button>
+    `;
+    skillsList.appendChild(row);
+    row.querySelector(`#sh-sk-prof-${sk.key}`).onclick = () => {
+      const cur = Number(pin.sheet.skills[sk.key] || 0);
+      pin.sheet.skills[sk.key] = (cur + 1) % 3;
+      recalcSheetDom();
+      onPersist();
+    };
+    row.querySelector(`#sh-sk-roll-${sk.key}`).onclick = () => {
+      const pb = calcProfBonus(pin.sheet.level);
+      const rank = Number(pin.sheet.skills[sk.key] || 0);
+      const total = calcMod(pin.sheet.abilities[sk.ab]) + pb * rank;
+      rollWithPin(`${sk.label} (${abShortMap[sk.ab]})`, total);
+    };
+  });
+
+  // Testes contra a morte
+  const renderDeathSaves = () => {
+    for (const kind of ['success', 'fail']) {
+      const box = q(`#sh-ds-${kind}`);
+      box.innerHTML = '';
+      const count = Number(pin.sheet.deathSaves[kind] || 0);
+      for (let i = 1; i <= 3; i++) {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = `death-dot ${kind} ${i <= count ? 'filled' : ''}`;
+        dot.onclick = () => {
+          pin.sheet.deathSaves[kind] = count === i ? i - 1 : i;
+          renderDeathSaves();
+          onPersist();
+        };
+        box.appendChild(dot);
+      }
+    }
+  };
+  renderDeathSaves();
+
+  q('#sh-death-roll').onclick = () => {
+    const entry = rollD20ToChat({
+      speaker: pin.name || 'Personagem',
+      color: pin.color || '#2563eb',
+      label: 'Teste contra a Morte',
+      bonus: 0,
+      secret: getSecret()
+    });
+    if (!entry) return;
+    const val = entry.total;
+    if (val >= 10) {
+      pin.sheet.deathSaves.success = Math.min(3, (pin.sheet.deathSaves.success || 0) + 1);
+    } else {
+      pin.sheet.deathSaves.fail = Math.min(3, (pin.sheet.deathSaves.fail || 0) + (val === 1 ? 2 : 1));
+    }
+    renderDeathSaves();
+    onPersist();
+  };
+
+  q('#sh-hitdice-roll').onclick = () => {
+    const raw = (shHitDice.value || '1d8').trim();
+    const conMod = calcMod(pin.sheet.abilities.con);
+    const formula = /[+-]\d+$/.test(raw) ? raw : `${raw}${conMod === 0 ? '' : fmtSigned(conMod)}`;
+    const rolled = rollFormulaToChat({
+      speaker: pin.name || 'Personagem',
+      color: pin.color || '#2563eb',
+      label: `Dado de Vida (${formula})`,
+      formula,
+      secret: getSecret()
+    });
+    if (!rolled) showToast('Use uma fórmula válida de Dado de Vida (ex.: 1d10).', 'error');
+  };
+
+  const recalcSheetDom = () => {
+    const pb = calcProfBonus(pin.sheet.level);
+    q('#sh-prof-val').textContent = fmtSigned(pb);
+
+    const dexMod = calcMod(pin.sheet.abilities.dex);
+    const initTotal = dexMod + (Number(pin.sheet.initMisc) || 0);
+    q('#sh-init-val').textContent = fmtSigned(initTotal);
+
+    DND_ABILITIES.forEach((ab) => {
+      const mod = calcMod(pin.sheet.abilities[ab.key]);
+      q(`#sh-mod-${ab.key}`).textContent = fmtSigned(mod);
+
+      const isSaveProf = Boolean(pin.sheet.saves[ab.key]);
+      const saveTotal = mod + (isSaveProf ? pb : 0);
+      q(`#sh-save-val-${ab.key}`).textContent = fmtSigned(saveTotal);
+      q(`#sh-save-prof-${ab.key}`).classList.toggle('is-prof', isSaveProf);
+    });
+
+    let percTotal = 0;
+    DND_SKILLS.forEach((sk) => {
+      const rank = Number(pin.sheet.skills[sk.key] || 0);
+      const total = calcMod(pin.sheet.abilities[sk.ab]) + pb * rank;
+      if (sk.key === 'perception') percTotal = total;
+      q(`#sh-sk-val-${sk.key}`).textContent = fmtSigned(total);
+      const kDot = q(`#sh-sk-prof-${sk.key}`);
+      kDot.classList.toggle('is-prof', rank === 1);
+      kDot.classList.toggle('is-expert', rank === 2);
+    });
+
+    q('#sh-passive-perc').textContent = String(10 + percTotal);
+  };
+  recalcSheetDom();
+
+  q('#sh-init-roll').onclick = () => {
+    const initTotal = calcMod(pin.sheet.abilities.dex) + (Number(pin.sheet.initMisc) || 0);
+    rollWithPin('Iniciativa', initTotal);
+  };
+
+  shClass.oninput = () => { pin.sheet.className = shClass.value; onHeaderRefresh?.(); onPersist(); };
+  shLevel.oninput = () => {
+    pin.sheet.level = Math.max(1, Math.min(20, Number(shLevel.value) || 1));
+    onHeaderRefresh?.();
+    recalcSheetDom();
+    onPersist();
+  };
+  shRace.oninput = () => { pin.sheet.race = shRace.value; onPersist(); };
+  shBg.oninput = () => { pin.sheet.background = shBg.value; onPersist(); };
+  shAlign.oninput = () => { pin.sheet.alignment = shAlign.value; onPersist(); };
+  shXp.oninput = () => { pin.sheet.xp = Math.max(0, Number(shXp.value) || 0); onPersist(); };
+  shSpeed.oninput = () => { pin.sheet.speed = shSpeed.value; onPersist(); };
+  shInsp.onchange = () => { pin.sheet.inspiration = shInsp.checked; onPersist(); };
+  shTempHp.oninput = () => { pin.sheet.tempHp = Math.max(0, Number(shTempHp.value) || 0); onPersist(); };
+  shHitDice.oninput = () => { pin.sheet.hitDice = shHitDice.value; onPersist(); };
+  shProfText.oninput = () => { pin.sheet.proficiencies = shProfText.value; onPersist(); };
+  shFeatures.oninput = () => { pin.sheet.features = shFeatures.value; onPersist(); };
+
+  const emitSheetStats = () => {
+    window.dispatchEvent(
+      new CustomEvent('vtt:pin-stats-changed', {
+        detail: {
+          sceneId,
+          pinId: pin.id,
+          hp: pin.hp,
+          maxHp: pin.maxHp,
+          ac: pin.ac
+        }
+      })
+    );
+  };
+
+  shAc.oninput = () => {
+    const ac = Math.max(0, Number(shAc.value) || 10);
+    pin.ac = ac;
+    onPersist({ ac });
+    emitSheetStats();
+  };
+  shHp.oninput = () => {
+    const maxHp = Math.max(1, Number(pin.maxHp) || 1);
+    const hp = Math.max(0, Math.min(maxHp, Number(shHp.value) || 0));
+    pin.hp = hp;
+    onPersist({ hp });
+    emitSheetStats();
+  };
+  shMaxHp.oninput = () => {
+    const maxHp = Math.max(1, Number(shMaxHp.value) || 1);
+    pin.maxHp = maxHp;
+    if (pin.hp > maxHp) {
+      pin.hp = maxHp;
+      shHp.value = maxHp;
+    }
+    onPersist({ maxHp, hp: pin.hp });
+    emitSheetStats();
+  };
+
+  // Ataques & Macros (integrados ao Chat 3D)
+  const renderAttackMacros = () => {
+    const box = q('#sh-attacks-list');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!pin.macros.length) {
+      box.innerHTML = `<p class="hint-text">Nenhum ataque ou macro cadastrado.</p>`;
+      return;
+    }
+    pin.macros.forEach((m, idx) => {
+      const row = document.createElement('div');
+      row.className = 'macro-roll-wrap';
+      row.innerHTML = `
+        <button type="button" class="macro-roll-btn">
+          <strong>${getUiIcon('d20', 14)}<span></span></strong>
+          <span class="macro-formula-lbl"></span>
+        </button>
+        <button type="button" class="mini-btn" title="Remover ataque">${getUiIcon('close', 12)}</button>
+      `;
+      row.querySelector('.macro-roll-btn strong span').textContent = m.name;
+      row.querySelector('.macro-formula-lbl').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
+      row.querySelector('.macro-roll-btn').onclick = () => {
+        rollMacroToChat(pin.name, m, { color: pin.color, secret: getSecret() });
+      };
+      row.querySelector('.mini-btn').onclick = () => {
+        pin.macros.splice(idx, 1);
+        renderAttackMacros();
+        onPersist();
+      };
+      box.appendChild(row);
+    });
+  };
+  renderAttackMacros();
+
+  q('#sh-atk-add').onclick = () => {
+    const name = q('#sh-atk-name').value.trim();
+    const formula = q('#sh-atk-form').value.trim();
+    const damage = q('#sh-atk-dmg').value.trim();
+    if (!name) {
+      showToast('Informe o nome do ataque ou magia.', 'error');
+      return;
+    }
+    pin.macros.push({ id: `mac_${Date.now()}`, name, formula, damage });
+    q('#sh-atk-name').value = '';
+    q('#sh-atk-form').value = '';
+    q('#sh-atk-dmg').value = '';
+    renderAttackMacros();
+    onPersist();
+  };
+
+  return {
+    syncExternalStats() {
+      const live = getSceneById(sceneId)?.pins?.find((p) => p.id === pin.id);
+      if (!live) return;
+      pin.hp = live.hp;
+      pin.maxHp = live.maxHp;
+      pin.ac = live.ac;
+      if (document.activeElement !== shHp) shHp.value = live.hp ?? 20;
+      if (document.activeElement !== shMaxHp) shMaxHp.value = live.maxHp ?? 20;
+      if (document.activeElement !== shAc) shAc.value = live.ac ?? 12;
+    }
+  };
+}
+
+/**
+ * Configura posicionamento, arraste e minimizar do pop-up flutuante.
+ */
+function setupPopupWindowBehavior({ root, pin, board, isGM, onExtraCleanup }) {
+  const positionPopup = () => {
+    const isSmall = window.innerWidth <= 640;
+    const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 540, window.innerWidth - 20);
+    const popH = root.offsetHeight || Math.min(620, window.innerHeight - 82);
+    let initLeft = window.innerWidth - popW - 12;
+    let initTop = 66;
+
+    if (!isSmall && board && typeof board.worldToScreen === 'function') {
+      const pinScreen = board.worldToScreen(pin.x, pin.y);
+      if (pinScreen.x > window.innerWidth * 0.5) {
+        const sidebarEl = document.getElementById('sidebar');
+        const sidebarW = isGM && sidebarEl && sidebarEl.offsetWidth > 0 && !sidebarEl.classList.contains('collapsed')
+          ? sidebarEl.offsetWidth
+          : 0;
+        initLeft = sidebarW + 52;
+      }
+    } else if (isSmall) {
+      initLeft = Math.round((window.innerWidth - popW) / 2);
+      initTop = 64;
+    }
+
+    const maxLeft = Math.max(8, window.innerWidth - popW - 8);
+    const maxTop = Math.max(60, window.innerHeight - popH - 12);
+    root.style.left = `${Math.max(8, Math.min(maxLeft, Math.round(initLeft)))}px`;
+    root.style.top = `${Math.max(60, Math.min(maxTop, Math.round(initTop)))}px`;
+  };
+  positionPopup();
+
+  const dragHandle = document.getElementById('pl-hub-drag-handle');
+  let dragging = false;
+  let dragOffX = 0;
+  let dragOffY = 0;
+
+  const onDragStart = (e) => {
+    if (e.target.closest('button') || e.target.closest('input') || e.target.closest('label')) return;
+    dragging = true;
+    const rect = root.getBoundingClientRect();
+    dragOffX = e.clientX - rect.left;
+    dragOffY = e.clientY - rect.top;
+    dragHandle.setPointerCapture?.(e.pointerId);
+  };
+
+  const onDragMove = (e) => {
+    if (!dragging) return;
+    const maxL = Math.max(8, window.innerWidth - root.offsetWidth - 8);
+    const maxT = Math.max(60, window.innerHeight - 64);
+    root.style.left = `${Math.max(8, Math.min(maxL, Math.round(e.clientX - dragOffX)))}px`;
+    root.style.top = `${Math.max(60, Math.min(maxT, Math.round(e.clientY - dragOffY)))}px`;
+  };
+
+  const onDragEnd = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    dragHandle.releasePointerCapture?.(e.pointerId);
+  };
+
+  const clampOnResize = () => {
+    const maxL = Math.max(8, window.innerWidth - root.offsetWidth - 8);
+    const maxT = Math.max(60, window.innerHeight - 64);
+    const curL = parseFloat(root.style.left) || 14;
+    const curT = parseFloat(root.style.top) || 68;
+    root.style.left = `${Math.max(8, Math.min(maxL, Math.round(curL)))}px`;
+    root.style.top = `${Math.max(60, Math.min(maxT, Math.round(curT)))}px`;
+  };
+
+  dragHandle.addEventListener('pointerdown', onDragStart);
+  dragHandle.addEventListener('pointermove', onDragMove);
+  dragHandle.addEventListener('pointerup', onDragEnd);
+  dragHandle.addEventListener('pointercancel', onDragEnd);
+  window.addEventListener('resize', clampOnResize);
+
+  const minBtn = document.getElementById('pl-hub-minimize');
+  minBtn.onclick = () => {
+    const minimized = root.classList.toggle('minimized');
+    minBtn.innerHTML = getUiIcon(minimized ? 'plus' : 'minus', 14);
+    minBtn.title = minimized ? 'Expandir janela' : 'Minimizar janela';
+    clampOnResize();
+  };
+
+  const close = () => {
+    window.removeEventListener('resize', clampOnResize);
+    onExtraCleanup?.();
+    root.classList.add('hidden');
+    root.classList.remove('minimized');
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = '';
+    if (activePlayerHubCleanup === close) activePlayerHubCleanup = null;
+  };
+  activePlayerHubCleanup = close;
+
+  document.getElementById('pl-hub-close').onclick = close;
+  document.getElementById('pl-hub-close-top').onclick = close;
+  return close;
+}
+
+/**
+ * Pop-up Flutuante Unificado do Jogador:
+ * 1. Ficha 5e | 2. Inventário | 3. Diário | 4. Pin & Perfil
  */
 export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' }) {
   if (activePlayerHubCleanup) activePlayerHubCleanup();
@@ -223,7 +794,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     .map(([key, spec]) => `<option value="${key}">${spec.label}</option>`)
     .join('');
 
-  // Pré-carrega miniaturas dos documentos guardados no inventário global
   const docThumbs = new Map();
   for (const doc of state.inventory || []) {
     if (doc.imageId) {
@@ -263,129 +833,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       </div>
 
       <div class="modal-scroll-body">
-        <!-- SUBABA 1: FICHA AUTOMÁTICA D&D 5e (2014) -->
-        <div class="tab-pane ${initialTab === 'sheet' ? 'active' : ''}" data-pane="sheet">
-          <div class="dnd-header-grid">
-            <label class="field">
-              <span>Classe</span>
-              <input class="modal-input" id="sh-class" type="text" placeholder="Ex.: Guerreiro" />
-            </label>
-            <label class="field">
-              <span>Nível</span>
-              <input class="modal-input" id="sh-level" type="number" min="1" max="20" />
-            </label>
-            <label class="field">
-              <span>Raça</span>
-              <input class="modal-input" id="sh-race" type="text" placeholder="Ex.: Meio-Elfo" />
-            </label>
-            <label class="field">
-              <span>Antecedente</span>
-              <input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Soldado" />
-            </label>
-            <label class="field">
-              <span>Tendência</span>
-              <input class="modal-input" id="sh-align" type="text" placeholder="Ex.: Neutro e Bom" />
-            </label>
-            <label class="field">
-              <span>XP</span>
-              <input class="modal-input" id="sh-xp" type="number" min="0" />
-            </label>
-          </div>
-
-          <div class="dnd-vitals-strip">
-            <div class="dnd-stat-box">
-              <span class="dnd-stat-label">Proficiência</span>
-              <strong class="dnd-stat-big" id="sh-prof-val">+2</strong>
-            </div>
-            <div class="dnd-stat-box">
-              <span class="dnd-stat-label">CA</span>
-              <input class="dnd-stat-input" id="sh-ac" type="number" min="0" max="99" />
-            </div>
-            <button type="button" class="dnd-stat-box dnd-stat-roll" id="sh-init-roll" title="Clique para rolar Iniciativa">
-              <span class="dnd-stat-label">${getUiIcon('d20', 12)} Iniciativa</span>
-              <strong class="dnd-stat-big" id="sh-init-val">+0</strong>
-            </button>
-            <div class="dnd-stat-box">
-              <span class="dnd-stat-label">Deslocamento</span>
-              <input class="dnd-stat-input" id="sh-speed" type="text" placeholder="9m" />
-            </div>
-            <div class="dnd-stat-box">
-              <span class="dnd-stat-label">Perc. Passiva</span>
-              <strong class="dnd-stat-big" id="sh-passive-perc">10</strong>
-            </div>
-            <label class="dnd-stat-box dnd-insp-box">
-              <span class="dnd-stat-label">Inspiração</span>
-              <input type="checkbox" id="sh-inspiration" />
-            </label>
-          </div>
-
-          <div class="dnd-hp-panel">
-            <div class="dnd-hp-inputs">
-              <label class="field">
-                <span>HP Atual</span>
-                <input class="modal-input" id="sh-hp" type="number" min="0" max="9999" />
-              </label>
-              <label class="field">
-                <span>HP Máximo</span>
-                <input class="modal-input" id="sh-maxhp" type="number" min="1" max="9999" />
-              </label>
-              <label class="field">
-                <span>HP Temp.</span>
-                <input class="modal-input" id="sh-temphp" type="number" min="0" max="9999" />
-              </label>
-              <label class="field">
-                <span>Dados de Vida</span>
-                <input class="modal-input" id="sh-hitdice" type="text" placeholder="1d10" />
-              </label>
-            </div>
-            <div class="dnd-death-row">
-              <div class="dnd-death-group">
-                <span>Sucessos (Morte)</span>
-                <div class="death-dots" id="sh-ds-success"></div>
-              </div>
-              <div class="dnd-death-group">
-                <span>Falhas (Morte)</span>
-                <div class="death-dots" id="sh-ds-fail"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="dnd-abilities-grid" id="sh-abilities-grid"></div>
-
-          <div class="dnd-columns-2">
-            <div class="dnd-card">
-              <div class="dnd-card-title">Testes de Resistência</div>
-              <div id="sh-saves-list" class="dnd-check-list"></div>
-
-              <div class="dnd-card-title" style="margin-top:12px;">Ataques & Macros</div>
-              <div id="sh-attacks-list" class="macro-roll-list"></div>
-              <div class="dnd-quick-atk">
-                <input class="modal-input" id="sh-atk-name" type="text" placeholder="Ataque / Magia" />
-                <input class="modal-input" id="sh-atk-form" type="text" placeholder="1d20+5" />
-                <input class="modal-input" id="sh-atk-dmg" type="text" placeholder="1d8+3" />
-                <button type="button" class="btn btn-primary btn-sm" id="sh-atk-add" title="Adicionar ataque ou macro">${getUiIcon('plus', 13)}<span>Adicionar</span></button>
-              </div>
-            </div>
-
-            <div class="dnd-card">
-              <div class="dnd-card-title">
-                <span>Perícias (clique na bolinha para alternar)</span>
-              </div>
-              <div id="sh-skills-list" class="dnd-check-list"></div>
-            </div>
-          </div>
-
-          <div class="dnd-columns-2">
-            <label class="field">
-              <span>Idiomas & Proficiências</span>
-              <textarea class="modal-textarea" id="sh-proficiencies" rows="3" placeholder="Armas simples, armaduras leves, Comum, Élfico..."></textarea>
-            </label>
-            <label class="field">
-              <span>Características, Talentos & Traços</span>
-              <textarea class="modal-textarea" id="sh-features" rows="3" placeholder="Visão no Escuro, Retomar Fôlego, Ataque Furtivo..."></textarea>
-            </label>
-          </div>
-        </div>
+        <div class="tab-pane ${initialTab === 'sheet' ? 'active' : ''}" data-pane="sheet" id="pl-sheet-mount"></div>
 
         <!-- SUBABA 2: INVENTÁRIO -->
         <div class="tab-pane ${initialTab === 'inventory' ? 'active' : ''}" data-pane="inventory">
@@ -454,7 +902,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           <div id="jr-list" class="journal-list"></div>
         </div>
 
-        <!-- SUBABA 4: PIN & PERFIL (TUDO EDITÁVEL AO VIVO) -->
+        <!-- SUBABA 4: PIN & PERFIL (EDIÇÃO AO VIVO) -->
         <div class="tab-pane ${initialTab === 'profile' ? 'active' : ''}" data-pane="profile">
           <div class="dnd-card">
             <div class="dnd-card-title">${getUiIcon('user', 14)}<span>Identidade & Pin no Mapa</span></div>
@@ -545,7 +993,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       </div>
 
       <div class="modal-actions modal-actions-spread">
-        <span class="hint-text">Alterações salvas automaticamente</span>
+        <span class="hint-text">Rolagens vão direto ao Chat 3D</span>
         <button class="btn btn-primary btn-sm" id="pl-hub-close">Fechar</button>
       </div>
     </div>
@@ -554,7 +1002,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
 
-  // Controle das 4 subabas
   root.querySelectorAll('.modal-tab').forEach((btn) => {
     btn.onclick = () => {
       const target = btn.dataset.tab;
@@ -581,7 +1028,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     if (board) board.requestRender();
   };
 
-  // Cabeçalho sincronizado em tempo real
   const syncHeaderVisuals = () => {
     const color = pin.color || '#2563eb';
     const avatarEl = document.getElementById('pl-hub-avatar');
@@ -599,279 +1045,17 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   };
   syncHeaderVisuals();
 
-  // ========================
-  // 1. FICHA AUTOMÁTICA 5e
-  // ========================
-  const shClass = document.getElementById('sh-class');
-  const shLevel = document.getElementById('sh-level');
-  const shRace = document.getElementById('sh-race');
-  const shBg = document.getElementById('sh-bg');
-  const shAlign = document.getElementById('sh-align');
-  const shXp = document.getElementById('sh-xp');
-  const shAc = document.getElementById('sh-ac');
-  const shSpeed = document.getElementById('sh-speed');
-  const shInsp = document.getElementById('sh-inspiration');
-  const shHp = document.getElementById('sh-hp');
-  const shMaxHp = document.getElementById('sh-maxhp');
-  const shTempHp = document.getElementById('sh-temphp');
-  const shHitDice = document.getElementById('sh-hitdice');
-  const shProfText = document.getElementById('sh-proficiencies');
-  const shFeatures = document.getElementById('sh-features');
-
-  shClass.value = pin.sheet.className || '';
-  shLevel.value = pin.sheet.level || 1;
-  shRace.value = pin.sheet.race || '';
-  shBg.value = pin.sheet.background || '';
-  shAlign.value = pin.sheet.alignment || '';
-  shXp.value = pin.sheet.xp || 0;
-  shAc.value = pin.ac ?? 12;
-  shSpeed.value = pin.sheet.speed || '9m';
-  shInsp.checked = Boolean(pin.sheet.inspiration);
-  shHp.value = pin.hp ?? 20;
-  shMaxHp.value = pin.maxHp ?? 20;
-  shTempHp.value = pin.sheet.tempHp || 0;
-  shHitDice.value = pin.sheet.hitDice || '1d8';
-  shProfText.value = pin.sheet.proficiencies || '';
-  shFeatures.value = pin.sheet.features || '';
-
-  const abGrid = document.getElementById('sh-abilities-grid');
-  DND_ABILITIES.forEach((ab) => {
-    const card = document.createElement('div');
-    card.className = 'dnd-ability-card';
-    card.innerHTML = `
-      <span class="dnd-ab-short">${ab.short}</span>
-      <button type="button" class="dnd-ab-mod" id="sh-mod-${ab.key}" title="Rolar teste de ${ab.label}">+0</button>
-      <input class="dnd-ab-score" id="sh-score-${ab.key}" type="number" min="1" max="30" />
-    `;
-    abGrid.appendChild(card);
-    const input = card.querySelector(`#sh-score-${ab.key}`);
-    input.value = pin.sheet.abilities[ab.key] ?? 10;
-    input.oninput = () => {
-      pin.sheet.abilities[ab.key] = Math.max(1, Math.min(30, Number(input.value) || 10));
-      recalcSheetDom();
-      persistPlayer();
-    };
-    card.querySelector(`#sh-mod-${ab.key}`).onclick = () => {
-      rollD20Check(pin.name, ab.label, calcMod(pin.sheet.abilities[ab.key]));
-    };
+  // 1. Monta Ficha 5e integrada ao Chat
+  const sheetHandle = mountDnd5eSheet({
+    container: document.getElementById('pl-sheet-mount'),
+    pin,
+    sceneId,
+    isNpc: false,
+    onPersist: (extra) => persistPlayer(extra),
+    onHeaderRefresh: syncHeaderVisuals
   });
 
-  const savesList = document.getElementById('sh-saves-list');
-  DND_ABILITIES.forEach((ab) => {
-    const row = document.createElement('div');
-    row.className = 'dnd-check-row';
-    row.innerHTML = `
-      <button type="button" class="dnd-prof-dot" id="sh-save-prof-${ab.key}" title="Alternar proficiência"></button>
-      <button type="button" class="dnd-check-roll" id="sh-save-roll-${ab.key}">
-        <span>${ab.label}</span>
-        <strong id="sh-save-val-${ab.key}">+0</strong>
-      </button>
-    `;
-    savesList.appendChild(row);
-    row.querySelector(`#sh-save-prof-${ab.key}`).onclick = () => {
-      pin.sheet.saves[ab.key] = !pin.sheet.saves[ab.key];
-      recalcSheetDom();
-      persistPlayer();
-    };
-    row.querySelector(`#sh-save-roll-${ab.key}`).onclick = () => {
-      const pb = calcProfBonus(pin.sheet.level);
-      const total = calcMod(pin.sheet.abilities[ab.key]) + (pin.sheet.saves[ab.key] ? pb : 0);
-      rollD20Check(pin.name, `Resistência (${ab.short})`, total);
-    };
-  });
-
-  const skillsList = document.getElementById('sh-skills-list');
-  const abShortMap = Object.fromEntries(DND_ABILITIES.map((a) => [a.key, a.short]));
-  DND_SKILLS.forEach((sk) => {
-    const row = document.createElement('div');
-    row.className = 'dnd-check-row';
-    row.innerHTML = `
-      <button type="button" class="dnd-prof-dot" id="sh-sk-prof-${sk.key}" title="Clique: Sem proficiência / Proficiente / Especialista (2x)"></button>
-      <button type="button" class="dnd-check-roll" id="sh-sk-roll-${sk.key}">
-        <span>${sk.label} <em class="dnd-sk-ab">(${abShortMap[sk.ab]})</em></span>
-        <strong id="sh-sk-val-${sk.key}">+0</strong>
-      </button>
-    `;
-    skillsList.appendChild(row);
-    row.querySelector(`#sh-sk-prof-${sk.key}`).onclick = () => {
-      const cur = Number(pin.sheet.skills[sk.key] || 0);
-      pin.sheet.skills[sk.key] = (cur + 1) % 3;
-      recalcSheetDom();
-      persistPlayer();
-    };
-    row.querySelector(`#sh-sk-roll-${sk.key}`).onclick = () => {
-      const pb = calcProfBonus(pin.sheet.level);
-      const rank = Number(pin.sheet.skills[sk.key] || 0);
-      const total = calcMod(pin.sheet.abilities[sk.ab]) + pb * rank;
-      rollD20Check(pin.name, sk.label, total);
-    };
-  });
-
-  const renderDeathSaves = () => {
-    for (const kind of ['success', 'fail']) {
-      const box = document.getElementById(`sh-ds-${kind}`);
-      box.innerHTML = '';
-      const count = Number(pin.sheet.deathSaves[kind] || 0);
-      for (let i = 1; i <= 3; i++) {
-        const dot = document.createElement('button');
-        dot.type = 'button';
-        dot.className = `death-dot ${kind} ${i <= count ? 'filled' : ''}`;
-        dot.onclick = () => {
-          pin.sheet.deathSaves[kind] = count === i ? i - 1 : i;
-          renderDeathSaves();
-          persistPlayer();
-        };
-        box.appendChild(dot);
-      }
-    }
-  };
-  renderDeathSaves();
-
-  const recalcSheetDom = () => {
-    const pb = calcProfBonus(pin.sheet.level);
-    document.getElementById('sh-prof-val').textContent = fmtSigned(pb);
-
-    const dexMod = calcMod(pin.sheet.abilities.dex);
-    const initTotal = dexMod + (Number(pin.sheet.initMisc) || 0);
-    document.getElementById('sh-init-val').textContent = fmtSigned(initTotal);
-
-    DND_ABILITIES.forEach((ab) => {
-      const mod = calcMod(pin.sheet.abilities[ab.key]);
-      document.getElementById(`sh-mod-${ab.key}`).textContent = fmtSigned(mod);
-
-      const isSaveProf = Boolean(pin.sheet.saves[ab.key]);
-      const saveTotal = mod + (isSaveProf ? pb : 0);
-      document.getElementById(`sh-save-val-${ab.key}`).textContent = fmtSigned(saveTotal);
-      document.getElementById(`sh-save-prof-${ab.key}`).classList.toggle('is-prof', isSaveProf);
-    });
-
-    let percTotal = 0;
-    DND_SKILLS.forEach((sk) => {
-      const rank = Number(pin.sheet.skills[sk.key] || 0);
-      const total = calcMod(pin.sheet.abilities[sk.ab]) + pb * rank;
-      if (sk.key === 'perception') percTotal = total;
-      document.getElementById(`sh-sk-val-${sk.key}`).textContent = fmtSigned(total);
-      const kDot = document.getElementById(`sh-sk-prof-${sk.key}`);
-      kDot.classList.toggle('is-prof', rank === 1);
-      kDot.classList.toggle('is-expert', rank === 2);
-    });
-
-    document.getElementById('sh-passive-perc').textContent = String(10 + percTotal);
-  };
-  recalcSheetDom();
-
-  document.getElementById('sh-init-roll').onclick = () => {
-    const initTotal = calcMod(pin.sheet.abilities.dex) + (Number(pin.sheet.initMisc) || 0);
-    rollD20Check(pin.name, 'Iniciativa', initTotal);
-  };
-
-  shClass.oninput = () => { pin.sheet.className = shClass.value; syncHeaderVisuals(); persistPlayer(); };
-  shLevel.oninput = () => {
-    pin.sheet.level = Math.max(1, Math.min(20, Number(shLevel.value) || 1));
-    syncHeaderVisuals();
-    recalcSheetDom();
-    persistPlayer();
-  };
-  shRace.oninput = () => { pin.sheet.race = shRace.value; persistPlayer(); };
-  shBg.oninput = () => { pin.sheet.background = shBg.value; persistPlayer(); };
-  shAlign.oninput = () => { pin.sheet.alignment = shAlign.value; persistPlayer(); };
-  shXp.oninput = () => { pin.sheet.xp = Math.max(0, Number(shXp.value) || 0); persistPlayer(); };
-  shSpeed.oninput = () => { pin.sheet.speed = shSpeed.value; persistPlayer(); };
-  shInsp.onchange = () => { pin.sheet.inspiration = shInsp.checked; persistPlayer(); };
-  shTempHp.oninput = () => { pin.sheet.tempHp = Math.max(0, Number(shTempHp.value) || 0); persistPlayer(); };
-  shHitDice.oninput = () => { pin.sheet.hitDice = shHitDice.value; persistPlayer(); };
-  shProfText.oninput = () => { pin.sheet.proficiencies = shProfText.value; persistPlayer(); };
-  shFeatures.oninput = () => { pin.sheet.features = shFeatures.value; persistPlayer(); };
-
-  const emitSheetStats = () => {
-    window.dispatchEvent(
-      new CustomEvent('vtt:pin-stats-changed', {
-        detail: {
-          sceneId,
-          pinId: pin.id,
-          hp: pin.hp,
-          maxHp: pin.maxHp,
-          ac: pin.ac
-        }
-      })
-    );
-  };
-
-  shAc.oninput = () => {
-    const ac = Math.max(0, Number(shAc.value) || 10);
-    pin.ac = ac;
-    persistPlayer({ ac });
-    emitSheetStats();
-  };
-  shHp.oninput = () => {
-    const maxHp = Math.max(1, Number(pin.maxHp) || 1);
-    const hp = Math.max(0, Math.min(maxHp, Number(shHp.value) || 0));
-    pin.hp = hp;
-    persistPlayer({ hp });
-    emitSheetStats();
-  };
-  shMaxHp.oninput = () => {
-    const maxHp = Math.max(1, Number(shMaxHp.value) || 1);
-    pin.maxHp = maxHp;
-    if (pin.hp > maxHp) {
-      pin.hp = maxHp;
-      shHp.value = maxHp;
-    }
-    persistPlayer({ maxHp, hp: pin.hp });
-    emitSheetStats();
-  };
-
-  // Lista única de Ataques & Macros (sincronizada com a barra flutuante)
-  const renderAttackMacros = () => {
-    const box = document.getElementById('sh-attacks-list');
-    if (!box) return;
-    box.innerHTML = '';
-    if (!pin.macros.length) {
-      box.innerHTML = `<p class="hint-text">Nenhum ataque ou macro cadastrado.</p>`;
-      return;
-    }
-    pin.macros.forEach((m, idx) => {
-      const row = document.createElement('div');
-      row.className = 'macro-roll-wrap';
-      row.innerHTML = `
-        <button type="button" class="macro-roll-btn">
-          <strong>${getUiIcon('d20', 14)}<span></span></strong>
-          <span class="macro-formula-lbl"></span>
-        </button>
-        <button type="button" class="mini-btn" title="Remover ataque">${getUiIcon('close', 12)}</button>
-      `;
-      row.querySelector('.macro-roll-btn strong span').textContent = m.name;
-      row.querySelector('.macro-formula-lbl').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
-      row.querySelector('.macro-roll-btn').onclick = () => triggerMacroRoll(pin.name, m);
-      row.querySelector('.mini-btn').onclick = () => {
-        pin.macros.splice(idx, 1);
-        renderAttackMacros();
-        persistPlayer();
-      };
-      box.appendChild(row);
-    });
-  };
-  renderAttackMacros();
-
-  document.getElementById('sh-atk-add').onclick = () => {
-    const name = document.getElementById('sh-atk-name').value.trim();
-    const formula = document.getElementById('sh-atk-form').value.trim();
-    const damage = document.getElementById('sh-atk-dmg').value.trim();
-    if (!name) {
-      showToast('Informe o nome do ataque ou magia.', 'error');
-      return;
-    }
-    pin.macros.push({ id: `mac_${Date.now()}`, name, formula, damage });
-    document.getElementById('sh-atk-name').value = '';
-    document.getElementById('sh-atk-form').value = '';
-    document.getElementById('sh-atk-dmg').value = '';
-    renderAttackMacros();
-    persistPlayer();
-  };
-
-  // ========================
-  // 2. INVENTÁRIO
-  // ========================
+  // 2. Inventário
   root.querySelectorAll('.bag-coin-input').forEach((inp) => {
     const k = inp.dataset.coin;
     inp.value = pin.bag.coins[k] ?? 0;
@@ -883,7 +1067,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
   const bagListEl = document.getElementById('bag-items-list');
   const bagWeightEl = document.getElementById('bag-total-weight');
-
   const renderBagItems = () => {
     bagListEl.innerHTML = '';
     let totalWeight = 0;
@@ -911,21 +1094,9 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         `;
         row.querySelector('strong').textContent = it.name;
         row.querySelector('.hint-text').textContent = w > 0 ? `${(qty * w).toFixed(1).replace('.', ',')} kg (${w} kg/un)` : 'Sem peso informado';
-        row.querySelector('.bag-dec').onclick = () => {
-          it.qty = Math.max(1, qty - 1);
-          renderBagItems();
-          persistPlayer();
-        };
-        row.querySelector('.bag-inc').onclick = () => {
-          it.qty = qty + 1;
-          renderBagItems();
-          persistPlayer();
-        };
-        row.querySelector('.bag-del').onclick = () => {
-          pin.bag.items.splice(idx, 1);
-          renderBagItems();
-          persistPlayer();
-        };
+        row.querySelector('.bag-dec').onclick = () => { it.qty = Math.max(1, qty - 1); renderBagItems(); persistPlayer(); };
+        row.querySelector('.bag-inc').onclick = () => { it.qty = qty + 1; renderBagItems(); persistPlayer(); };
+        row.querySelector('.bag-del').onclick = () => { pin.bag.items.splice(idx, 1); renderBagItems(); persistPlayer(); };
         bagListEl.appendChild(row);
       });
     }
@@ -937,10 +1108,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     const name = document.getElementById('bag-item-name').value.trim();
     const qty = Math.max(1, Number(document.getElementById('bag-item-qty').value) || 1);
     const weight = Math.max(0, Number(document.getElementById('bag-item-weight').value) || 0);
-    if (!name) {
-      showToast('Digite o nome do item.', 'error');
-      return;
-    }
+    if (!name) { showToast('Digite o nome do item.', 'error'); return; }
     pin.bag.items.push({ id: `item_${Date.now()}`, name, qty, weight });
     document.getElementById('bag-item-name').value = '';
     document.getElementById('bag-item-qty').value = '1';
@@ -971,16 +1139,12 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       card.querySelector('strong').textContent = doc.name || 'Documento';
       const snippet = (doc.description || '').trim();
       card.querySelector('.hint-text').textContent = snippet ? snippet.slice(0, 64) + (snippet.length > 64 ? '…' : '') : 'Abrir documento';
-      card.onclick = () => {
-        openDocumentViewer({ pin: doc, board, fromInventory: true });
-      };
+      card.onclick = () => openDocumentViewer({ pin: doc, board, fromInventory: true });
       bagDocsGrid.appendChild(card);
     });
   }
 
-  // ========================
-  // 3. DIÁRIO DE CAMPANHA
-  // ========================
+  // 3. Diário
   const jrListEl = document.getElementById('jr-list');
   const renderJournal = () => {
     jrListEl.innerHTML = '';
@@ -1003,11 +1167,8 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       `;
       card.querySelector('strong').textContent = entry.title || 'Anotação';
       const dateBadge = card.querySelector('.mini-badge');
-      if (entry.date?.trim()) {
-        dateBadge.textContent = entry.date;
-      } else {
-        dateBadge.style.display = 'none';
-      }
+      if (entry.date?.trim()) dateBadge.textContent = entry.date;
+      else dateBadge.style.display = 'none';
       card.querySelector('.journal-entry-body').textContent = entry.body || '';
       card.querySelector('.jr-del-btn').onclick = () => {
         pin.journal.splice(idx, 1);
@@ -1023,10 +1184,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     const title = document.getElementById('jr-title').value.trim();
     const date = document.getElementById('jr-date').value.trim();
     const body = document.getElementById('jr-body').value.trim();
-    if (!title && !body) {
-      showToast('Escreva um título ou anotação para salvar no diário.', 'error');
-      return;
-    }
+    if (!title && !body) { showToast('Escreva um título ou anotação para salvar no diário.', 'error'); return; }
     pin.journal.unshift({
       id: `jr_${Date.now()}`,
       title: title || 'Anotação de Campanha',
@@ -1041,9 +1199,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     showToast('Anotação salva no diário.');
   };
 
-  // ========================
-  // 4. PIN & PERFIL (EDIÇÃO AO VIVO)
-  // ========================
+  // 4. Pin & Perfil ao vivo
   const pfName = document.getElementById('pf-name');
   const pfSize = document.getElementById('pf-size');
   const pfColor = document.getElementById('pf-color');
@@ -1077,34 +1233,21 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   pfColor.oninput = onColorChange;
   pfColor.onchange = onColorChange;
 
-  pfDesc.oninput = () => {
-    pin.description = pfDesc.value;
-    persistPlayer({ description: pin.description });
-  };
+  pfDesc.oninput = () => { pin.description = pfDesc.value; persistPlayer({ description: pin.description }); };
   if (pfGmNotes) {
-    pfGmNotes.oninput = () => {
-      pin.gmNotes = pfGmNotes.value;
-      persistPlayer({ gmNotes: pin.gmNotes });
-    };
+    pfGmNotes.oninput = () => { pin.gmNotes = pfGmNotes.value; persistPlayer({ gmNotes: pin.gmNotes }); };
   }
 
   renderIconPicker(document.getElementById('pf-icon-picker'), {
     selectedId: pin.iconId || getDefaultIconForPin(pin),
     defaultCategory: 'npc',
-    onChange: (id) => {
-      pin.iconId = id;
-      syncHeaderVisuals();
-      persistPlayer({ iconId: id });
-    }
+    onChange: (id) => { pin.iconId = id; syncHeaderVisuals(); persistPlayer({ iconId: id }); }
   });
 
-  // Imagem para Conversa ao vivo
   const pfDiagPrev = document.getElementById('pf-dialogue-prev');
   const pfDiagStatus = document.getElementById('pf-dialogue-status');
   const renderPfDialogue = () => {
-    pfDiagPrev.innerHTML = dialogueUrl
-      ? `<img src="${dialogueUrl}" alt="" />`
-      : `<span class="thumb-empty">RETRATO</span>`;
+    pfDiagPrev.innerHTML = dialogueUrl ? `<img src="${dialogueUrl}" alt="" />` : `<span class="thumb-empty">RETRATO</span>`;
     pfDiagStatus.textContent = dialogueUrl
       ? 'Retrato ativo (transparência .png preservada).'
       : 'Usado nas caixas de conversa e no avatar do personagem.';
@@ -1139,7 +1282,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     persistPlayer({ dialogueImageId: null });
   };
 
-  // 4 Sprites Direcionais ao vivo
   const renderPfSprites = () => {
     for (const dir of ['front', 'back', 'left', 'right']) {
       const box = document.getElementById(`pf-sp-prev-${dir}`);
@@ -1154,10 +1296,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   const pfSpFile = document.getElementById('pf-sprite-file');
   let pendingDir = 'front';
   root.querySelectorAll('.pf-sp-up').forEach((btn) => {
-    btn.onclick = () => {
-      pendingDir = btn.dataset.dir;
-      pfSpFile.click();
-    };
+    btn.onclick = () => { pendingDir = btn.dataset.dir; pfSpFile.click(); };
   });
   root.querySelectorAll('.pf-sp-clr').forEach((btn) => {
     btn.onclick = () => {
@@ -1190,115 +1329,21 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     }
   };
 
-    // Posicionamento do pop-up no lado oposto ao pin, sempre 100% visível dentro da tela
-  const positionPopup = () => {
-    const isSmall = window.innerWidth <= 640;
-    const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 540, window.innerWidth - 20);
-    const popH = root.offsetHeight || Math.min(620, window.innerHeight - 82);
-    let initLeft = window.innerWidth - popW - 12;
-    let initTop = 66;
+  const onStatsEvent = () => sheetHandle.syncExternalStats();
+  window.addEventListener('vtt:remote-sync', onStatsEvent);
+  window.addEventListener('vtt:pin-stats-changed', onStatsEvent);
 
-    if (!isSmall && board && typeof board.worldToScreen === 'function') {
-      const pinScreen = board.worldToScreen(pin.x, pin.y);
-      if (pinScreen.x > window.innerWidth * 0.5) {
-        const sidebarEl = document.getElementById('sidebar');
-        const sidebarW = isGM && sidebarEl && sidebarEl.offsetWidth > 0 && !sidebarEl.classList.contains('collapsed')
-          ? sidebarEl.offsetWidth
-          : 0;
-        initLeft = sidebarW + 12;
-      }
-    } else if (isSmall) {
-      initLeft = Math.round((window.innerWidth - popW) / 2);
-      initTop = 64;
+  const close = setupPopupWindowBehavior({
+    root,
+    pin,
+    board,
+    isGM,
+    onExtraCleanup: () => {
+      window.removeEventListener('vtt:remote-sync', onStatsEvent);
+      window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
+      tempUrls.forEach((u) => URL.revokeObjectURL(u));
     }
-
-    const maxLeft = Math.max(8, window.innerWidth - popW - 8);
-    const maxTop = Math.max(60, window.innerHeight - popH - 12);
-    root.style.left = `${Math.max(8, Math.min(maxLeft, Math.round(initLeft)))}px`;
-    root.style.top = `${Math.max(60, Math.min(maxTop, Math.round(initTop)))}px`;
-  };
-  positionPopup();
-
-  // Arraste fluido da janela pelo cabeçalho (mouse e toque)
-  const dragHandle = document.getElementById('pl-hub-drag-handle');
-  let dragging = false;
-  let dragOffX = 0;
-  let dragOffY = 0;
-
-  const onDragStart = (e) => {
-    if (e.target.closest('button')) return;
-    dragging = true;
-    const rect = root.getBoundingClientRect();
-    dragOffX = e.clientX - rect.left;
-    dragOffY = e.clientY - rect.top;
-    dragHandle.setPointerCapture?.(e.pointerId);
-  };
-
-  const onDragMove = (e) => {
-    if (!dragging) return;
-    const maxL = Math.max(8, window.innerWidth - root.offsetWidth - 8);
-    const maxT = Math.max(60, window.innerHeight - 64);
-    root.style.left = `${Math.max(8, Math.min(maxL, Math.round(e.clientX - dragOffX)))}px`;
-    root.style.top = `${Math.max(60, Math.min(maxT, Math.round(e.clientY - dragOffY)))}px`;
-  };
-
-  const onDragEnd = (e) => {
-    if (!dragging) return;
-    dragging = false;
-    dragHandle.releasePointerCapture?.(e.pointerId);
-  };
-
-  const clampOnResize = () => {
-    const maxL = Math.max(8, window.innerWidth - root.offsetWidth - 8);
-    const maxT = Math.max(60, window.innerHeight - 64);
-    const curL = parseFloat(root.style.left) || 14;
-    const curT = parseFloat(root.style.top) || 68;
-    root.style.left = `${Math.max(8, Math.min(maxL, Math.round(curL)))}px`;
-    root.style.top = `${Math.max(60, Math.min(maxT, Math.round(curT)))}px`;
-  };
-
-  const onExternalStatsSync = () => {
-    const live = getSceneById(sceneId)?.pins?.find((p) => p.id === pin.id);
-    if (!live) return;
-    pin.hp = live.hp;
-    pin.maxHp = live.maxHp;
-    pin.ac = live.ac;
-    if (document.activeElement !== shHp) shHp.value = live.hp ?? 20;
-    if (document.activeElement !== shMaxHp) shMaxHp.value = live.maxHp ?? 20;
-    if (document.activeElement !== shAc) shAc.value = live.ac ?? 12;
-  };
-
-  dragHandle.addEventListener('pointerdown', onDragStart);
-  dragHandle.addEventListener('pointermove', onDragMove);
-  dragHandle.addEventListener('pointerup', onDragEnd);
-  dragHandle.addEventListener('pointercancel', onDragEnd);
-  window.addEventListener('resize', clampOnResize);
-  window.addEventListener('vtt:remote-sync', onExternalStatsSync);
-  window.addEventListener('vtt:pin-stats-changed', onExternalStatsSync);
-
-  const minBtn = document.getElementById('pl-hub-minimize');
-  minBtn.onclick = () => {
-    const minimized = root.classList.toggle('minimized');
-    minBtn.innerHTML = getUiIcon(minimized ? 'plus' : 'minus', 14);
-    minBtn.title = minimized ? 'Expandir janela' : 'Minimizar janela';
-    clampOnResize();
-  };
-
-  const close = () => {
-    window.removeEventListener('resize', clampOnResize);
-    window.removeEventListener('vtt:remote-sync', onExternalStatsSync);
-    window.removeEventListener('vtt:pin-stats-changed', onExternalStatsSync);
-    tempUrls.forEach((u) => URL.revokeObjectURL(u));
-    root.classList.add('hidden');
-    root.classList.remove('minimized');
-    root.setAttribute('aria-hidden', 'true');
-    root.innerHTML = '';
-    if (activePlayerHubCleanup === close) activePlayerHubCleanup = null;
-  };
-  activePlayerHubCleanup = close;
-
-  document.getElementById('pl-hub-close').onclick = close;
-  document.getElementById('pl-hub-close-top').onclick = close;
+  });
 
   const switchBtn = document.getElementById('pf-btn-switch');
   if (switchBtn) {
@@ -1325,6 +1370,126 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       }
     };
   }
+}
+
+/**
+ * Pop-up Flutuante de Ficha Automática D&D 5e (2014) para Pins de NPC / Inimigo.
+ */
+export async function openNpcSheetPopup({ pin, sceneId, board }) {
+  if (activePlayerHubCleanup) activePlayerHubCleanup();
+  ensureDndSheetData(pin);
+
+  const root = getOrCreatePlayerPopupRoot();
+  const isGM = state.role === 'gm';
+  const tempUrls = [];
+  const mainSpriteId = pin.sprites?.front || pin.sprites?.right || pin.sprites?.left || pin.sprites?.back;
+  const spriteUrl = await getMediaPreviewUrl(mainSpriteId);
+  if (spriteUrl) tempUrls.push(spriteUrl);
+
+  const combatPos = getPinCombatIndex(sceneId, pin.id);
+  const roleLabel = pin.roleTag === 'enemy' ? 'Inimigo' : pin.roleTag === 'ally' ? 'Aliado' : 'NPC';
+  let npcSecretRoll = isGM;
+
+  root.classList.remove('minimized');
+  root.innerHTML = `
+    <div class="modal-card player-hub-card">
+      <div class="pin-viewer-header player-hub-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">
+        <div class="pin-avatar" style="border-color:${pin.color || '#ef4444'}; background:${pin.color || '#ef4444'}22;">
+          ${
+            spriteUrl
+              ? `<img src="${spriteUrl}" alt="" />`
+              : `<span class="pin-avatar-svg" style="color:${pin.color || '#ef4444'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`
+          }
+        </div>
+        <div class="pin-viewer-title">
+          <h3 id="npc-sh-name"></h3>
+          <div class="pin-badges">
+            <span class="mini-badge">${roleLabel}</span>
+            <span class="mini-badge" id="npc-sh-class-badge"></span>
+            <span class="mini-badge">${DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)'}</span>
+            ${combatPos > 0 ? `<span class="mini-badge badge-lock">Combate #${combatPos}</span>` : ''}
+          </div>
+        </div>
+        <div class="player-hub-win-controls">
+          <button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">${getUiIcon('minus', 14)}</button>
+          <button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">${getUiIcon('close', 14)}</button>
+        </div>
+      </div>
+
+      ${
+        isGM
+          ? `<label class="chat-secret-row npc-secret-bar">
+               <input type="checkbox" id="npc-sh-secret" checked />
+               <span>Rolar dados deste NPC ocultos no chat (visível só para o Mestre)</span>
+             </label>`
+          : ''
+      }
+
+      <div class="modal-scroll-body">
+        <div id="npc-sheet-mount"></div>
+      </div>
+
+      <div class="modal-actions modal-actions-spread">
+        <button type="button" class="btn btn-secondary btn-sm" id="npc-sh-open-profile">${getUiIcon('settings', 13)}<span>Perfil / Sprites</span></button>
+        <button type="button" class="btn btn-primary btn-sm" id="pl-hub-close">Fechar</button>
+      </div>
+    </div>
+  `;
+
+  root.classList.remove('hidden');
+  root.setAttribute('aria-hidden', 'false');
+
+  document.getElementById('npc-sh-name').textContent = pin.name || 'NPC';
+  const syncNpcHeader = () => {
+    const cls = pin.sheet.className?.trim() || 'Ficha 5e';
+    document.getElementById('npc-sh-class-badge').textContent = `${cls} • ND/Nv ${pin.sheet.level || 1}`;
+  };
+  syncNpcHeader();
+
+  const secChk = document.getElementById('npc-sh-secret');
+  if (secChk) {
+    secChk.onchange = () => {
+      npcSecretRoll = secChk.checked;
+    };
+  }
+
+  const sheetHandle = mountDnd5eSheet({
+    container: document.getElementById('npc-sheet-mount'),
+    pin,
+    sceneId,
+    isNpc: true,
+    getSecret: () => npcSecretRoll && state.role === 'gm',
+    onPersist: (extra = {}) => {
+      updatePin(sceneId, pin.id, {
+        sheet: pin.sheet,
+        macros: pin.macros,
+        ...extra
+      });
+      if (board) board.requestRender();
+    },
+    onHeaderRefresh: syncNpcHeader
+  });
+
+  const onStatsEvent = () => sheetHandle.syncExternalStats();
+  window.addEventListener('vtt:remote-sync', onStatsEvent);
+  window.addEventListener('vtt:pin-stats-changed', onStatsEvent);
+
+  const close = setupPopupWindowBehavior({
+    root,
+    pin,
+    board,
+    isGM,
+    onExtraCleanup: () => {
+      window.removeEventListener('vtt:remote-sync', onStatsEvent);
+      window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
+      tempUrls.forEach((u) => URL.revokeObjectURL(u));
+    }
+  });
+
+  document.getElementById('npc-sh-open-profile').onclick = () => {
+    close();
+    window.dispatchEvent(new CustomEvent('vtt:open-pin', { detail: { pin, sceneId } }));
+  };
 }
 
 /**
@@ -1426,7 +1591,6 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
   colorInput.value = '#2563eb';
   attachColorPicker(colorInput);
 
-  // Upload rápido do Retrato de Conversa
   const diagPrev = document.getElementById('pl-cr-diag-prev');
   const diagFile = document.getElementById('pl-cr-diag-file');
   document.getElementById('pl-cr-diag-up').onclick = () => diagFile.click();
@@ -1452,7 +1616,6 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
     }
   };
 
-  // Upload rápido do Sprite Frontal
   const spPrev = document.getElementById('pl-cr-sp-prev');
   const spFile = document.getElementById('pl-cr-sp-file');
   document.getElementById('pl-cr-sp-up').onclick = () => spFile.click();
@@ -1532,16 +1695,14 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
   };
 
   document.getElementById('pl-cr-save').onclick = createNow;
-  nameInput.onkeydown = (e) => {
-    if (e.key === 'Enter') createNow();
-  };
+  nameInput.onkeydown = (e) => { if (e.key === 'Enter') createNow(); };
 
   nameInput.focus();
   nameInput.select();
 }
 
 /**
- * Modal de boas-vindas / escolha do Jogador (abre ao entrar na sala ou pelo botão da barra superior).
+ * Modal de boas-vindas / escolha do Jogador.
  */
 export async function openPlayerJoinModal({ sceneId, board }) {
   const root = document.getElementById('modal-root');
