@@ -636,4 +636,93 @@ input[type="range"]::-moz-range-thumb {
     font-size: 11px;
   }
 }
+/* =========================================================
+   SUBMENUS RECOLHÍVEIS DA BARRA LATERAL (ACORDEÃO PREMIUM)
+   ========================================================= */
+.panel-section.panel-accordion {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.accordion-trigger {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 13px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.18s ease;
+}
+
+.accordion-trigger:hover {
+  background: var(--accent-soft);
+}
+
+.accordion-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.accordion-accent {
+  width: 3px;
+  height: 13px;
+  border-radius: 99px;
+  background: var(--btn-primary-bg);
+  flex-shrink: 0;
+}
+
+.accordion-title {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  color: var(--accent-bright);
+}
+
+.accordion-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--badge-bg);
+  border: 1px solid var(--border-rect);
+  color: var(--text-strong);
+}
+
+.accordion-chevron {
+  font-size: 13px;
+  color: var(--text-muted);
+  transform: rotate(-90deg);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+  flex-shrink: 0;
+}
+
+.panel-accordion.is-open .accordion-chevron {
+  transform: rotate(0deg);
+  color: var(--accent-bright);
+}
+
+.accordion-body {
+  display: none;
+  flex-direction: column;
+  gap: 11px;
+  padding: 2px 14px 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.panel-accordion.is-open .accordion-body {
+  display: flex;
+  padding-top: 12px;
+}
+
+.panel-accordion.is-open .scene-list {
+  max-height: 270px;
+}
 /* FIM DO LAYOUT.CSS */
