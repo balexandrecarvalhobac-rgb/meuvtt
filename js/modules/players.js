@@ -726,20 +726,11 @@ function mountDnd5eSheet({
     renderEquippedAttacks();
   };
 
-  return {
+    return {
     refreshEquippedAttacks() {
       renderEquippedAttacks();
       renderAttackMacros();
     },
-    pin.macros.push({ id: `mac_${Date.now()}`, name, formula, damage });
-    q('#sh-atk-name').value = '';
-    q('#sh-atk-form').value = '';
-    q('#sh-atk-dmg').value = '';
-    renderAttackMacros();
-    onPersist();
-  };
-
-  return {
     syncExternalStats() {
       const live = getSceneById(sceneId)?.pins?.find((p) => p.id === pin.id);
       if (!live) return;
