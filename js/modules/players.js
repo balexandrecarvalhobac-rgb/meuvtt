@@ -30,12 +30,17 @@ import { rollD20ToChat, rollFormulaToChat, rollMacroToChat } from './chat.js';
 import {
   BODY_SLOTS,
   ensureEquipmentMap,
+  getItemHands,
+  getItemSlotLabel,
+  canEquipItemInSlot,
+  getCompatibleSlotsForItem,
   getItemBodySlot,
+  getItemEquippedLocationLabel,
   isItemEquipped,
   canItemAttack,
-  getPreferredSlotForItem,
   equipItemToBodySlot,
   unequipBodySlot,
+  unequipItemFromBody,
   computeItemAttackStats,
   computeEquippedAc,
   triggerEquippedItemAttack,
@@ -632,8 +637,7 @@ function mountDnd5eSheet({
 
     equippedWeapons.forEach((it) => {
       const stats = computeItemAttackStats(it, pin);
-      const slotKey = getItemBodySlot(pin, it.id);
-      const slotDef = BODY_SLOTS.find((s) => s.key === slotKey);
+      const locLabel = getItemEquippedLocationLabel(pin, it.id);
       const row = document.createElement('div');
       row.className = 'macro-roll-wrap equipped-atk-row';
       row.innerHTML = `
@@ -643,7 +647,7 @@ function mountDnd5eSheet({
         </button>
       `;
       row.querySelector('.macro-roll-btn strong span').textContent = it.name;
-      row.querySelector('.eq-origin-pill').textContent = slotDef ? slotDef.label : 'Mochila';
+      row.querySelector('.eq-origin-pill').textContent = locLabel || 'Mochila';
       row.querySelector('.macro-formula-lbl').textContent = stats.summary || 'Atacar';
       row.querySelector('.macro-roll-btn').onclick = () => triggerEquippedItemAttack(pin, it);
       eqBox.appendChild(row);
@@ -1173,7 +1177,8 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   const bodyAcBarEl = document.getElementById('body-ac-bar');
   const bagListEl = document.getElementById('bag-items-list');
   const bagWeightEl = document.getElementById('bag-total-weight');
-  let activeSlotPickKey = null;
+    let activeSlotPickKey = null;
+  let activeBagEquipItemId = null;
 
   const openSlotPicker = (slotDef) => {
     if (activeSlotPickKey === slotDef.key) {
@@ -1185,20 +1190,13 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     activeSlotPickKey = slotDef.key;
     slotPickerEl.classList.remove('hidden');
 
+    // SOMENTE itens coerentes com este espaço do corpo
     const candidates = pin.bag.items.filter((it) => {
+      if (!canEquipItemInSlot(it, slotDef.key)) return false;
       const currentSlot = getItemBodySlot(pin, it.id);
       if (currentSlot === slotDef.key) return false;
-      const st = it.slotType || 'bag';
-      if (slotDef.accepts.includes(st)) return true;
-      if (slotDef.key === 'leftHand' || slotDef.key === 'rightHand') {
-        return it.category === 'weapon' || it.armorType === 'shield';
-      }
-      return false;
+      return true;
     });
-    const otherItems = pin.bag.items.filter(
-      (it) => getItemBodySlot(pin, it.id) !== slotDef.key && !candidates.includes(it)
-    );
-    const ordered = [...candidates, ...otherItems];
 
     slotPickerEl.innerHTML = `
       <div class="slot-picker-head">
@@ -1214,22 +1212,34 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     };
 
     const listBox = slotPickerEl.querySelector('#slot-picker-list');
-    if (!ordered.length) {
+    if (!candidates.length) {
       listBox.innerHTML =
-        '<span class="hint-text">Nenhum item na mochila. Abra o Catálogo D&D 5e para adicionar armas e equipamentos.</span>';
+        '<span class="hint-text">Nenhum item compatível com <strong>' +
+        slotDef.label +
+        '</strong> na mochila. Abra o Catálogo D&D 5e para adicionar.</span>';
     } else {
-      ordered.forEach((it) => {
+      candidates.forEach((it) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'slot-picker-item';
-        const meta = [it.damage ? it.damage + (it.damageType ? ' ' + it.damageType : '') : '', it.acBase ? 'CA ' + it.acBase : '', it.acBonus ? '+' + it.acBonus + ' CA' : '']
+        const handTag = it.slotType === 'hand' ? (getItemHands(it) === 2 ? '2 Mãos' : '1 Mão') : '';
+        const meta = [
+          handTag,
+          it.damage ? it.damage + (it.damageType ? ' ' + it.damageType : '') : '',
+          it.acBase ? 'CA ' + it.acBase : '',
+          it.acBonus ? '+' + it.acBonus + ' CA' : ''
+        ]
           .filter(Boolean)
           .join(' • ');
         btn.innerHTML = '<strong></strong><span></span>';
         btn.querySelector('strong').textContent = it.name;
         btn.querySelector('span').textContent = meta || it.subcat || 'Equipar';
         btn.onclick = () => {
-          equipItemToBodySlot(pin, it.id, slotDef.key);
+          const res = equipItemToBodySlot(pin, it.id, slotDef.key);
+          if (!res.ok) {
+            showToast(res.reason || 'Não é possível equipar aqui.', 'error');
+            return;
+          }
           activeSlotPickKey = null;
           slotPickerEl.classList.add('hidden');
           slotPickerEl.innerHTML = '';
@@ -1246,10 +1256,18 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     bodyMainEl.innerHTML = '';
     bodyAccEl.innerHTML = '';
 
+    // Verifica se há arma de 2 mãos bloqueando ambas as mãos
+    const twoHandId = eq.rightHand && eq.rightHand === eq.leftHand ? eq.rightHand : null;
+
     BODY_SLOTS.forEach((slotDef) => {
       const itemId = eq[slotDef.key];
       const item = itemId ? pin.bag.items.find((it) => it.id === itemId) : null;
-      if (itemId && !item) eq[slotDef.key] = null;
+      if (itemId && !item) {
+        unequipItemFromBody(pin, itemId);
+      }
+
+      const isLockedSecondHand = slotDef.key === 'leftHand' && twoHandId && item && item.id === twoHandId;
+      const isPrimaryTwoHand = slotDef.key === 'rightHand' && twoHandId && item && item.id === twoHandId;
 
       const card = document.createElement('div');
       card.className =
@@ -1257,12 +1275,38 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         (slotDef.compact ? 'body-slot-acc ' : 'body-slot-main ') +
         'area-' +
         slotDef.area +
-        (item ? ' filled' : ' empty');
+        (isLockedSecondHand ? ' locked-2h' : item ? ' filled' : ' empty');
 
-      if (!item) {
+      if (isLockedSecondHand) {
+        card.innerHTML = `
+          <div class="bs-top-row">
+            <span class="bs-label">${slotDef.label}</span>
+            <span class="bs-2h-lock-pill">2 Mãos</span>
+          </div>
+          <strong class="bs-item-name" title=""></strong>
+          <span class="bs-item-meta">Bloqueada pela arma de 2 mãos</span>
+          <div class="bs-btn-row">
+            <button type="button" class="bs-swap-btn" title="Trocar por item de 1 mão ou escudo">Trocar</button>
+            <button type="button" class="bs-swap-btn bs-free-2h" title="Desequipar arma de 2 mãos">Liberar</button>
+          </div>
+        `;
+        const nameEl = card.querySelector('.bs-item-name');
+        nameEl.textContent = item.name;
+        nameEl.title = item.name;
+        card.querySelector('.bs-swap-btn:not(.bs-free-2h)').onclick = (e) => {
+          e.stopPropagation();
+          openSlotPicker(slotDef);
+        };
+        card.querySelector('.bs-free-2h').onclick = (e) => {
+          e.stopPropagation();
+          unequipBodySlot(pin, slotDef.key);
+          renderInventoryAndBody();
+          persistPlayer();
+        };
+      } else if (!item) {
         card.innerHTML = `
           <span class="bs-label">${slotDef.label}</span>
-          <button type="button" class="bs-empty-pick" title="Escolher item da mochila para ${slotDef.label}">
+          <button type="button" class="bs-empty-pick" title="Escolher item compatível para ${slotDef.label}">
             ${getUiIcon('plus', 11)}<span>Vazio</span>
           </button>
         `;
@@ -1280,7 +1324,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
         card.innerHTML = `
           <div class="bs-top-row">
-            <span class="bs-label">${slotDef.label}</span>
+            <span class="bs-label">${slotDef.label}${isPrimaryTwoHand ? ' (2M)' : ''}</span>
             <button type="button" class="bs-unequip-btn" title="Desequipar (volta para a mochila)">${getUiIcon('close', 10)}</button>
           </div>
           <strong class="bs-item-name" title=""></strong>
@@ -1322,7 +1366,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       else bodyMainEl.appendChild(card);
     });
 
-    // Barra de CA calculada pelos equipamentos vestidos
     const acInfo = computeEquippedAc(pin);
     if (acInfo.hasArmorOrBonus) {
       bodyAcBarEl.innerHTML = `
@@ -1356,18 +1399,20 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         const w = Math.max(0, Number(it.weight) || 0);
         totalWeight += qty * w;
 
-        const bodySlotKey = getItemBodySlot(pin, it.id);
-        const bodySlotDef = BODY_SLOTS.find((s) => s.key === bodySlotKey);
+        const bodyLocLabel = getItemEquippedLocationLabel(pin, it.id);
         const equipped = isItemEquipped(pin, it);
         const attackable = canItemAttack(it);
         const atkStats = attackable ? computeItemAttackStats(it, pin) : null;
+        const compatSlots = getCompatibleSlotsForItem(it);
+        const isTwoHand = it.slotType === 'hand' && getItemHands(it) === 2;
+        const handOrSlotBadge = it.slotType && it.slotType !== 'bag' ? getItemSlotLabel(it) : '';
 
         const metaBits = [];
         if (atkStats && atkStats.summary) metaBits.push(atkStats.summary);
         else if (it.acBase) metaBits.push('CA ' + it.acBase);
         else if (it.acBonus) metaBits.push('+' + it.acBonus + ' CA');
         if (w > 0) metaBits.push((qty * w).toFixed(1).replace('.', ',') + ' kg');
-        if (bodySlotDef) metaBits.push('No corpo: ' + bodySlotDef.label);
+        if (bodyLocLabel) metaBits.push('No corpo: ' + bodyLocLabel);
 
         const row = document.createElement('div');
         row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '');
@@ -1375,7 +1420,8 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           <div class="macro-row-info">
             <div class="bag-item-title-line">
               <strong></strong>
-              ${equipped ? '<span class="bag-eq-badge">' + (bodySlotDef ? bodySlotDef.label : 'Equipado') + '</span>' : ''}
+              ${handOrSlotBadge ? '<span class="bag-slot-tag' + (isTwoHand ? ' is-2h' : '') + '">' + handOrSlotBadge + '</span>' : ''}
+              ${equipped ? '<span class="bag-eq-badge">' + (bodyLocLabel || 'Equipado') + '</span>' : ''}
             </div>
             <span class="hint-text"></span>
           </div>
@@ -1385,12 +1431,18 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
                 ? '<button type="button" class="btn btn-primary btn-sm bag-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 12) + '<span>Atacar</span></button>'
                 : ''
             }
-            <button type="button" class="mini-btn bag-toggle-eq ${equipped ? 'active' : ''}" title="${bodySlotDef ? 'Equipado no Corpo Humano (clique para desequipar)' : equipped ? 'Desmarcar como equipado' : 'Marcar como equipado (habilita ataque)'}">
+            <button type="button" class="mini-btn bag-toggle-eq ${equipped ? 'active' : ''}" title="${bodyLocLabel ? 'Equipado no corpo (clique para desequipar)' : equipped ? 'Desmarcar como equipado' : 'Marcar como equipado na mochila (habilita ataque)'}">
               ${getUiIcon('shield', 12)}
             </button>
-            <button type="button" class="mini-btn bag-send-body" title="Colocar no Corpo Humano">
-              ${getUiIcon('user', 12)}
-            </button>
+            ${
+              compatSlots.length > 0
+                ? '<button type="button" class="mini-btn bag-send-body" title="Equipar no espaço coerente do Corpo Humano (' +
+                    (isTwoHand ? 'Ambas as Mãos' : compatSlots.map((s) => s.label).join(' / ')) +
+                    ')">' +
+                    getUiIcon('user', 12) +
+                  '</button>'
+                : ''
+            }
             <button type="button" class="mini-btn bag-dec" title="Diminuir">${getUiIcon('minus', 12)}</button>
             <span class="bag-qty-pill">${qty}</span>
             <button type="button" class="mini-btn bag-inc" title="Aumentar">${getUiIcon('plus', 12)}</button>
@@ -1407,8 +1459,8 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         }
 
         row.querySelector('.bag-toggle-eq').onclick = () => {
-          if (bodySlotKey) {
-            unequipBodySlot(pin, bodySlotKey);
+          if (bodyLocLabel) {
+            unequipItemFromBody(pin, it.id);
           } else {
             it.equipped = !it.equipped;
           }
@@ -1416,14 +1468,27 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           persistPlayer();
         };
 
-        row.querySelector('.bag-send-body').onclick = () => {
-          const targetSlot = getPreferredSlotForItem(pin, it) || 'rightHand';
-          equipItemToBodySlot(pin, it.id, targetSlot);
-          const lbl = BODY_SLOTS.find((s) => s.key === targetSlot)?.label || targetSlot;
-          showToast('"' + it.name + '" equipado em ' + lbl + '.');
-          renderInventoryAndBody();
-          persistPlayer();
-        };
+        const sendBodyBtn = row.querySelector('.bag-send-body');
+        if (sendBodyBtn) {
+          sendBodyBtn.onclick = () => {
+            // Se só existe 1 opção coerente (ex: Corpo, Roupa, Cabeça, Pernas ou Arma de 2 Mãos), equipa direto
+            if (isTwoHand || compatSlots.length === 1) {
+              const res = equipItemToBodySlot(pin, it.id, compatSlots[0].key);
+              if (!res.ok) {
+                showToast(res.reason || 'Não foi possível equipar.', 'error');
+                return;
+              }
+              activeBagEquipItemId = null;
+              showToast('"' + it.name + '" equipado em ' + res.label + '.');
+              renderInventoryAndBody();
+              persistPlayer();
+              return;
+            }
+            // Se há 2+ opções coerentes (Mão Dir/Esq ou Acessório 1/2/3), abre só essas opções abaixo do item
+            activeBagEquipItemId = activeBagEquipItemId === it.id ? null : it.id;
+            renderBagItems();
+          };
+        }
 
         row.querySelector('.bag-dec').onclick = () => {
           it.qty = Math.max(1, qty - 1);
@@ -1436,17 +1501,44 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           persistPlayer();
         };
         row.querySelector('.bag-del').onclick = () => {
-          if (bodySlotKey) unequipBodySlot(pin, bodySlotKey);
+          if (bodyLocLabel) unequipItemFromBody(pin, it.id);
+          if (activeBagEquipItemId === it.id) activeBagEquipItemId = null;
           pin.bag.items.splice(idx, 1);
           renderInventoryAndBody();
           persistPlayer();
         };
+
+        // Seletor inline coerente (ex.: só "Mão Direita | Mão Esquerda" ou "Acessório 1 | 2 | 3")
+        if (activeBagEquipItemId === it.id && compatSlots.length > 1) {
+          const chooser = document.createElement('div');
+          chooser.className = 'bag-inline-slot-chooser';
+          chooser.innerHTML = '<span class="hint-text">Equipar em:</span>';
+          compatSlots.forEach((slotDef) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'btn btn-secondary btn-sm';
+            b.textContent = slotDef.label;
+            b.onclick = () => {
+              const res = equipItemToBodySlot(pin, it.id, slotDef.key);
+              if (!res.ok) {
+                showToast(res.reason || 'Espaço incompatível.', 'error');
+                return;
+              }
+              activeBagEquipItemId = null;
+              showToast('"' + it.name + '" equipado em ' + res.label + '.');
+              renderInventoryAndBody();
+              persistPlayer();
+            };
+            chooser.appendChild(b);
+          });
+          row.appendChild(chooser);
+        }
+
         bagListEl.appendChild(row);
       });
     }
     bagWeightEl.textContent = totalWeight.toFixed(1).replace('.', ',') + ' kg';
   };
-
   const renderInventoryAndBody = () => {
     renderBodyDoll();
     renderBagItems();
