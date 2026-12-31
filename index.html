@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VTT Modular — Motor de Mapas</title>
+  <link rel="stylesheet" href="./css/theme.css" />
+  <link rel="stylesheet" href="./css/layout.css" />
+  <link rel="stylesheet" href="./css/modals.css" />
+</head>
+<body data-role="gm">
+  <!-- Barra Superior -->
+  <header class="topbar glass">
+    <div class="topbar-left">
+      <button id="btn-toggle-sidebar" class="icon-btn" title="Recolher/Expandir painel">☰</button>
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <strong>VTT Modular</strong>
+        <span id="active-scene-label" class="scene-badge">Cena Inicial</span>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <div class="role-switch" role="group" aria-label="Modo de visualização">
+        <button id="btn-role-gm" class="role-btn active" data-role="gm">Visão Mestre</button>
+        <button id="btn-role-player" class="role-btn" data-role="player">Visão Jogador</button>
+      </div>
+    </div>
+
+    <div class="topbar-right gm-only">
+      <button id="btn-export-json" class="btn btn-secondary">Exportar .json</button>
+      <button id="btn-import-json" class="btn btn-secondary">Importar .json</button>
+      <input type="file" id="input-import-json" accept=".json,application/json" hidden />
+    </div>
+  </header>
+
+  <!-- Área Principal -->
+  <main class="workspace">
+    <!-- Painel Lateral (Apenas Mestre) -->
+    <aside id="sidebar" class="sidebar glass gm-only">
+      <!-- Seção: Cenas -->
+      <section class="panel-section">
+        <div class="section-header">
+          <h2>Mapas / Cenas</h2>
+          <button id="btn-new-scene" class="btn btn-primary btn-sm">+ Novo</button>
+        </div>
+        <div id="scene-list" class="scene-list"></div>
+      </section>
+
+      <!-- Seção: Fundo do Mapa -->
+      <section class="panel-section">
+        <h2>Imagem e Dimensões</h2>
+        <div class="btn-row">
+          <button id="btn-upload-map" class="btn btn-primary">Subir Mapa (WebP)</button>
+          <button id="btn-clear-map" class="btn btn-danger-ghost" title="Remover imagem">Limpar</button>
+          <input type="file" id="input-upload-map" accept="image/*" hidden />
+        </div>
+        <p id="map-media-info" class="hint-text">Sem imagem carregada (usando fundo chapado).</p>
+
+        <div class="field-grid-2">
+          <label class="field">
+            <span>Largura (px)</span>
+            <input type="number" id="input-map-width" min="400" max="8000" step="50" />
+          </label>
+          <label class="field">
+            <span>Altura (px)</span>
+            <input type="number" id="input-map-height" min="400" max="8000" step="50" />
+          </label>
+        </div>
+
+        <label class="field field-inline">
+          <span>Cor do fundo</span>
+          <input type="color" id="input-map-bg" />
+        </label>
+      </section>
+
+      <!-- Seção: Configuração do Grid -->
+      <section class="panel-section">
+        <h2>Motor de Grid</h2>
+
+        <label class="field">
+          <span>Tipo de Malha</span>
+          <select id="select-grid-type">
+            <option value="none">Sem Grid</option>
+            <option value="square-flat">Quadrado Chapado (2D)</option>
+            <option value="square-iso">Quadrado Isométrico (2:1)</option>
+            <option value="hex-flat">Hexágono Chapado (2D)</option>
+            <option value="hex-iso">Hexágono Isométrico (2:1)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <div class="field-label-row">
+            <span>Tamanho da célula</span>
+            <strong id="val-grid-size">70 px</strong>
+          </div>
+          <div class="range-row">
+            <button type="button" class="step-btn" data-step-target="input-grid-size" data-step="-1">−</button>
+            <input type="range" id="input-grid-size" min="24" max="220" step="1" />
+            <button type="button" class="step-btn" data-step-target="input-grid-size" data-step="1">+</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <div class="field-label-row">
+            <span>Deslocamento X</span>
+            <strong id="val-grid-ox">0 px</strong>
+          </div>
+          <div class="range-row">
+            <button type="button" class="step-btn" data-step-target="input-grid-ox" data-step="-1">−</button>
+            <input type="range" id="input-grid-ox" min="-200" max="200" step="1" />
+            <button type="button" class="step-btn" data-step-target="input-grid-ox" data-step="1">+</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <div class="field-label-row">
+            <span>Deslocamento Y</span>
+            <strong id="val-grid-oy">0 px</strong>
+          </div>
+          <div class="range-row">
+            <button type="button" class="step-btn" data-step-target="input-grid-oy" data-step="-1">−</button>
+            <input type="range" id="input-grid-oy" min="-200" max="200" step="1" />
+            <button type="button" class="step-btn" data-step-target="input-grid-oy" data-step="1">+</button>
+          </div>
+        </label>
+
+        <div class="field-grid-2">
+          <label class="field">
+            <span>Cor da linha</span>
+            <input type="color" id="input-grid-color" />
+          </label>
+          <label class="field">
+            <div class="field-label-row">
+              <span>Opacidade</span>
+              <strong id="val-grid-opacity">40%</strong>
+            </div>
+            <input type="range" id="input-grid-opacity" min="0.05" max="1" step="0.05" />
+          </label>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="check-grid-hover" />
+          <span>Destacar célula no cursor / toque (teste de snap)</span>
+        </label>
+      </section>
+    </aside>
+
+    <!-- Palco do Tabuleiro -->
+    <section class="board-stage">
+      <canvas id="board-canvas"></canvas>
+
+      <!-- Controles Flutuantes de Câmera -->
+      <div class="camera-controls glass">
+        <button id="btn-zoom-out" class="icon-btn" title="Diminuir zoom">−</button>
+        <span id="hud-zoom">100%</span>
+        <button id="btn-zoom-in" class="icon-btn" title="Aumentar zoom">+</button>
+        <button id="btn-zoom-fit" class="icon-btn" title="Centralizar mapa">⌖</button>
+      </div>
+
+      <!-- HUD de Coordenadas -->
+      <div class="coords-hud glass">
+        <span id="hud-grid-mode">Quadrado Chapado</span>
+        <span class="sep">•</span>
+        <span id="hud-cell-coords">Célula: —</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- Container de Modais e Toasts -->
+  <div id="modal-root" class="modal-backdrop hidden" aria-hidden="true"></div>
+  <div id="toast-root" class="toast-container"></div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
