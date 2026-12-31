@@ -25,6 +25,7 @@ import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm, showModalPrompt } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
 import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin, getUiIcon } from './icons.js';
+import { rollMacroToChat } from './chat.js';
 export const DND_SIZES = {
   tiny:       { label: 'Miúdo (0,75m)',  baseCells: 0.5, cellsW: 0.55, cellsH: 1.0 },
   small:      { label: 'Pequeno (1,5m)', baseCells: 1.0, cellsW: 0.85, cellsH: 1.45 },
@@ -420,9 +421,12 @@ export function triggerMacroRoll(pinName, macro) {
   const pieces = [];
   if (atk) pieces.push(`Rolagem: ${atk.total} (${atk.detail})`);
   if (dmg) pieces.push(`Dano/Efeito: ${dmg.total} (${dmg.detail})`);
-    const msg = `${pinName} • ${macro.name} → ${pieces.join(' | ')}`;
-  showToast(msg);
-  window.dispatchEvent(new CustomEvent('vtt:dice-roll', { detail: { text: msg } }));
+  const msg = `${pinName} • ${macro.name} → ${pieces.join(' | ')}`;
+  window.dispatchEvent(
+    new CustomEvent('vtt:legacy-roll', {
+      detail: { speaker: pinName, label: macro.name, detailText: pieces.join(' | '), text: msg }
+    })
+  );
 }
 
 /**
@@ -511,9 +515,14 @@ export function syncGmPinFloatBar(board) {
             : ''
         }
         ${hideBtnHtml}
-        ${
+                ${
           isGM
-            ? `<button type="button" class="float-btn" id="fp-open-btn" title="Abrir ficha / macros / editar">${getUiIcon('settings', 14)}</button>`
+            ? `${
+                pin.type === 'npc' && pin.roleTag !== 'player'
+                  ? `<button type="button" class="float-pill" id="fp-npc-sheet-btn" title="Abrir Ficha D&D 5e do NPC">${getUiIcon('fileText', 14)}<span>Ficha 5e</span></button>`
+                  : ''
+              }
+               <button type="button" class="float-btn" id="fp-open-btn" title="Abrir perfil / sprites / editar">${getUiIcon('settings', 14)}</button>`
             : `<button type="button" class="float-pill" id="fp-open-btn" title="Abrir Ficha, Inventário e Diário">${getUiIcon('fileText', 14)}<span>Ficha</span></button>
                <button type="button" class="float-btn" id="fp-close-bar-btn" title="Fechar barra">${getUiIcon('close', 13)}</button>`
         }
@@ -597,7 +606,7 @@ export function syncGmPinFloatBar(board) {
           item.querySelector('span').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
           item.onclick = (ev) => {
             ev.stopPropagation();
-            triggerMacroRoll(pin.name, m);
+            rollMacroToChat(pin.name, m, { color: pin.color });
             macTray.classList.add('hidden');
             macBtn.classList.remove('float-combat-on');
           };
@@ -617,6 +626,14 @@ export function syncGmPinFloatBar(board) {
           e.stopPropagation();
           setSelectedPin(null);
           board.requestRender();
+        };
+      }
+
+      const npcSheetBtn = bar.querySelector('#fp-npc-sheet-btn');
+      if (npcSheetBtn) {
+        npcSheetBtn.onclick = (e) => {
+          e.stopPropagation();
+          window.dispatchEvent(new CustomEvent('vtt:open-npc-sheet', { detail: { pin, sceneId: scene.id } }));
         };
       }
     } else if (!pin.type || pin.type === 'local') {
