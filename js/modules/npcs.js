@@ -1,0 +1,1006 @@
+/**
+ * Módulo de Pin Personagem / NPC / Inimigo.
+ * Inclui tamanhos D&D 5e (escala 1,5m), 4 sprites direcionais, barra de vida,
+ * macros com dados, HUD flutuante do Mestre, combate por ordem e Recrutar Aliado.
+ */
+
+import {
+  state,
+  getSceneById,
+  getActiveScene,
+  addNpcPin,
+  updatePin,
+  removePin,
+  adjustPinHp,
+  togglePinCombat,
+  getPinCombatIndex,
+  setSelectedPin
+} from '../core/state.js';
+import { compressImage, formatBytes } from '../core/media.js';
+import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
+import { showToast, showModalConfirm, showModalPrompt } from './ui.js';
+import { attachColorPicker } from './colorpicker.js';
+
+export const DND_SIZES = {
+  tiny:       { label: 'Miúdo (0,75m)',  cellsW: 0.6, cellsH: 1.0 },
+  small:      { label: 'Pequeno (1,5m)', cellsW: 0.9, cellsH: 1.5 },
+  medium:     { label: 'Médio (1,5m)',   cellsW: 1.0, cellsH: 2.0 },
+  large:      { label: 'Grande (3m)',    cellsW: 2.0, cellsH: 2.7 },
+  huge:       { label: 'Enorme (4,5m)',  cellsW: 3.0, cellsH: 3.6 },
+  gargantuan: { label: 'Imenso (6m+)',   cellsW: 4.0, cellsH: 4.6 }
+};
+
+export const ROLE_TAG_LABELS = {
+  enemy: 'Inimigo',
+  npc: 'NPC / Aliado',
+  player: 'Jogador'
+};
+
+const spriteCache = new Map();
+const leaderMotion = new Map(); // pinId -> { ux, uy }
+
+function getCachedSprite(imageId, onReady) {
+  if (!imageId) return null;
+  const entry = spriteCache.get(imageId);
+  if (entry) return entry.status === 'ready' ? entry.img : null;
+
+  spriteCache.set(imageId, { status: 'loading', img: null });
+  getMediaRecord(imageId)
+    .then((rec) => {
+      if (!rec?.blob) return spriteCache.set(imageId, { status: 'error', img: null });
+      const url = URL.createObjectURL(rec.blob);
+      const img = new Image();
+      img.onload = () => {
+        spriteCache.set(imageId, { status: 'ready', img });
+        if (onReady) onReady();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        spriteCache.set(imageId, { status: 'error', img: null });
+      };
+      img.src = url;
+    })
+    .catch(() => spriteCache.set(imageId, { status: 'error', img: null }));
+  return null;
+}
+
+export function getNpcDimensions(pin, grid) {
+  const cell = Math.max(24, grid?.size || 70);
+  const spec = DND_SIZES[pin.sizeKey] || DND_SIZES.medium;
+  return {
+    w: cell * spec.cellsW,
+    h: cell * spec.cellsH,
+    cell
+  };
+}
+
+export function updatePinFacing(pin, dx, dy) {
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1.2) return;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    pin.facing = dx >= 0 ? 'right' : 'left';
+  } else {
+    pin.facing = dy >= 0 ? 'front' : 'back';
+  }
+  if (pin.roleTag === 'player') {
+    leaderMotion.set(pin.id, { ux: dx / dist, uy: dy / dist });
+  }
+}
+
+export function hasActiveFollowers(scene) {
+  return Boolean(scene?.pins?.some((p) => p.type === 'npc' && p.recruited));
+}
+
+/**
+ * Faz aliados recrutados seguirem suavemente atrás do pin de Jogador.
+ */
+export function updateNpcFollowers(scene, dtSec) {
+  if (!scene?.pins?.length) return false;
+  const players = scene.pins.filter((p) => p.type === 'npc' && p.roleTag === 'player');
+  const followers = scene.pins.filter((p) => p.type === 'npc' && p.recruited && p.roleTag !== 'player');
+  if (!players.length || !followers.length) return false;
+
+  const leader =
+    players.find((p) => p.id === state.lastMovedPlayerId) || players[0];
+  const dir = leaderMotion.get(leader.id) || { ux: 1, uy: 0 };
+  const cell = Math.max(30, scene.grid?.size || 70);
+  const alpha = 1 - Math.exp(-9 * Math.min(0.08, Math.max(0.008, dtSec)));
+
+  let movedAny = false;
+  let anchorX = leader.x;
+  let anchorY = leader.y;
+
+  followers.forEach((ally, idx) => {
+    const spacing = cell * (idx === 0 ? 1.15 : 1.0);
+    const targetX = Math.max(20, Math.min(scene.width - 20, anchorX - dir.ux * spacing));
+    const targetY = Math.max(20, Math.min(scene.height - 20, anchorY - dir.uy * spacing));
+
+    const dx = targetX - ally.x;
+    const dy = targetY - ally.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > 1.5) {
+      const stepX = dx * alpha;
+      const stepY = dy * alpha;
+      ally.x += stepX;
+      ally.y += stepY;
+      updatePinFacing(ally, stepX, stepY);
+      movedAny = true;
+    }
+
+    anchorX = ally.x;
+    anchorY = ally.y;
+  });
+
+  return movedAny;
+}
+
+export function hitTestNpcPin(worldX, worldY, scene) {
+  const pins = (scene?.pins || []).filter((p) => p.type === 'npc');
+  for (let i = pins.length - 1; i >= 0; i--) {
+    const pin = pins[i];
+    const { w, h } = getNpcDimensions(pin, scene.grid);
+    const padX = Math.max(10, w * 0.14);
+    const left = pin.x - w / 2 - padX;
+    const right = pin.x + w / 2 + padX;
+    const top = pin.y - h - 10;
+    const bottom = pin.y + Math.max(12, w * 0.22);
+
+    if (worldX >= left && worldX <= right && worldY >= top && worldY <= bottom) {
+      return pin;
+    }
+  }
+  return null;
+}
+
+function resolveSpriteForFacing(pin, onReady) {
+  const sp = pin.sprites || {};
+  const facing = pin.facing || 'front';
+
+  if (sp[facing]) {
+    return { img: getCachedSprite(sp[facing], onReady), flipX: false };
+  }
+  if (facing === 'left' && sp.right) {
+    return { img: getCachedSprite(sp.right, onReady), flipX: true };
+  }
+  if (facing === 'right' && sp.left) {
+    return { img: getCachedSprite(sp.left, onReady), flipX: true };
+  }
+  const fallbackId = sp.front || sp.right || sp.left || sp.back || null;
+  return { img: fallbackId ? getCachedSprite(fallbackId, onReady) : null, flipX: false };
+}
+
+export function drawNpcPins(ctx, scene, zoom, role, onImageReady) {
+  const pins = (scene?.pins || []).filter((p) => p.type === 'npc');
+  if (!pins.length) return;
+
+  // Ordena por profundidade Y (quem está mais abaixo aparece na frente)
+  const sorted = [...pins].sort((a, b) => a.y - b.y);
+
+  for (const pin of sorted) {
+    const { w, h } = getNpcDimensions(pin, scene.grid);
+    const color = pin.color || '#ef4444';
+    const isSelected = role === 'gm' && state.selectedPinId === pin.id;
+    const combatPos = getPinCombatIndex(scene.id, pin.id);
+    const isCurrentTurn =
+      combatPos > 0 && state.combat.turnIndex === combatPos - 1;
+
+    ctx.save();
+
+    // 1. Base / Sombra no piso (marca a área de ocupação D&D)
+    ctx.beginPath();
+    ctx.ellipse(pin.x, pin.y, w * 0.48, Math.max(8, w * 0.2), 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.5, (isSelected || isCurrentTurn ? 3 : 2) / zoom);
+    ctx.strokeStyle = isCurrentTurn ? '#facc15' : color;
+    ctx.stroke();
+
+    // 2. Sprite direcional (ou silhueta estilizada se não houver imagem)
+    const { img, flipX } = resolveSpriteForFacing(pin, onImageReady);
+    if (img) {
+      const ratio = img.width / img.height;
+      let drawH = h;
+      let drawW = drawH * ratio;
+      if (drawW > w * 1.35) {
+        drawW = w * 1.35;
+        drawH = drawW / ratio;
+      }
+
+      ctx.save();
+      ctx.translate(pin.x, pin.y);
+      if (flipX) ctx.scale(-1, 1);
+      ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
+      ctx.restore();
+    } else {
+      // Silhueta limpa caso o Mestre ainda não tenha subido imagem
+      const bodyH = h * 0.72;
+      const bodyW = w * 0.64;
+      const headR = Math.min(w * 0.26, h * 0.17);
+
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.4, 2 / zoom);
+
+      ctx.beginPath();
+      ctx.roundRect(pin.x - bodyW / 2, pin.y - bodyH, bodyW, bodyH, bodyW * 0.35);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(pin.x, pin.y - bodyH - headR * 0.85, headR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Indicador discreto de direção
+      const dirArrows = { front: '▼', back: '▲', left: '◀', right: '▶' };
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${Math.max(10, Math.round(headR * 1.05))}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(dirArrows[pin.facing || 'front'], pin.x, pin.y - bodyH * 0.52);
+    }
+
+    // 3. Barra de vida (sempre acima do pin, nunca zera visualmente)
+    const maxHp = Math.max(1, Number(pin.maxHp) || 1);
+    const curHp = Math.max(0, Math.min(maxHp, Number(pin.hp) ?? maxHp));
+    const rawRatio = curHp / maxHp;
+    const visualRatio = Math.max(0.1, rawRatio); // Nunca zera visualmente
+
+    const barW = Math.max(46, Math.min(w * 1.15, 130));
+    const barH = Math.max(8, 11 / Math.max(0.6, Math.min(1.5, zoom)));
+    const barX = pin.x - barW / 2;
+    const barY = pin.y - h - barH - 8 / Math.max(0.6, zoom);
+
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, barH / 2);
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.86)';
+    ctx.fill();
+
+    let barColor = '#22c55e';
+    if (curHp === 0) barColor = '#991b1b';
+    else if (rawRatio <= 0.3) barColor = '#ef4444';
+    else if (rawRatio <= 0.6) barColor = '#eab308';
+
+    ctx.beginPath();
+    ctx.roundRect(barX + 1, barY + 1, (barW - 2) * visualRatio, barH - 2, (barH - 2) / 2);
+    ctx.fillStyle = barColor;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, barH / 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = Math.max(0.9, 1.2 / zoom);
+    ctx.stroke();
+
+    // Números da barra de vida SOMENTE para o Mestre
+    if (role === 'gm') {
+      const hpFont = Math.max(8.5, barH * 0.84);
+      ctx.font = `700 ${hpFont}px Inter, system-ui, sans-serif`;
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${curHp}/${maxHp}`, pin.x, barY + barH / 2 + 0.4);
+    }
+
+    // Selo de ordem de combate no topo (somente Mestre)
+    if (role === 'gm' && combatPos > 0) {
+      const br = Math.max(9, 11 / Math.max(0.6, Math.min(1.5, zoom)));
+      const bx = barX + barW + br * 0.85;
+      const by = barY + barH / 2;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fillStyle = isCurrentTurn ? '#d4a64f' : '#1e293b';
+      ctx.fill();
+      ctx.strokeStyle = isCurrentTurn ? '#fef08a' : '#f8fafc';
+      ctx.lineWidth = Math.max(1.2, 1.6 / zoom);
+      ctx.stroke();
+
+      ctx.font = `800 ${Math.round(br * 0.95)}px Inter, sans-serif`;
+      ctx.fillStyle = isCurrentTurn ? '#09090b' : '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`#${combatPos}`, bx, by + 0.5);
+    }
+
+    // 4. Nome e indicador de aliado recrutado abaixo da base
+    const displayName = (pin.recruited ? '★ ' : '') + (pin.name || 'Criatura');
+    const fs = Math.max(10, 12 / Math.max(0.6, Math.min(1.6, zoom)));
+    ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`;
+    const tw = ctx.measureText(displayName).width;
+    const pw = tw + fs * 1.25;
+    const ph = fs * 1.65;
+    const px = pin.x - pw / 2;
+    const py = pin.y + Math.max(8, w * 0.22);
+
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, ph / 2);
+    ctx.fillStyle = 'rgba(10, 12, 18, 0.86)';
+    ctx.fill();
+    ctx.strokeStyle = pin.recruited ? '#34d399' : color;
+    ctx.lineWidth = Math.max(1, 1.2 / zoom);
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(displayName, pin.x, py + ph / 2 + 0.5);
+
+    ctx.restore();
+  }
+}
+
+/**
+ * Motor simples de rolagem de dados (suporta ex.: "1d20+5", "2d6 + 1d4 + 3").
+ */
+export function rollDiceFormula(formula) {
+  const clean = (formula || '').replace(/\s+/g, '').toLowerCase();
+  if (!clean) return null;
+
+  const tokens = clean.match(/[+-]?[^+-]+/g);
+  if (!tokens) return null;
+
+  let total = 0;
+  const parts = [];
+
+  for (const tok of tokens) {
+    const sign = tok.startsWith('-') ? -1 : 1;
+    const body = tok.replace(/^[+-]/, '');
+    const diceMatch = body.match(/^(\d*)d(\d+)$/);
+
+    if (diceMatch) {
+      const count = Math.min(50, Math.max(1, Number(diceMatch[1]) || 1));
+      const sides = Math.min(1000, Math.max(2, Number(diceMatch[2])));
+      const rolls = [];
+      let sub = 0;
+      for (let i = 0; i < count; i++) {
+        const r = 1 + Math.floor(Math.random() * sides);
+        rolls.push(r);
+        sub += r;
+      }
+      total += sign * sub;
+      parts.push(`${sign < 0 ? '-' : ''}[${rolls.join('+')}]`);
+    } else if (/^\d+$/.test(body)) {
+      const val = Number(body);
+      total += sign * val;
+      parts.push(`${sign < 0 ? '-' : '+'}${val}`);
+    }
+  }
+
+  return { total, detail: parts.join(' ') };
+}
+
+export function triggerMacroRoll(pinName, macro) {
+  const atk = rollDiceFormula(macro.formula);
+  const dmg = macro.damage ? rollDiceFormula(macro.damage) : null;
+
+  if (!atk && !dmg) {
+    showToast(`${pinName} usou ${macro.name}.`);
+    return;
+  }
+
+  const pieces = [];
+  if (atk) pieces.push(`Rolagem: ${atk.total} (${atk.detail})`);
+  if (dmg) pieces.push(`Dano/Efeito: ${dmg.total} (${dmg.detail})`);
+  showToast(`🎲 ${pinName} • ${macro.name} → ${pieces.join(' | ')}`);
+}
+
+/**
+ * Posiciona e atualiza a barra flutuante do Mestre em cima do pin selecionado.
+ */
+export function syncGmPinFloatBar(board) {
+  const bar = document.getElementById('gm-pin-float-bar');
+  if (!bar) return;
+
+  const scene = getActiveScene();
+  const pin =
+    state.role === 'gm' && state.selectedPinId && scene
+      ? (scene.pins || []).find((p) => p.id === state.selectedPinId && p.type === 'npc')
+      : null;
+
+  if (!pin) {
+    bar.classList.add('hidden');
+    bar.dataset.pinId = '';
+    return;
+  }
+
+  const { h } = getNpcDimensions(pin, scene.grid);
+  const topScreen = board.worldToScreen(pin.x, pin.y - h - 26 / Math.max(0.6, board.camera.zoom));
+
+  const combatPos = getPinCombatIndex(scene.id, pin.id);
+  const isTurn = combatPos > 0 && state.combat.turnIndex === combatPos - 1;
+
+  if (bar.dataset.pinId !== pin.id || bar.dataset.sig !== `${pin.hp}/${pin.maxHp}/${pin.ac}/${combatPos}/${isTurn}`) {
+    bar.dataset.pinId = pin.id;
+    bar.dataset.sig = `${pin.hp}/${pin.maxHp}/${pin.ac}/${combatPos}/${isTurn}`;
+
+    bar.innerHTML = `
+      <div class="float-group">
+        <button type="button" class="float-btn" id="fp-hp-minus" title="Tirar 1 de vida">−</button>
+        <button type="button" class="float-pill float-hp" id="fp-hp-custom" title="Clique para somar/subtrair vida">
+          ♥ ${pin.hp}/${pin.maxHp}
+        </button>
+        <button type="button" class="float-btn" id="fp-hp-plus" title="Acrescentar 1 de vida">+</button>
+      </div>
+      <button type="button" class="float-pill float-ac" id="fp-ac-btn" title="Alterar CA">
+        🛡 ${pin.ac}
+      </button>
+      <button type="button" class="float-pill ${combatPos > 0 ? 'float-combat-on' : ''}" id="fp-combat-btn" title="${combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate'}">
+        ${combatPos > 0 ? `⚔ #${combatPos}` : '⚔ Combate'}
+      </button>
+      <button type="button" class="float-btn" id="fp-open-btn" title="Abrir ficha / macros / editar">⚙</button>
+    `;
+
+    bar.querySelector('#fp-hp-minus').onclick = (e) => {
+      e.stopPropagation();
+      adjustPinHp(scene.id, pin.id, -1);
+    };
+    bar.querySelector('#fp-hp-plus').onclick = (e) => {
+      e.stopPropagation();
+      adjustPinHp(scene.id, pin.id, 1);
+    };
+    bar.querySelector('#fp-hp-custom').onclick = async (e) => {
+      e.stopPropagation();
+      const val = await showModalPrompt({
+        title: `Ajustar Vida — ${pin.name}`,
+        message: 'Digite -5 para tirar vida, +5 para curar ou um número exato (ex: 18):',
+        defaultValue: '-5',
+        confirmText: 'Aplicar'
+      });
+      if (!val || !val.trim()) return;
+      const txt = val.trim();
+      if (/^[+-]\d+$/.test(txt)) {
+        adjustPinHp(scene.id, pin.id, Number(txt));
+      } else if (/^\d+$/.test(txt)) {
+        updatePin(scene.id, pin.id, { hp: Math.max(0, Math.min(pin.maxHp, Number(txt))) });
+      }
+    };
+    bar.querySelector('#fp-ac-btn').onclick = async (e) => {
+      e.stopPropagation();
+      const val = await showModalPrompt({
+        title: `Classe de Armadura (CA) — ${pin.name}`,
+        defaultValue: String(pin.ac ?? 12),
+        confirmText: 'Atualizar'
+      });
+      if (val && /^\d+$/.test(val.trim())) {
+        updatePin(scene.id, pin.id, { ac: Number(val.trim()) });
+      }
+    };
+    bar.querySelector('#fp-combat-btn').onclick = (e) => {
+      e.stopPropagation();
+      const added = togglePinCombat(scene.id, pin.id);
+      showToast(added ? `${pin.name} entrou no combate!` : `${pin.name} saiu do combate.`);
+    };
+    bar.querySelector('#fp-open-btn').onclick = (e) => {
+      e.stopPropagation();
+      openNpcViewer({ pin, sceneId: scene.id, board });
+    };
+  }
+
+  bar.classList.remove('hidden');
+  const barW = bar.offsetWidth || 260;
+  const clampedX = Math.max(barW / 2 + 10, Math.min(board.viewW - barW / 2 - 10, topScreen.x));
+  const clampedY = Math.max(76, Math.min(board.viewH - 60, topScreen.y - 16));
+  bar.style.left = `${Math.round(clampedX)}px`;
+  bar.style.top = `${Math.round(clampedY)}px`;
+}
+
+async function getSpritePreviewUrl(id) {
+  if (!id) return null;
+  const rec = await getMediaRecord(id);
+  return rec?.blob ? URL.createObjectURL(rec.blob) : null;
+}
+
+/**
+ * Modal de Visualização / Interação do Pin NPC (Mestre e Jogador).
+ */
+export async function openNpcViewer({ pin, sceneId, board }) {
+  const root = document.getElementById('modal-root');
+  const isGM = state.role === 'gm';
+  const mainSpriteId = pin.sprites?.front || pin.sprites?.right || pin.sprites?.left || pin.sprites?.back;
+  const avatarUrl = await getSpritePreviewUrl(mainSpriteId);
+  const sizeLabel = DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)';
+  const combatPos = getPinCombatIndex(sceneId, pin.id);
+  const macros = Array.isArray(pin.macros) ? pin.macros : [];
+
+  root.innerHTML = `
+    <div class="modal-card modal-card-wide">
+      <div class="pin-viewer-header">
+        <div class="pin-avatar" style="border-color:${pin.color || '#ef4444'}; background:${pin.color || '#ef4444'}22;">
+          ${avatarUrl ? `<img src="${avatarUrl}" alt="" />` : `<span class="pin-avatar-dot" style="background:${pin.color || '#ef4444'}"></span>`}
+        </div>
+        <div class="pin-viewer-title">
+          <h3></h3>
+          <div class="pin-badges">
+            <span class="mini-badge">${ROLE_TAG_LABELS[pin.roleTag] || 'NPC'}</span>
+            <span class="mini-badge">${sizeLabel}</span>
+            ${isGM ? `<span class="mini-badge">♥ ${pin.hp}/${pin.maxHp} • 🛡 CA ${pin.ac}</span>` : ''}
+            ${isGM && combatPos > 0 ? `<span class="mini-badge badge-lock">⚔ Ordem #${combatPos}</span>` : ''}
+            ${pin.recruited ? `<span class="mini-badge badge-ally">★ Aliado Seguindo</span>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-scroll-body">
+        <div class="pin-description-box" id="npc-view-desc"></div>
+
+        ${
+          isGM && pin.gmNotes?.trim()
+            ? `<div class="gm-secret-box">
+                 <strong>Nota Secreta do Mestre</strong>
+                 <p id="npc-view-gm-notes"></p>
+               </div>`
+            : ''
+        }
+
+        ${
+          macros.length > 0 && (isGM || pin.roleTag === 'player' || pin.recruited)
+            ? `<div class="macro-viewer-section">
+                 <span class="cp-label">Macros / Habilidades</span>
+                 <div class="macro-roll-list" id="npc-view-macros"></div>
+               </div>`
+            : ''
+        }
+      </div>
+
+      <div class="modal-actions modal-actions-spread">
+        <div class="modal-actions-group">
+          ${
+            isGM
+              ? `<button class="btn btn-secondary" id="npc-v-edit">Editar</button>
+                 <button class="btn ${pin.recruitable ? 'btn-primary' : 'btn-secondary'}" id="npc-v-toggle-recruit">
+                   ${pin.recruitable ? '★ Recrutável: ON' : '☆ Recrutável: OFF'}
+                 </button>`
+              : pin.recruitable && pin.roleTag !== 'player'
+                ? `<button class="btn ${pin.recruited ? 'btn-danger-ghost' : 'btn-primary'}" id="npc-v-recruit-btn">
+                     ${pin.recruited ? 'Dispensar Aliado' : '★ Recrutar Aliado'}
+                   </button>`
+                : ''
+          }
+        </div>
+        <button class="btn btn-secondary" id="npc-v-close">Fechar</button>
+      </div>
+    </div>
+  `;
+
+  root.querySelector('.pin-viewer-title h3').textContent = pin.name || 'Criatura';
+  const descEl = document.getElementById('npc-view-desc');
+  if (pin.description?.trim()) {
+    descEl.textContent = pin.description;
+  } else {
+    descEl.textContent = 'Sem descrição cadastrada.';
+    descEl.classList.add('empty');
+  }
+
+  const notesEl = document.getElementById('npc-view-gm-notes');
+  if (notesEl) notesEl.textContent = pin.gmNotes;
+
+  const macroBox = document.getElementById('npc-view-macros');
+  if (macroBox) {
+    macros.forEach((m) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'macro-roll-btn';
+      btn.innerHTML = `
+        <strong></strong>
+        <span></span>
+      `;
+      btn.querySelector('strong').textContent = `🎲 ${m.name}`;
+      btn.querySelector('span').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
+      btn.onclick = () => triggerMacroRoll(pin.name, m);
+      macroBox.appendChild(btn);
+    });
+  }
+
+  root.classList.remove('hidden');
+  root.setAttribute('aria-hidden', 'false');
+
+  const close = () => {
+    if (avatarUrl) URL.revokeObjectURL(avatarUrl);
+    root.classList.add('hidden');
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = '';
+  };
+
+  document.getElementById('npc-v-close').onclick = close;
+
+  const editBtn = document.getElementById('npc-v-edit');
+  if (editBtn) {
+    editBtn.onclick = () => {
+      close();
+      openNpcEditor({ mode: 'edit', sceneId, pin, board });
+    };
+  }
+
+  const toggleRecruit = document.getElementById('npc-v-toggle-recruit');
+  if (toggleRecruit) {
+    toggleRecruit.onclick = () => {
+      const next = !pin.recruitable;
+      updatePin(sceneId, pin.id, { recruitable: next, ...(next ? {} : { recruited: false }) });
+      showToast(next ? `"${pin.name}" liberado para recrutamento.` : `Recrutamento de "${pin.name}" desativado.`);
+      close();
+      openNpcViewer({ pin, sceneId, board });
+    };
+  }
+
+  const recruitBtn = document.getElementById('npc-v-recruit-btn');
+  if (recruitBtn) {
+    recruitBtn.onclick = () => {
+      const next = !pin.recruited;
+      updatePin(sceneId, pin.id, { recruited: next });
+      showToast(next ? `★ ${pin.name} agora segue o grupo!` : `${pin.name} parou de seguir.`);
+      close();
+      board.requestRender();
+    };
+  }
+}
+
+/**
+ * Editor completo com 3 subabas: Geral & 4 Sprites | Vida & CA | Macros.
+ */
+export async function openNpcEditor({ mode = 'create', sceneId, pin = null, position = null, board }) {
+  const root = document.getElementById('modal-root');
+  const isEdit = mode === 'edit' && Boolean(pin);
+
+  const draftSprites = {
+    front: isEdit ? pin.sprites?.front || null : null,
+    back: isEdit ? pin.sprites?.back || null : null,
+    left: isEdit ? pin.sprites?.left || null : null,
+    right: isEdit ? pin.sprites?.right || null : null
+  };
+
+  const draftMacros = isEdit && Array.isArray(pin.macros)
+    ? pin.macros.map((m) => ({ ...m }))
+    : [];
+
+  const tempUrls = [];
+  const previewUrls = {
+    front: await getSpritePreviewUrl(draftSprites.front),
+    back: await getSpritePreviewUrl(draftSprites.back),
+    left: await getSpritePreviewUrl(draftSprites.left),
+    right: await getSpritePreviewUrl(draftSprites.right)
+  };
+  Object.values(previewUrls).forEach((u) => u && tempUrls.push(u));
+
+  const sizeOptions = Object.entries(DND_SIZES)
+    .map(([key, spec]) => `<option value="${key}">${spec.label}</option>`)
+    .join('');
+
+  root.innerHTML = `
+    <div class="modal-card modal-card-wide">
+      <h3>${isEdit ? 'Editar Pin Personagem / Inimigo' : 'Novo Pin Personagem / Inimigo'}</h3>
+
+      <div class="modal-tabs" role="tablist">
+        <button type="button" class="modal-tab active" data-tab="general">Geral & Sprites</button>
+        <button type="button" class="modal-tab" data-tab="stats">Vida & CA</button>
+        <button type="button" class="modal-tab" data-tab="macros">Macros</button>
+      </div>
+
+      <div class="modal-scroll-body">
+        <!-- SUBABA 1: Geral & 4 Sprites -->
+        <div class="tab-pane active" data-pane="general">
+          <label class="field">
+            <span>Nome</span>
+            <input class="modal-input" id="npc-ed-name" type="text" placeholder="Ex.: Goblin Batedor / Aria" />
+          </label>
+
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Categoria</span>
+              <select id="npc-ed-roletag" class="modal-select">
+                <option value="enemy">Inimigo</option>
+                <option value="npc">NPC / Aliado</option>
+                <option value="player">Jogador (Líder)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Tamanho (D&D 5e)</span>
+              <select id="npc-ed-size" class="modal-select">${sizeOptions}</select>
+            </label>
+          </div>
+
+          <label class="field field-inline">
+            <span>Cor do Pin</span>
+            <input type="color" id="npc-ed-color" />
+          </label>
+
+          <label class="field">
+            <span>Descrição (visível aos jogadores)</span>
+            <textarea class="modal-textarea" id="npc-ed-desc" rows="2" placeholder="Aparência, postura, detalhes..."></textarea>
+          </label>
+
+          <label class="field">
+            <span>Nota para o Mestre (oculta dos jogadores)</span>
+            <textarea class="modal-textarea" id="npc-ed-notes" rows="2" placeholder="Segredos, táticas, loot..."></textarea>
+          </label>
+
+          <div class="field">
+            <span>Imagens Direcionais (alternam conforme o movimento)</span>
+            <div class="sprite-grid-4">
+              ${[
+                ['front', 'Frente'],
+                ['back', 'Costas'],
+                ['left', 'Esquerda'],
+                ['right', 'Direita']
+              ]
+                .map(
+                  ([dir, label]) => `
+                <div class="sprite-slot" data-dir="${dir}">
+                  <div class="sprite-preview" id="sp-prev-${dir}"></div>
+                  <span class="sprite-label">${label}</span>
+                  <div class="sprite-actions">
+                    <button type="button" class="btn btn-primary btn-sm sp-up-btn" data-dir="${dir}">Subir</button>
+                    <button type="button" class="btn btn-danger-ghost btn-sm sp-clr-btn" data-dir="${dir}">✕</button>
+                  </div>
+                </div>`
+                )
+                .join('')}
+            </div>
+            <input type="file" id="npc-sprite-file" accept="image/*" hidden />
+          </div>
+        </div>
+
+        <!-- SUBABA 2: Vida & CA + Recrutar Aliado -->
+        <div class="tab-pane" data-pane="stats">
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Vida Atual (HP)</span>
+              <input class="modal-input" id="npc-ed-hp" type="number" min="0" max="9999" />
+            </label>
+            <label class="field">
+              <span>Vida Máxima</span>
+              <input class="modal-input" id="npc-ed-maxhp" type="number" min="1" max="9999" />
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Classe de Armadura (CA)</span>
+            <input class="modal-input" id="npc-ed-ac" type="number" min="0" max="99" />
+          </label>
+
+          <div class="media-upload-card">
+            <div class="media-upload-info">
+              <strong>Recrutar Aliado</strong>
+              <span class="hint-text">Quando ativo, jogadores podem clicar no pin para recrutá-lo e fazê-lo seguir o grupo automaticamente.</span>
+              <label class="checkbox-row">
+                <input type="checkbox" id="npc-ed-recruitable" />
+                <span>Permitir que jogadores recrutem este pin</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBABA 3: Macros de Habilidades e Ataques -->
+        <div class="tab-pane" data-pane="macros">
+          <div class="macro-add-box">
+            <label class="field">
+              <span>Nome da Habilidade / Ataque</span>
+              <input class="modal-input" id="mac-name" type="text" placeholder="Ex.: Espada Longa" />
+            </label>
+            <div class="field-grid-2">
+              <label class="field">
+                <span>Rolagem (dados)</span>
+                <input class="modal-input" id="mac-formula" type="text" placeholder="Ex.: 1d20+5" />
+              </label>
+              <label class="field">
+                <span>Dano / Efeito (opcional)</span>
+                <input class="modal-input" id="mac-damage" type="text" placeholder="Ex.: 1d8+3" />
+              </label>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-add-macro">+ Adicionar Macro</button>
+          </div>
+
+          <div id="npc-macro-list" class="macro-editor-list"></div>
+        </div>
+      </div>
+
+      <div class="modal-actions modal-actions-spread">
+        <div>${isEdit ? `<button class="btn btn-danger-ghost" id="npc-ed-delete">Excluir</button>` : ''}</div>
+        <div class="modal-actions-group">
+          <button class="btn btn-secondary" id="npc-ed-cancel">Cancelar</button>
+          <button class="btn btn-primary" id="npc-ed-save">${isEdit ? 'Salvar Alterações' : 'Criar Pin'}</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  root.classList.remove('hidden');
+  root.setAttribute('aria-hidden', 'false');
+
+  // Controle de subabas
+  root.querySelectorAll('.modal-tab').forEach((tabBtn) => {
+    tabBtn.onclick = () => {
+      const target = tabBtn.dataset.tab;
+      root.querySelectorAll('.modal-tab').forEach((b) => b.classList.toggle('active', b === tabBtn));
+      root.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === target));
+    };
+  });
+
+  // Valores iniciais
+  const nameInput = document.getElementById('npc-ed-name');
+  const roleTagSelect = document.getElementById('npc-ed-roletag');
+  const sizeSelect = document.getElementById('npc-ed-size');
+  const colorInput = document.getElementById('npc-ed-color');
+  const descInput = document.getElementById('npc-ed-desc');
+  const notesInput = document.getElementById('npc-ed-notes');
+  const hpInput = document.getElementById('npc-ed-hp');
+  const maxHpInput = document.getElementById('npc-ed-maxhp');
+  const acInput = document.getElementById('npc-ed-ac');
+  const recruitCheck = document.getElementById('npc-ed-recruitable');
+
+  nameInput.value = isEdit ? pin.name : `Personagem ${(getSceneById(sceneId)?.pins?.length || 0) + 1}`;
+  roleTagSelect.value = isEdit ? pin.roleTag || 'enemy' : 'enemy';
+  sizeSelect.value = isEdit ? pin.sizeKey || 'medium' : 'medium';
+  colorInput.value = isEdit ? pin.color || '#ef4444' : '#ef4444';
+  attachColorPicker(colorInput);
+  descInput.value = isEdit ? pin.description || '' : '';
+  notesInput.value = isEdit ? pin.gmNotes || '' : '';
+  hpInput.value = isEdit ? pin.hp ?? 20 : 20;
+  maxHpInput.value = isEdit ? pin.maxHp ?? 20 : 20;
+  acInput.value = isEdit ? pin.ac ?? 12 : 12;
+  recruitCheck.checked = isEdit ? Boolean(pin.recruitable) : false;
+
+  // Renderização dos 4 slots de sprites
+  const renderSprites = () => {
+    for (const dir of ['front', 'back', 'left', 'right']) {
+      const box = document.getElementById(`sp-prev-${dir}`);
+      if (!box) continue;
+      box.innerHTML = previewUrls[dir]
+        ? `<img src="${previewUrls[dir]}" alt="" />`
+        : `<span class="thumb-empty">${dir.toUpperCase()}</span>`;
+    }
+  };
+  renderSprites();
+
+  const fileInput = document.getElementById('npc-sprite-file');
+  let pendingDir = 'front';
+
+  root.querySelectorAll('.sp-up-btn').forEach((btn) => {
+    btn.onclick = () => {
+      pendingDir = btn.dataset.dir;
+      fileInput.click();
+    };
+  });
+
+  root.querySelectorAll('.sp-clr-btn').forEach((btn) => {
+    btn.onclick = () => {
+      const dir = btn.dataset.dir;
+      draftSprites[dir] = null;
+      previewUrls[dir] = null;
+      renderSprites();
+    };
+  });
+
+  fileInput.onchange = async (e) => {
+    const file = e.target.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    try {
+      const media = await compressImage(file, { maxSide: 512, quality: 0.88 });
+      await saveMediaRecord(media);
+      draftSprites[pendingDir] = media.id;
+      spriteCache.delete(media.id);
+      const url = URL.createObjectURL(media.blob);
+      previewUrls[pendingDir] = url;
+      tempUrls.push(url);
+      renderSprites();
+      showToast(`Sprite (${pendingDir}) salvo em WebP (${formatBytes(media.compressedSize)}).`);
+    } catch {
+      showToast('Erro ao processar sprite.', 'error');
+    }
+  };
+
+  // Lista de Macros
+  const macroListEl = document.getElementById('npc-macro-list');
+  const renderMacros = () => {
+    macroListEl.innerHTML = '';
+    if (!draftMacros.length) {
+      macroListEl.innerHTML = `<p class="hint-text">Nenhuma macro cadastrada ainda.</p>`;
+      return;
+    }
+    draftMacros.forEach((m, idx) => {
+      const row = document.createElement('div');
+      row.className = 'scene-item';
+      row.innerHTML = `
+        <div class="macro-row-info">
+          <strong></strong>
+          <span class="hint-text"></span>
+        </div>
+        <div class="scene-item-actions">
+          <button type="button" class="mini-btn btn-test-mac" title="Testar rolagem">🎲</button>
+          <button type="button" class="mini-btn btn-del-mac" title="Remover">✕</button>
+        </div>
+      `;
+      row.querySelector('strong').textContent = m.name;
+      row.querySelector('.hint-text').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
+      row.querySelector('.btn-test-mac').onclick = () => triggerMacroRoll(nameInput.value || 'Pin', m);
+      row.querySelector('.btn-del-mac').onclick = () => {
+        draftMacros.splice(idx, 1);
+        renderMacros();
+      };
+      macroListEl.appendChild(row);
+    });
+  };
+  renderMacros();
+
+  document.getElementById('btn-add-macro').onclick = () => {
+    const mName = document.getElementById('mac-name').value.trim();
+    const mForm = document.getElementById('mac-formula').value.trim();
+    const mDmg = document.getElementById('mac-damage').value.trim();
+    if (!mName) {
+      showToast('Dê um nome para a macro.', 'error');
+      return;
+    }
+    draftMacros.push({ id: `mac_${Date.now()}`, name: mName, formula: mForm, damage: mDmg });
+    document.getElementById('mac-name').value = '';
+    document.getElementById('mac-formula').value = '';
+    document.getElementById('mac-damage').value = '';
+    renderMacros();
+  };
+
+  const close = () => {
+    tempUrls.forEach((u) => URL.revokeObjectURL(u));
+    root.classList.add('hidden');
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = '';
+  };
+
+  document.getElementById('npc-ed-cancel').onclick = close;
+
+  const delBtn = document.getElementById('npc-ed-delete');
+  if (delBtn) {
+    delBtn.onclick = async () => {
+      close();
+      const ok = await showModalConfirm({
+        title: 'Excluir Pin',
+        message: `Deseja remover "${pin.name}" deste mapa?`,
+        confirmText: 'Excluir'
+      });
+      if (ok) {
+        removePin(sceneId, pin.id);
+        board.requestRender();
+        showToast(`"${pin.name}" removido.`);
+      }
+    };
+  }
+
+  document.getElementById('npc-ed-save').onclick = () => {
+    const maxHp = Math.max(1, Number(maxHpInput.value) || 20);
+    const hp = Math.max(0, Math.min(maxHp, Number(hpInput.value) || 0));
+    const payload = {
+      name: nameInput.value.trim() || 'Criatura',
+      roleTag: roleTagSelect.value,
+      sizeKey: sizeSelect.value,
+      color: colorInput.value,
+      description: descInput.value.trim(),
+      gmNotes: notesInput.value.trim(),
+      sprites: { ...draftSprites },
+      hp,
+      maxHp,
+      ac: Math.max(0, Number(acInput.value) || 10),
+      macros: draftMacros.map((m) => ({ ...m })),
+      recruitable: recruitCheck.checked,
+      ...(recruitCheck.checked ? {} : { recruited: false })
+    };
+
+    if (isEdit) {
+      updatePin(sceneId, pin.id, payload);
+      showToast(`"${payload.name}" atualizado.`);
+    } else {
+      const created = addNpcPin(sceneId, {
+        ...payload,
+        x: position?.x ?? 400,
+        y: position?.y ?? 300
+      });
+      if (created) setSelectedPin(created.id);
+      showToast(`"${payload.name}" adicionado ao mapa!`);
+    }
+
+    close();
+    board.requestRender();
+  };
+
+  nameInput.focus();
+  nameInput.select();
+}
+// FIM DO NPCS.JS
