@@ -1,0 +1,789 @@
+/**
+ * Barra Vertical Esquerda: Chat, Histórico de Rolagens e Bandeja de Dados 3D.
+ * Suporta D2, D3, D4, D6, D8, D10, D12, D20 + qualquer fórmula livre no chat (ex.: 3d100+5, 4d6kh3).
+ * Integrada em tempo real com PeerJS e com as Fichas 5e de Jogadores e NPCs.
+ */
+
+import { state, getActiveScene } from '../core/state.js';
+import { getUiIcon } from './icons.js';
+
+const TRAY_DICE = [2, 3, 4, 6, 8, 10, 12, 20];
+const MAX_HISTORY = 120;
+
+const chatState = {
+  entries: [],
+  filter: 'all', // 'all' | 'roll' | 'msg'
+  isOpen: false,
+  trayOpen: true,
+  unreadCount: 0,
+  qty: 1,
+  mod: 0,
+  advMode: 'normal', // 'normal' | 'adv' | 'dis'
+  secretMode: false,
+  initialized: false,
+  animTimer: null
+};
+
+const PURE_DICE_REGEX =
+  /^[+-]?\s*(?:\d*d\d+(?:k[hl]\d+)?)(?:\s*[+-]\s*(?:\d*d\d+(?:k[hl]\d+)?|\d+))*$/i;
+
+function fmtSigned(n) {
+  return n >= 0 ? `+${n}` : `${n}`;
+}
+
+function nowTimeStr() {
+  const d = new Date();
+  return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function getDefaultSpeaker() {
+  if (state.role === 'gm') {
+    return { name: 'Mestre', color: '#d4a64f', role: 'gm' };
+  }
+  const scene = getActiveScene();
+  const owned = scene?.pins?.find((p) => p.id === state.activePlayerPinId);
+  if (owned) {
+    return { name: owned.name || 'Jogador', color: owned.color || '#2563eb', role: 'player' };
+  }
+  const nick = (localStorage.getItem('vtt_net_nick') || 'Jogador').trim() || 'Jogador';
+  return { name: nick, color: '#2563eb', role: 'player' };
+}
+
+/**
+ * Parser e avaliador de qualquer fórmula de dados (ex.: 2d6+1d4-1, 4d6kh3, 1d100+10).
+ */
+export function evaluateDiceFormula(rawExpr) {
+  const clean = String(rawExpr || '').replace(/\s+/g, '').replace(/−/g, '-');
+  if (!clean) return null;
+
+  const tokenRegex = /([+-]?)(\d*d\d+(?:k[hl]\d+)?|\d+)/gi;
+  let match;
+  let consumed = 0;
+  const terms = [];
+  const visualDice = [];
+  let total = 0;
+  let hasDice = false;
+  let hasCrit = false;
+  let hasFumble = false;
+
+  while ((match = tokenRegex.exec(clean)) !== null) {
+    if (match.index !== consumed) return null;
+    consumed = tokenRegex.lastIndex;
+
+    const sign = match[1] === '-' ? -1 : 1;
+    const body = match[2];
+
+    if (/d/i.test(body)) {
+      hasDice = true;
+      const m = /^(\d*)d(\d+)(?:k([hl])(\d+))?$/i.exec(body);
+      if (!m) return null;
+      const count = Math.max(1, Math.min(50, m[1] ? Number(m[1]) : 1));
+      const sides = Math.max(2, Math.min(1000, Number(m[2])));
+      const keepMode = m[3] ? m[3].toLowerCase() : null;
+      const keepCount = m[4] ? Math.max(1, Math.min(count, Number(m[4]))) : count;
+
+      const rolls = [];
+      for (let i = 0; i < count; i++) {
+        rolls.push({ val: 1 + Math.floor(Math.random() * sides), kept: true, idx: i });
+      }
+
+      if (keepMode && keepCount < count) {
+        const sorted = [...rolls].sort((a, b) => (keepMode === 'h' ? b.val - a.val : a.val - b.val));
+        const keptSet = new Set(sorted.slice(0, keepCount).map((r) => r.idx));
+        rolls.forEach((r) => {
+          r.kept = keptSet.has(r.idx);
+        });
+      }
+
+      let subtotal = 0;
+      rolls.forEach((r) => {
+        if (r.kept) {
+          subtotal += r.val;
+          if (sides === 20 && r.val === 20) hasCrit = true;
+          if (sides === 20 && r.val === 1) hasFumble = true;
+        }
+        visualDice.push({
+          sides,
+          value: r.val,
+          kept: r.kept,
+          crit: r.kept && r.val === sides && sides >= 4,
+          fumble: r.kept && r.val === 1 && sides >= 4
+        });
+      });
+
+      total += sign * subtotal;
+      terms.push({
+        kind: 'dice',
+        sign,
+        count,
+        sides,
+        keepMode,
+        keepCount,
+        rolls: rolls.map(({ val, kept }) => ({ val, kept })),
+        subtotal
+      });
+    } else {
+      const value = Number(body);
+      if (!Number.isFinite(value)) return null;
+      total += sign * value;
+      terms.push({ kind: 'mod', sign, value });
+    }
+
+    if (terms.length >= 12) break;
+  }
+
+  if (consumed !== clean.length || !hasDice || terms.length === 0) return null;
+
+  return {
+    formula: clean,
+    total,
+    terms,
+    visualDice,
+    hasCrit,
+    hasFumble
+  };
+}
+
+/**
+ * SVG facetado de poliedro para a bandeja 3D (D3, D4, D8, D10, D12, D20 e custom).
+ */
+function getPolyhedronSvg(sides) {
+  switch (sides) {
+    case 3:
+      return '<polygon points="50,6 92,30 92,70 50,94 8,70 8,30" class="die-face-poly"/><path d="M50,6 L50,94 M8,30 L92,30 M8,70 L92,70" class="die-facet-line"/>';
+    case 4:
+      return '<polygon points="50,6 95,88 5,88" class="die-face-poly"/><path d="M50,6 L50,58 M5,88 L50,58 M95,88 L50,58" class="die-facet-line"/>';
+    case 8:
+      return '<polygon points="50,4 94,50 50,96 6,50" class="die-face-poly"/><polygon points="50,20 78,50 50,80 22,50" class="die-facet-inner"/><path d="M50,4 L50,20 M94,50 L78,50 M50,96 L50,80 M6,50 L22,50" class="die-facet-line"/>';
+    case 10:
+      return '<polygon points="50,4 92,42 74,94 26,94 8,42" class="die-face-poly"/><path d="M50,4 L50,94 M8,42 L50,56 L92,42 M26,94 L50,56 L74,94" class="die-facet-line"/>';
+    case 12:
+      return '<polygon points="50,4 93,35 77,88 23,88 7,35" class="die-face-poly"/><polygon points="50,20 76,39 66,70 34,70 24,39" class="die-facet-inner"/><path d="M50,4 L50,20 M93,35 L76,39 M77,88 L66,70 M23,88 L34,70 M7,35 L24,39" class="die-facet-line"/>';
+    case 20:
+      return '<polygon points="50,4 92,27 92,73 50,96 8,73 8,27" class="die-face-poly"/><polygon points="50,20 78,68 22,68" class="die-facet-inner"/><path d="M50,4 L50,20 M92,27 L78,68 M8,27 L22,68 M50,96 L22,68 M50,96 L78,68 M92,73 L78,68 M8,73 L22,68" class="die-facet-line"/>';
+    default:
+      return '<polygon points="30,6 70,6 94,30 94,70 70,94 30,94 6,70 6,30" class="die-face-poly"/><polygon points="36,20 64,20 80,36 80,64 64,80 36,80 20,64 20,36" class="die-facet-inner"/>';
+  }
+}
+
+/**
+ * Renderiza e anima os dados em 3D dentro da bandeja.
+ */
+function animate3DDiceStage(visualDice = []) {
+  const stage = document.getElementById('dice-3d-stage');
+  if (!stage || !visualDice.length) return;
+
+  clearTimeout(chatState.animTimer);
+  stage.innerHTML = '';
+
+  const maxShow = 6;
+  const shown = visualDice.slice(0, maxShow);
+  const overflow = visualDice.length - shown.length;
+
+  shown.forEach((d, i) => {
+    const wrap = document.createElement('div');
+    wrap.className = `die3d-wrap ${d.crit ? 'is-crit' : ''} ${d.fumble ? 'is-fumble' : ''} ${d.kept === false ? 'is-dropped' : ''}`; wrap.style.setProperty('--delay', `${i * 55}ms`);
+
+    if (d.sides === 6) {
+      const f1 = d.value;
+      const f2 = ((d.value) % 6) + 1;
+      const f3 = ((d.value + 1) % 6) + 1;
+      const f4 = ((d.value + 2) % 6) + 1;
+      const f5 = ((d.value + 3) % 6) + 1;
+      const f6 = ((d.value + 4) % 6) + 1;
+      wrap.innerHTML = `
+        <div class="die3d-cube rolling">
+          <div class="cube-face face-front">${f1}</div>
+          <div class="cube-face face-back">${f6}</div>
+          <div class="cube-face face-right">${f2}</div>
+          <div class="cube-face face-left">${f5}</div>
+          <div class="cube-face face-top">${f3}</div>
+          <div class="cube-face face-bottom">${f4}</div>
+        </div>
+        <span class="die3d-caption">D6</span>
+      `;
+    } else if (d.sides === 2) {
+      wrap.innerHTML = `
+        <div class="die3d-coin rolling">
+          <div class="coin-face coin-front">${d.value}</div>
+          <div class="coin-face coin-back">${d.value === 1 ? 2 : 1}</div>
+        </div>
+        <span class="die3d-caption">D2</span>
+      `;
+    } else {
+      wrap.innerHTML = `
+        <div class="die3d-poly die-s${d.sides} rolling">
+          <div class="poly-back">
+            <svg viewBox="0 0 100 100" aria-hidden="true">${getPolyhedronSvg(d.sides)}</svg>
+          </div>
+          <div class="poly-front">
+            <svg viewBox="0 0 100 100" aria-hidden="true">${getPolyhedronSvg(d.sides)}</svg>
+            <span class="poly-val">${d.value}</span>
+          </div>
+        </div>
+        <span class="die3d-caption">D${d.sides}</span>
+      `;
+    }
+
+    stage.appendChild(wrap);
+  });
+
+  if (overflow > 0) {
+    const more = document.createElement('span');
+    more.className = 'die3d-more-badge';
+    more.textContent = `+${overflow}`;
+    stage.appendChild(more);
+  }
+
+  chatState.animTimer = setTimeout(() => {
+    stage.querySelectorAll('.rolling').forEach((el) => {
+      el.classList.remove('rolling');
+      el.classList.add('settled');
+    });
+  }, 680);
+}
+
+function syncUnreadBadge() {
+  const badge = document.getElementById('chat-unread-badge');
+  if (!badge) return;
+  badge.textContent = chatState.unreadCount > 99 ? '99+' : String(chatState.unreadCount);
+  badge.classList.toggle('hidden', chatState.isOpen || chatState.unreadCount === 0);
+}
+
+function syncGmSecretControls() {
+  const row = document.getElementById('chat-secret-wrap');
+  if (row) row.classList.toggle('hidden', state.role !== 'gm');
+  if (state.role !== 'gm') {
+    chatState.secretMode = false;
+    const chk = document.getElementById('chat-secret-check');
+    if (chk) chk.checked = false;
+  }
+}
+
+function buildRollBreakdownHtml(terms = []) {
+  if (!terms.length) return '';
+  return terms
+    .map((t, idx) => {
+      const prefix = idx === 0 ? (t.sign < 0 ? '−' : '') : t.sign < 0 ? ' − ' : ' + ';
+      if (t.kind === 'mod') {
+        return `<span class="roll-mod-chip">${prefix}${t.value}</span>`; } const chips = (t.rolls \vert{}\vert{} []) .map((r) => { const isCrit = r.kept && r.val === t.sides && t.sides >= 4; const isFumble = r.kept && r.val === 1 && t.sides >= 4; const cls = `roll-die-chip ${r.kept ? '' : 'dropped'} ${isCrit ? 'crit' : ''} ${isFumble ? 'fumble' : ''}`;
+          return `<span class="${cls}" title="D${t.sides}">${r.val}</span>`;
+        })
+        .join('');
+      return `<span class="roll-term-group">${prefix}<em class="roll-term-tag">${t.count}d${t.sides}${t.keepMode ? `k${t.keepMode}${t.keepCount}` : ''}</em>${chips}</span>`;
+    })
+    .join('');
+}
+
+function renderChatFeed() {
+  const feed = document.getElementById('chat-feed-list');
+  if (!feed) return;
+
+  const visible = chatState.entries.filter((e) => {
+    if (e.secret && state.role !== 'gm') return false;
+    if (chatState.filter === 'all') return true;
+    return e.kind === chatState.filter;
+  });
+
+  if (!visible.length) {
+    feed.innerHTML = `
+      <div class="chat-empty-state">
+        ${getUiIcon('d20', 24)}
+        <p>Sem mensagens ou rolagens ainda.</p>
+        <span>Use a bandeja 3D abaixo, role direto na Ficha 5e ou digite algo como <strong>2d8+3</strong>.</span>
+      </div>
+    `;
+    return;
+  }
+
+  feed.innerHTML = '';
+  visible.forEach((entry) => {
+    const card = document.createElement('div');
+    card.className = `chat-entry chat-entry-${entry.kind}${entry.secret ? 'is-secret' : ''}`;
+
+    const header = document.createElement('div');
+    header.className = 'chat-entry-head';
+    header.innerHTML = `
+      <span class="chat-speaker-dot" style="background:${entry.color || 'var(--accent-bright)'}"></span>
+      <strong class="chat-speaker-name"></strong>
+      ${entry.secret ? `<span class="chat-secret-tag">${getUiIcon('eyeOff', 11)}<span>Só Mestre</span></span>` : ''}
+      <span class="chat-entry-time">${entry.time || ''}</span>
+    `;
+    header.querySelector('.chat-speaker-name').textContent = entry.speaker || 'Mesa';
+    card.appendChild(header);
+
+    if (entry.kind === 'msg') {
+      const p = document.createElement('p');
+      p.className = 'chat-msg-text';
+      p.textContent = entry.text || '';
+      card.appendChild(p);
+    } else {
+      const body = document.createElement('div');
+      body.className = 'chat-roll-body';
+
+      if (entry.label) {
+        const lbl = document.createElement('div');
+        lbl.className = 'chat-roll-label';
+        lbl.textContent = entry.label;
+        body.appendChild(lbl);
+      }
+
+      if (entry.legacyText) {
+        const leg = document.createElement('div');
+        leg.className = 'chat-roll-legacy';
+        leg.textContent = entry.legacyText;
+        body.appendChild(leg);
+      } else {
+        const mainRow = document.createElement('div');
+        mainRow.className = 'chat-roll-main';
+
+        const breakdown = document.createElement('div');
+        breakdown.className = 'chat-roll-breakdown';
+        breakdown.innerHTML = buildRollBreakdownHtml(entry.terms || []);
+
+        const totalBox = document.createElement('div');
+        totalBox.className = `chat-roll-total ${entry.hasCrit ? 'crit' : ''} ${entry.hasFumble ? 'fumble' : ''}`; totalBox.textContent = String(entry.total ?? 0);  mainRow.appendChild(breakdown); mainRow.appendChild(totalBox); body.appendChild(mainRow);  if (entry.hasCrit \vert{}\vert{} entry.hasFumble) { const badge = document.createElement('div'); badge.className = `chat-roll-callout ${entry.hasCrit ? 'crit' : 'fumble'}`;
+          badge.textContent = entry.hasCrit ? 'ACERTO CRÍTICO (20 NATURAL)' : 'FALHA CRÍTICA (1 NATURAL)';
+          body.appendChild(badge);
+        }
+
+        if (entry.damageResult) {
+          const dmgBox = document.createElement('div');
+          dmgBox.className = 'chat-damage-row';
+          dmgBox.innerHTML = `
+            <span class="chat-dmg-tag">${getUiIcon('swords', 12)} Dano</span>
+            <div class="chat-roll-breakdown">${buildRollBreakdownHtml(entry.damageResult.terms || [])}</div>
+            <strong class="chat-dmg-total">${entry.damageResult.total}</strong>
+          `;
+          body.appendChild(dmgBox);
+        } else if (entry.damageText) {
+          const dmgNote = document.createElement('div');
+          dmgNote.className = 'chat-damage-row';
+          dmgNote.innerHTML = `<span class="chat-dmg-tag">${getUiIcon('swords', 12)} Efeito</span><span class="chat-dmg-note"></span>`;
+          dmgNote.querySelector('.chat-dmg-note').textContent = entry.damageText;
+          body.appendChild(dmgNote);
+        }
+      }
+
+      card.appendChild(body);
+    }
+
+    feed.appendChild(card);
+  });
+
+  feed.scrollTop = feed.scrollHeight;
+}
+
+function appendEntry(entry, { broadcast = true, animate3d = false } = {}) {
+  if (!entry) return;
+  if (entry.secret && state.role !== 'gm') return;
+
+  chatState.entries.push(entry);
+  if (chatState.entries.length > MAX_HISTORY) {
+    chatState.entries.shift();
+  }
+
+  if (!chatState.isOpen) {
+    chatState.unreadCount += 1;
+    syncUnreadBadge();
+  }
+
+  renderChatFeed();
+
+  if (animate3d && entry.kind === 'roll' && Array.isArray(entry.visualDice) && entry.visualDice.length) {
+    animate3DDiceStage(entry.visualDice);
+  }
+
+  if (broadcast && !entry.secret) {
+    window.dispatchEvent(
+      new CustomEvent('vtt:chat-send', {
+        detail: { kind: entry.kind, entry }
+      })
+    );
+  }
+}
+
+/**
+ * Rola um teste d20 (Atributo, Salvaguarda, Perícia, Iniciativa, Morte) integrado ao Chat e Dados 3D.
+ */
+export function rollD20ToChat({ speaker, color, label, bonus = 0, advMode = 'normal', secret = false }) {
+  const sp = speaker ? { name: speaker, color: color || '#2563eb' } : getDefaultSpeaker();
+  const dicePart = advMode === 'adv' ? '2d20kh1' : advMode === 'dis' ? '2d20kl1' : '1d20';
+  const modPart = bonus === 0 ? '' : fmtSigned(bonus);
+  const formula = `${dicePart}${modPart}`;
+  const res = evaluateDiceFormula(formula);
+  if (!res) return null;
+
+  const modeTag = advMode === 'adv' ? ' • Vantagem' : advMode === 'dis' ? ' • Desvantagem' : '';
+  const entry = {
+    id: `roll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: 'roll',
+    speaker: sp.name,
+    color: sp.color,
+    label: `${label}${modeTag}`,
+    formula: res.formula,
+    total: res.total,
+    terms: res.terms,
+    visualDice: res.visualDice,
+    hasCrit: res.hasCrit,
+    hasFumble: res.hasFumble,
+    secret: Boolean(secret && state.role === 'gm'),
+    time: nowTimeStr()
+  };
+
+  appendEntry(entry, { broadcast: true, animate3d: true });
+  return entry;
+}
+
+/**
+ * Rola qualquer fórmula livre (ex.: 1d8+3, 4d6kh3, 1d100) direto no Chat e Dados 3D.
+ */
+export function rollFormulaToChat({ speaker, color, label, formula, secret = false }) {
+  const res = evaluateDiceFormula(formula);
+  if (!res) return null;
+  const sp = speaker ? { name: speaker, color: color || '#2563eb' } : getDefaultSpeaker();
+
+  const entry = {
+    id: `roll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: 'roll',
+    speaker: sp.name,
+    color: sp.color,
+    label: label || res.formula,
+    formula: res.formula,
+    total: res.total,
+    terms: res.terms,
+    visualDice: res.visualDice,
+    hasCrit: res.hasCrit,
+    hasFumble: res.hasFumble,
+    secret: Boolean(secret && state.role === 'gm'),
+    time: nowTimeStr()
+  };
+
+  appendEntry(entry, { broadcast: true, animate3d: true });
+  return entry;
+}
+
+/**
+ * Rola uma Macro / Ataque (fórmula principal + dano opcional) direto no Chat e Dados 3D.
+ */
+export function rollMacroToChat(speaker, macro, { color = null, secret = false } = {}) {
+  if (!macro) return null;
+  const sp = speaker ? { name: speaker, color: color || '#2563eb' } : getDefaultSpeaker();
+  const mainRes = macro.formula ? evaluateDiceFormula(macro.formula) : null;
+  const dmgRes = macro.damage ? evaluateDiceFormula(macro.damage) : null;
+
+  if (!mainRes && !dmgRes) {
+    const entry = {
+      id: `roll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'roll',
+      speaker: sp.name,
+      color: sp.color,
+      label: macro.name || 'Habilidade',
+      legacyText: [macro.formula, macro.damage].filter(Boolean).join(' • ') || 'Habilidade usada',
+      secret: Boolean(secret && state.role === 'gm'),
+      time: nowTimeStr()
+    };
+    appendEntry(entry, { broadcast: true, animate3d: false });
+    return entry;
+  }
+
+  const primary = mainRes || dmgRes;
+  const secondaryDmg = mainRes && dmgRes ? dmgRes : null;
+  const visual = [
+    ...(primary.visualDice || []),
+    ...(secondaryDmg ? secondaryDmg.visualDice || [] : [])
+  ];
+
+  const entry = {
+    id: `roll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: 'roll',
+    speaker: sp.name,
+    color: sp.color,
+    label: macro.name || primary.formula,
+    formula: primary.formula,
+    total: primary.total,
+    terms: primary.terms,
+    visualDice: visual,
+    hasCrit: primary.hasCrit,
+    hasFumble: primary.hasFumble,
+    damageResult: secondaryDmg,
+    damageText: !secondaryDmg && mainRes && macro.damage ? macro.damage : '',
+    secret: Boolean(secret && state.role === 'gm'),
+    time: nowTimeStr()
+  };
+
+  appendEntry(entry, { broadcast: true, animate3d: true });
+  return entry;
+}
+
+export function openChatDrawer() {
+  const drawer = document.getElementById('chat-drawer');
+  if (!drawer) return;
+  chatState.isOpen = true;
+  chatState.unreadCount = 0;
+  drawer.classList.remove('collapsed');
+  syncUnreadBadge();
+  const toggleBtn = document.getElementById('btn-toggle-chat');
+  if (toggleBtn) {
+    toggleBtn.querySelector('.chat-toggle-arrow').innerHTML = getUiIcon('chevronLeft', 14);
+  }
+}
+
+export function initChat() {
+  if (chatState.initialized) return;
+  const drawer = document.getElementById('chat-drawer');
+  if (!drawer) return;
+  chatState.initialized = true;
+
+  drawer.innerHTML = `
+    <button type="button" id="btn-toggle-chat" class="chat-edge-toggle glass" title="Abrir/Fechar Chat e Dados 3D">
+      ${getUiIcon('chat', 16)}
+      <span class="chat-toggle-arrow">${getUiIcon('chevronRight', 14)}</span>
+      <span id="chat-unread-badge" class="chat-unread-badge hidden">0</span>
+    </button>
+
+    <div class="chat-panel-inner">
+      <div class="chat-panel-header">
+        <div class="chat-panel-title">
+          ${getUiIcon('d20', 16)}
+          <strong>Chat & Dados 3D</strong>
+        </div>
+        <div class="chat-header-actions">
+          <button type="button" class="mini-btn" id="chat-btn-clear" title="Limpar histórico local">${getUiIcon('trash', 13)}</button>
+          <button type="button" class="mini-btn" id="chat-btn-close" title="Recolher barra">${getUiIcon('chevronLeft', 14)}</button>
+        </div>
+      </div>
+
+      <div class="chat-filter-bar" role="tablist">
+        <button type="button" class="chat-filter-btn active" data-filter="all">Todos</button>
+        <button type="button" class="chat-filter-btn" data-filter="roll">Rolagens</button>
+        <button type="button" class="chat-filter-btn" data-filter="msg">Chat</button>
+      </div>
+
+      <div id="chat-feed-list" class="chat-feed-list"></div>
+
+      <!-- BANDEJA DE DADOS 3D -->
+      <div class="dice-tray-section" id="dice-tray-section">
+        <button type="button" class="dice-tray-header" id="btn-toggle-tray">
+          <span>${getUiIcon('d20', 13)} Bandeja de Dados 3D</span>
+          <span class="dice-tray-preview" id="dice-tray-preview">1D20</span>
+        </button>
+
+        <div class="dice-tray-body" id="dice-tray-body">
+          <div id="dice-3d-stage" class="dice-3d-stage">
+            <span class="dice-stage-hint">Clique em um dado abaixo para rolar em 3D</span>
+          </div>
+
+          <div class="dice-controls-row">
+            <div class="dice-stepper">
+              <span class="dice-ctrl-lbl">Qtd</span>
+              <div class="dice-step-box">
+                <button type="button" class="mini-btn" id="tray-qty-minus">${getUiIcon('minus', 11)}</button>
+                <input type="number" id="tray-qty-input" min="1" max="20" value="1" />
+                <button type="button" class="mini-btn" id="tray-qty-plus">${getUiIcon('plus', 11)}</button>
+              </div>
+            </div>
+
+            <div class="dice-stepper">
+              <span class="dice-ctrl-lbl">Mod</span>
+              <div class="dice-step-box">
+                <button type="button" class="mini-btn" id="tray-mod-minus">${getUiIcon('minus', 11)}</button>
+                <input type="number" id="tray-mod-input" min="-99" max="99" value="0" />
+                <button type="button" class="mini-btn" id="tray-mod-plus">${getUiIcon('plus', 11)}</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="dice-adv-row">
+            <button type="button" class="dice-adv-btn active" data-adv="normal">Normal</button>
+            <button type="button" class="dice-adv-btn" data-adv="adv">Vantagem</button>
+            <button type="button" class="dice-adv-btn" data-adv="dis">Desvantagem</button>
+          </div>
+
+          <label class="chat-secret-row" id="chat-secret-wrap">
+            <input type="checkbox" id="chat-secret-check" />
+            <span>Rolar oculto (visível apenas para o Mestre)</span>
+          </label>
+
+          <div class="dice-grid-8" id="dice-tray-buttons">
+            ${TRAY_DICE.map(
+              (s) => `<button type="button" class="dice-pick-btn" data-sides="${s}" title="Rolar D${s}">
+                        <span class="dice-pick-tag">D${s}</span>
+                      </button>`
+            ).join('')}
+          </div>
+        </div>
+      </div>
+
+      <!-- INPUT DE CHAT & DADOS LIVRES -->
+      <form id="chat-input-form" class="chat-input-form" autocomplete="off">
+        <input
+          type="text"
+          id="chat-text-input"
+          class="modal-input"
+          placeholder="Mensagem ou dado (ex: 3d100+5, /r 4d6kh3)"
+          maxlength="320"
+        />
+        <button type="submit" class="btn btn-primary btn-sm chat-send-btn" title="Enviar / Rolar">
+          ${getUiIcon('send', 14)}
+        </button>
+      </form>
+    </div>
+  `;
+
+  // Controle de abrir/fechar barra esquerda
+  const toggleDrawer = () => {
+    chatState.isOpen = !chatState.isOpen;
+    drawer.classList.toggle('collapsed', !chatState.isOpen);
+    if (chatState.isOpen) chatState.unreadCount = 0;
+    syncUnreadBadge();
+    const arrow = document.querySelector('#btn-toggle-chat .chat-toggle-arrow');
+    if (arrow) arrow.innerHTML = getUiIcon(chatState.isOpen ? 'chevronLeft' : 'chevronRight', 14);
+  };
+
+  document.getElementById('btn-toggle-chat').onclick = toggleDrawer;
+  document.getElementById('chat-btn-close').onclick = toggleDrawer;
+
+  document.getElementById('chat-btn-clear').onclick = () => {
+    chatState.entries = [];
+    renderChatFeed();
+  };
+
+  // Filtros do feed
+  drawer.querySelectorAll('.chat-filter-btn').forEach((btn) => {
+    btn.onclick = () => {
+      chatState.filter = btn.dataset.filter;
+      drawer.querySelectorAll('.chat-filter-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderChatFeed();
+    };
+  });
+
+  // Recolher/expandir bandeja 3D
+  const trayBody = document.getElementById('dice-tray-body');
+  document.getElementById('btn-toggle-tray').onclick = () => {
+    chatState.trayOpen = !chatState.trayOpen;
+    trayBody.classList.toggle('hidden', !chatState.trayOpen);
+  };
+
+  // Controles de quantidade, modificador e vantagem
+  const qtyInp = document.getElementById('tray-qty-input');
+  const modInp = document.getElementById('tray-mod-input');
+  const previewEl = document.getElementById('dice-tray-preview');
+
+  const syncTrayPreview = () => {
+    qtyInp.value = String(chatState.qty);
+    modInp.value = String(chatState.mod);
+    const modTxt = chatState.mod === 0 ? '' : fmtSigned(chatState.mod);
+    const advTxt = chatState.advMode === 'adv' ? ' (V)' : chatState.advMode === 'dis' ? ' (D)' : '';
+    previewEl.textContent = `${chatState.qty}D•${modTxt}${advTxt}`;
+  };
+
+  document.getElementById('tray-qty-minus').onclick = () => {
+    chatState.qty = Math.max(1, chatState.qty - 1);
+    syncTrayPreview();
+  };
+  document.getElementById('tray-qty-plus').onclick = () => {
+    chatState.qty = Math.min(20, chatState.qty + 1);
+    syncTrayPreview();
+  };
+  qtyInp.oninput = () => {
+    chatState.qty = Math.max(1, Math.min(20, Math.floor(Number(qtyInp.value) || 1)));
+    syncTrayPreview();
+  };
+
+  document.getElementById('tray-mod-minus').onclick = () => {
+    chatState.mod = Math.max(-99, chatState.mod - 1);
+    syncTrayPreview();
+  };
+  document.getElementById('tray-mod-plus').onclick = () => {
+    chatState.mod = Math.min(99, chatState.mod + 1);
+    syncTrayPreview();
+  };
+  modInp.oninput = () => {
+    chatState.mod = Math.max(-99, Math.min(99, Math.trunc(Number(modInp.value) || 0)));
+    syncTrayPreview();
+  };
+
+  drawer.querySelectorAll('.dice-adv-btn').forEach((btn) => {
+    btn.onclick = () => {
+      chatState.advMode = btn.dataset.adv;
+      drawer.querySelectorAll('.dice-adv-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      syncTrayPreview();
+    };
+  });
+
+  const secretChk = document.getElementById('chat-secret-check');
+  secretChk.onchange = () => {
+    chatState.secretMode = secretChk.checked && state.role === 'gm';
+  };
+  syncGmSecretControls();
+
+  // Clique nos 8 dados da bandeja (D2, D3, D4, D6, D8, D10, D12, D20)
+  drawer.querySelectorAll('.dice-pick-btn').forEach((btn) => {
+    btn.onclick = () => {
+      const sides = Number(btn.dataset.sides);
+      const sp = getDefaultSpeaker();
+      const modStr = chatState.mod === 0 ? '' : fmtSigned(chatState.mod);
+
+      if (sides === 20 && chatState.qty === 1 && chatState.advMode !== 'normal') {
+        rollD20ToChat({
+          speaker: sp.name,
+          color: sp.color,
+          label: `Rolagem D20${modStr}`, bonus: chatState.mod, advMode: chatState.advMode, secret: chatState.secretMode }); } else { const formula = `${chatState.qty}d${sides}${modStr}`;
+        rollFormulaToChat({
+          speaker: sp.name,
+          color: sp.color,
+          label: `Bandeja (${formula.toUpperCase()})`, formula, secret: chatState.secretMode }); } }; });  // Envio no chat (texto comum ou qualquer fórmula de dados) const chatForm = document.getElementById('chat-input-form'); const chatInput = document.getElementById('chat-text-input'); chatForm.onsubmit = (e) => { e.preventDefault(); const raw = chatInput.value.trim(); if (!raw) return; chatInput.value = '';  const sp = getDefaultSpeaker(); let isSecretCmd = false; let formulaCandidate = null; let customLabel = '';  const cmdMatch = /^\/(r\vert{}roll\vert{}rolar\vert{}gm\vert{}s)\s+(.+)$/i.exec(raw); if (cmdMatch) { const cmd = cmdMatch[1].toLowerCase(); isSecretCmd = (cmd === 'gm' \vert{}\vert{} cmd === 's') && state.role === 'gm'; const rest = cmdMatch[2].trim(); const parts = rest.split(/\s+#\s*\vert{}\s+-\s+/); formulaCandidate = parts[0].trim(); customLabel = parts[1]?.trim() \vert{}\vert{} ''; } else if (PURE_DICE_REGEX.test(raw)) { formulaCandidate = raw; }  if (formulaCandidate) { const rolled = rollFormulaToChat({ speaker: sp.name, color: sp.color, label: customLabel \vert{}\vert{} `Rolagem (${formulaCandidate.toUpperCase()})`,
+        formula: formulaCandidate,
+        secret: isSecretCmd || chatState.secretMode
+      });
+      if (rolled) return;
+    }
+
+    appendEntry(
+      {
+        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'msg',
+        speaker: sp.name,
+        color: sp.color,
+        text: raw,
+        secret: false,
+        time: nowTimeStr()
+      },
+      { broadcast: true, animate3d: false }
+    );
+  };
+
+  // Eventos vindos da rede (PeerJS)
+  window.addEventListener('vtt:chat-incoming', (ev) => {
+    const entry = ev.detail?.entry;
+    if (!entry) return;
+    appendEntry(entry, { broadcast: false, animate3d: entry.kind === 'roll' });
+  });
+
+  // Compatibilidade com macros antigas
+  window.addEventListener('vtt:legacy-roll', (ev) => {
+    const d = ev.detail || {};
+    appendEntry(
+      {
+        id: `roll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'roll',
+        speaker: d.speaker || 'Mesa',
+        color: d.color || '#d4a64f',
+        label: d.label || 'Rolagem',
+        legacyText: d.detailText || d.text || '',
+        secret: Boolean(d.secret && state.role === 'gm'),
+        time: nowTimeStr()
+      },
+      { broadcast: true, animate3d: false }
+    );
+  });
+
+  // Sincroniza opção "Só Mestre" se alternar entre Visão Mestre e Jogador
+  const roleObserver = new MutationObserver(syncGmSecretControls);
+  roleObserver.observe(document.body, { attributes: true, attributeFilter: ['data-role'] });
+
+  syncTrayPreview();
+  renderChatFeed();
+}
+// FIM DO CHAT.JS
