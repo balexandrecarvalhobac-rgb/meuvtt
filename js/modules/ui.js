@@ -30,8 +30,9 @@ import { GRID_LABELS } from './grid.js';
 import { openPinEditor, openPinViewer } from './pins.js';
 import { openNpcEditor, openNpcViewer, syncGmPinFloatBar } from './npcs.js';
 import { openDocumentEditor, openDocumentViewer, openInventoryModal } from './documents.js';
-import { openPlayerEditor, openPlayerHub, openPlayerJoinModal } from './players.js';
+import { openPlayerEditor, openPlayerHub, openPlayerJoinModal, openNpcSheetPopup } from './players.js';
 import { initMultiplayer, openMultiplayerModal } from './multiplayer.js';
+import { initChat } from './chat.js';
 import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
 import { getUiIcon } from './icons.js';
 
@@ -246,6 +247,7 @@ export function initUI(board) {
   if (btnMultiplayer) {
     btnMultiplayer.onclick = () => openMultiplayerModal();
   }
+  initChat();
   initMultiplayer(board);
 
   const btnPlayerChar = document.getElementById('btn-player-character');
@@ -702,6 +704,12 @@ export function initUI(board) {
       openPinViewer({ pin, sceneId, board });
     }
   });
+    window.addEventListener('vtt:open-npc-sheet', (ev) => {
+    const { pin, sceneId } = ev.detail || {};
+    if (!pin || !sceneId) return;
+    openNpcSheetPopup({ pin, sceneId, board });
+  });
+
   window.addEventListener('vtt:remote-sync', () => {
     syncUI();
     syncGmPinFloatBar(board);
