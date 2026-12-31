@@ -489,3 +489,15 @@ export function isOwnPlayerPin(pin) {
   if (state.role === 'gm') return true;
   return Boolean(state.activePlayerPinId && pin.id === state.activePlayerPinId);
 }
+export function addCustomCatalogItem(item) {
+  if (!Array.isArray(state.customCatalog)) state.customCatalog = [];
+  state.customCatalog.unshift(item);
+  notify('catalog');
+  return item;
+}
+
+export function removeCustomCatalogItem(itemId) {
+  if (!Array.isArray(state.customCatalog)) return;
+  state.customCatalog = state.customCatalog.filter((it) => it.id !== itemId);
+  notify('catalog');
+}
