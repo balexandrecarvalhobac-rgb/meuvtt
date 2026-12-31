@@ -1,0 +1,879 @@
+/**
+ * Módulo de Multiplayer Online P2P via PeerJS.
+ * Topologia Estrela: Mestre (Host) autoritativo <-> Jogadores (Convidados).
+ * Sincroniza estado, movimento fluido de pins, fichas/diário, rolagens e mídia do IndexedDB.
+ */
+
+import {
+  state,
+  getActiveScene,
+  getSceneById,
+  setRole,
+  hydrateProject,
+  getSerializableProject,
+  subscribe,
+  canPinBeHidden,
+  updatePin
+} from '../core/state.js';
+import { getMediaRecord, saveMediaRecord } from '../core/storage.js';
+import { showToast } from './ui.js';
+import { getUiIcon } from './icons.js';
+
+const PEER_PREFIX = 'vttmod-room-';
+
+const net = {
+  mode: 'offline', // 'offline' | 'host' | 'guest'
+  status: 'offline', // 'offline' | 'connecting' | 'online'
+  roomCode: '',
+  nickname: localStorage.getItem('vtt_net_nick') || 'Jogador',
+  peer: null,
+  hostConn: null,
+  clients: new Map(), // peerId -> { conn, name }
+  board: null,
+  isApplyingRemote: false,
+  pendingMedia: new Set(),
+  broadcastTimer: null,
+  guestSyncTimer: null,
+  lastDragSentAt: 0,
+  lastSyncedSceneId: null,
+  lastSyncedImageId: null
+};
+
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'VTT-';
+  for (let i = 0; i < 4; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function normalizeCode(raw) {
+  return (raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+}
+
+function codeToPeerId(code) {
+  return `${PEER_PREFIX}${normalizeCode(code).toLowerCase()}`;
+}
+
+function buildInviteUrl(code) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', normalizeCode(code));
+  return url.toString();
+}
+
+async function copyText(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(okMsg);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    showToast(okMsg);
+  }
+}
+
+/**
+ * Remove segredos do Mestre (notas secretas e pins ocultos) antes de enviar aos jogadores.
+ */
+function buildSanitizedProjectForPlayers() {
+  const raw = JSON.parse(JSON.stringify(getSerializableProject()));
+  raw.scenes = (raw.scenes || []).map((scene) => ({
+    ...scene,
+    pins: (scene.pins || [])
+      .filter((pin) => !(canPinBeHidden(pin) && pin.hidden))
+      .map((pin) => {
+        const clean = { ...pin };
+        delete clean.gmNotes;
+        return clean;
+      })
+  }));
+  return raw;
+}
+
+function collectMediaIdsPriority(project) {
+  const ids = [];
+  const seen = new Set();
+  const add = (id) => {
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  };
+
+  const scenes = project?.scenes || [];
+  const active = scenes.find((s) => s.id === project.activeSceneId);
+  const ordered = active ? [active, ...scenes.filter((s) => s.id !== active.id)] : scenes;
+
+  for (const scene of ordered) {
+    add(scene.imageId);
+    for (const pin of scene.pins || []) {
+      add(pin.imageId);
+      add(pin.dialogueImageId);
+      if (pin.sprites) {
+        for (const sid of Object.values(pin.sprites)) add(sid);
+      }
+    }
+  }
+  for (const item of project?.inventory || []) {
+    add(item.imageId);
+  }
+  return ids;
+}
+
+function updateTopbarBadge() {
+  document.body.dataset.netRole = net.mode;
+  const btn = document.getElementById('btn-multiplayer');
+  if (!btn) return;
+
+  const label = btn.querySelector('.net-btn-label');
+  const dot = btn.querySelector('.net-status-dot');
+
+  btn.classList.toggle('is-online', net.status === 'online');
+  btn.classList.toggle('is-connecting', net.status === 'connecting');
+  if (dot) {
+    dot.dataset.status = net.status;
+  }
+
+  if (label) {
+    if (net.mode === 'host' && net.status === 'online') {
+      label.textContent = `Sala (${net.clients.size})`;
+    } else if (net.mode === 'guest' && net.status === 'online') {
+      label.textContent = 'Conectado';
+    } else if (net.status === 'connecting') {
+      label.textContent = 'Conectando...';
+    } else {
+      label.textContent = 'Online';
+    }
+  }
+
+  // Atualiza o modal se ele estiver aberto
+  if (document.getElementById('mp-modal-root')) {
+    renderMultiplayerModalContent();
+  }
+}
+
+function safeSend(conn, payload) {
+  if (conn && conn.open) {
+    try {
+      conn.send(payload);
+    } catch {
+      // Ignora erro transitório de canal fechado
+    }
+  }
+}
+
+function broadcastFromHost(payload, excludePeerId = null) {
+  for (const [peerId, client] of net.clients.entries()) {
+    if (peerId === excludePeerId) continue;
+    safeSend(client.conn, payload);
+  }
+}
+
+function scheduleHostStateBroadcast(excludePeerId = null) {
+  if (net.mode !== 'host' || net.clients.size === 0) return;
+  clearTimeout(net.broadcastTimer);
+  net.broadcastTimer = setTimeout(() => {
+    const project = buildSanitizedProjectForPlayers();
+    broadcastFromHost({ type: 'SYNC_STATE', project }, excludePeerId);
+  }, 75);
+}
+
+function scheduleGuestSync(reason) {
+  if (net.mode !== 'guest' || !net.hostConn?.open) return;
+  clearTimeout(net.guestSyncTimer);
+  net.guestSyncTimer = setTimeout(() => {
+    const scene = getActiveScene();
+    if (!scene) return;
+
+    if (reason === 'inventory') {
+      safeSend(net.hostConn, {
+        type: 'GUEST_INVENTORY',
+        inventory: state.inventory,
+        collectedIds: (scene.pins || [])
+          .filter((p) => p.type === 'document' && p.collected)
+          .map((p) => p.id),
+        sceneId: scene.id
+      });
+      return;
+    }
+
+    const playerPins = (scene.pins || [])
+      .filter((p) => p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player'))
+      .map((p) => ({
+        id: p.id,
+        x: p.x,
+        y: p.y,
+        facing: p.facing,
+        hp: p.hp,
+        maxHp: p.maxHp,
+        ac: p.ac,
+        sheet: p.sheet,
+        bag: p.bag,
+        journal: p.journal,
+        macros: p.macros
+      }));
+
+    const recruits = (scene.pins || [])
+      .filter((p) => p.type === 'npc' && p.recruitable)
+      .map((p) => ({ id: p.id, recruited: Boolean(p.recruited) }));
+
+    const collectedIds = (scene.pins || [])
+      .filter((p) => p.type === 'document' && p.collected)
+      .map((p) => p.id);
+
+    safeSend(net.hostConn, {
+      type: 'GUEST_SYNC',
+      sceneId: scene.id,
+      playerPins,
+      recruits,
+      collectedIds
+    });
+  }, 90);
+}
+
+async function handleMediaRequestFromGuest(conn, mediaIds) {
+  if (!Array.isArray(mediaIds)) return;
+  for (const id of mediaIds) {
+    if (!conn.open) break;
+    try {
+      const rec = await getMediaRecord(id);
+      if (!rec?.blob) continue;
+      const buffer = await rec.blob.arrayBuffer();
+      safeSend(conn, {
+        type: 'MEDIA_DATA',
+        id: rec.id,
+        mimeType: rec.mimeType || rec.blob.type || 'image/webp',
+        width: rec.width || 0,
+        height: rec.height || 0,
+        buffer
+      });
+    } catch {
+      // Segue para a próxima mídia
+    }
+  }
+}
+
+async function requestMissingMedia(project) {
+  if (net.mode !== 'guest' || !net.hostConn?.open) return;
+  const allIds = collectMediaIdsPriority(project);
+  const missing = [];
+
+  for (const id of allIds) {
+    if (net.pendingMedia.has(id)) continue;
+    const exists = await getMediaRecord(id);
+    if (!exists?.blob) {
+      net.pendingMedia.add(id);
+      missing.push(id);
+    }
+  }
+
+  if (missing.length > 0) {
+    safeSend(net.hostConn, { type: 'REQUEST_MEDIA', ids: missing });
+  }
+}
+
+async function handleIncomingMediaData(msg) {
+  if (!msg?.id || !msg?.buffer) return;
+  try {
+    const blob = new Blob([msg.buffer], { type: msg.mimeType || 'image/webp' });
+    await saveMediaRecord({
+      id: msg.id,
+      blob,
+      mimeType: msg.mimeType || 'image/webp',
+      width: msg.width || 0,
+      height: msg.height || 0,
+      originalSize: blob.size,
+      compressedSize: blob.size
+    });
+    net.pendingMedia.delete(msg.id);
+    window.dispatchEvent(new CustomEvent('vtt:media-arrived', { detail: { id: msg.id } }));
+
+    const active = getActiveScene();
+    if (active && active.imageId === msg.id && net.board) {
+      await net.board.syncSceneImage();
+      net.board.fitToScreen();
+    } else if (net.board) {
+      net.board.requestRender();
+    }
+  } catch {
+    net.pendingMedia.delete(msg.id);
+  }
+}
+
+function applyRemotePinMove(msg, senderPeerId = null) {
+  const scene = getSceneById(msg.sceneId);
+  const pin = scene?.pins?.find((p) => p.id === msg.pinId);
+  if (!pin) return;
+
+  // Convidado só pode mover pins de Jogador
+  if (net.mode === 'host' && senderPeerId) {
+    const isPlayerPin = pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player');
+    if (!isPlayerPin) return;
+  }
+
+  pin.x = msg.x;
+  pin.y = msg.y;
+  if (msg.facing) pin.facing = msg.facing;
+  if (pin.type === 'player' || pin.roleTag === 'player') {
+    state.lastMovedPlayerId = pin.id;
+  }
+
+  if (net.board) net.board.requestRender();
+
+  if (net.mode === 'host' && senderPeerId) {
+    broadcastFromHost(msg, senderPeerId);
+  }
+}
+
+function handleHostIncoming(conn, msg) {
+  if (!msg || typeof msg !== 'object') return;
+  const senderId = conn.peer;
+
+  if (msg.type === 'HELLO') {
+    const cleanName = (msg.name || 'Jogador').trim().slice(0, 28) || 'Jogador';
+    net.clients.set(senderId, { conn, name: cleanName });
+    updateTopbarBadge();
+    showToast(`${cleanName} entrou na sala.`);
+    safeSend(conn, { type: 'SYNC_STATE', project: buildSanitizedProjectForPlayers() });
+    return;
+  }
+
+  if (msg.type === 'REQUEST_MEDIA') {
+    handleMediaRequestFromGuest(conn, msg.ids);
+    return;
+  }
+
+  if (msg.type === 'PIN_MOVE') {
+    applyRemotePinMove(msg, senderId);
+    return;
+  }
+
+  if (msg.type === 'DICE_ROLL') {
+    if (msg.text) {
+      showToast(msg.text);
+      broadcastFromHost({ type: 'DICE_ROLL', text: msg.text }, senderId);
+    }
+    return;
+  }
+
+  if (msg.type === 'GUEST_INVENTORY') {
+    net.isApplyingRemote = true;
+    try {
+      if (Array.isArray(msg.inventory)) {
+        state.inventory = msg.inventory;
+      }
+      const sc = getSceneById(msg.sceneId);
+      if (sc && Array.isArray(msg.collectedIds)) {
+        for (const pin of sc.pins || []) {
+          if (pin.type === 'document' && msg.collectedIds.includes(pin.id)) {
+            pin.collected = true;
+          }
+        }
+      }
+      // Reaplica notificação sem devolver loop
+      const dummy = sc?.pins?.[0];
+      if (dummy) updatePin(sc.id, dummy.id, {});
+    } finally {
+      net.isApplyingRemote = false;
+    }
+    if (net.board) net.board.requestRender();
+    scheduleHostStateBroadcast(senderId);
+    return;
+  }
+
+  if (msg.type === 'GUEST_SYNC') {
+    const sc = getSceneById(msg.sceneId);
+    if (!sc) return;
+
+    net.isApplyingRemote = true;
+    try {
+      for (const pData of msg.playerPins || []) {
+        const target = (sc.pins || []).find(
+          (p) => p.id === pData.id && (p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player'))
+        );
+        if (!target) continue;
+        target.x = pData.x;
+        target.y = pData.y;
+        if (pData.facing) target.facing = pData.facing;
+        target.hp = pData.hp;
+        target.maxHp = pData.maxHp;
+        target.ac = pData.ac;
+        if (pData.sheet) target.sheet = pData.sheet;
+        if (pData.bag) target.bag = pData.bag;
+        if (pData.journal) target.journal = pData.journal;
+        if (pData.macros) target.macros = pData.macros;
+      }
+
+      for (const rec of msg.recruits || []) {
+        const npc = (sc.pins || []).find((p) => p.id === rec.id && p.type === 'npc' && p.recruitable);
+        if (npc) npc.recruited = Boolean(rec.recruited);
+      }
+
+      for (const docId of msg.collectedIds || []) {
+        const doc = (sc.pins || []).find((p) => p.id === docId && p.type === 'document');
+        if (doc) doc.collected = true;
+      }
+
+      const first = sc.pins?.[0];
+      if (first) updatePin(sc.id, first.id, {});
+    } finally {
+      net.isApplyingRemote = false;
+    }
+
+    if (net.board) net.board.requestRender();
+    scheduleHostStateBroadcast(senderId);
+  }
+}
+
+async function handleGuestIncoming(msg) {
+  if (!msg || typeof msg !== 'object') return;
+
+  if (msg.type === 'SYNC_STATE' && msg.project) {
+    const prevSceneId = net.lastSyncedSceneId;
+    const prevImageId = net.lastSyncedImageId;
+
+    net.isApplyingRemote = true;
+    try {
+      hydrateProject(msg.project);
+      if (state.role !== 'player') setRole('player');
+    } finally {
+      net.isApplyingRemote = false;
+    }
+
+    const active = getActiveScene();
+    const nextSceneId = active?.id || null;
+    const nextImageId = active?.imageId || null;
+    net.lastSyncedSceneId = nextSceneId;
+    net.lastSyncedImageId = nextImageId;
+
+    if (net.board) {
+      if (nextSceneId !== prevSceneId || nextImageId !== prevImageId) {
+        await net.board.syncSceneImage();
+        if (nextSceneId !== prevSceneId) net.board.fitToScreen();
+      } else {
+        net.board.requestRender();
+      }
+    }
+
+    requestMissingMedia(msg.project);
+    return;
+  }
+
+  if (msg.type === 'MEDIA_DATA') {
+    await handleIncomingMediaData(msg);
+    return;
+  }
+
+  if (msg.type === 'PIN_MOVE') {
+    applyRemotePinMove(msg);
+    return;
+  }
+
+  if (msg.type === 'DICE_ROLL' && msg.text) {
+    showToast(msg.text);
+    return;
+  }
+
+  if (msg.type === 'KICKED') {
+    showToast('Você foi desconectado da sala pelo Mestre.', 'error');
+    disconnectMultiplayer(true);
+  }
+}
+
+export function disconnectMultiplayer(silent = false) {
+  clearTimeout(net.broadcastTimer);
+  clearTimeout(net.guestSyncTimer);
+
+  for (const { conn } of net.clients.values()) {
+    try { conn.close(); } catch {}
+  }
+  net.clients.clear();
+
+  if (net.hostConn) {
+    try { net.hostConn.close(); } catch {}
+    net.hostConn = null;
+  }
+
+  if (net.peer) {
+    try { net.peer.destroy(); } catch {}
+    net.peer = null;
+  }
+
+  net.mode = 'offline';
+  net.status = 'offline';
+  net.roomCode = '';
+  net.pendingMedia.clear();
+  net.lastSyncedSceneId = null;
+  net.lastSyncedImageId = null;
+
+  updateTopbarBadge();
+  if (!silent) showToast('Desconectado do modo online.');
+}
+
+export function hostMultiplayerRoom(customCode = '') {
+  if (typeof window.Peer !== 'function') {
+    showToast('Biblioteca PeerJS não carregou. Recarregue a página.', 'error');
+    return;
+  }
+
+  disconnectMultiplayer(true);
+
+  const code = normalizeCode(customCode) || generateRoomCode();
+  const peerId = codeToPeerId(code);
+
+  net.mode = 'host';
+  net.status = 'connecting';
+  net.roomCode = code;
+  setRole('gm');
+  updateTopbarBadge();
+
+  const peer = new window.Peer(peerId, { debug: 1 });
+  net.peer = peer;
+
+  peer.on('open', () => {
+    net.status = 'online';
+    updateTopbarBadge();
+    showToast(`Sala ${code} aberta! Compartilhe o link com os jogadores.`);
+  });
+
+  peer.on('connection', (conn) => {
+    conn.on('open', () => {
+      net.clients.set(conn.peer, { conn, name: 'Conectando...' });
+      updateTopbarBadge();
+    });
+
+    conn.on('data', (msg) => handleHostIncoming(conn, msg));
+
+    conn.on('close', () => {
+      const info = net.clients.get(conn.peer);
+      net.clients.delete(conn.peer);
+      updateTopbarBadge();
+      if (info?.name) showToast(`${info.name} saiu da sala.`);
+    });
+
+    conn.on('error', () => {
+      net.clients.delete(conn.peer);
+      updateTopbarBadge();
+    });
+  });
+
+  peer.on('error', (err) => {
+    if (err.type === 'unavailable-id') {
+      showToast('Esse código já está em uso. Tente gerar outro.', 'error');
+    } else {
+      showToast(`Erro na sala P2P: ${err.type || 'conexão'}`, 'error');
+    }
+    disconnectMultiplayer(true);
+  });
+}
+
+export function joinMultiplayerRoom(rawCode, nickname = '') {
+  if (typeof window.Peer !== 'function') {
+    showToast('Biblioteca PeerJS não carregou. Recarregue a página.', 'error');
+    return;
+  }
+
+  const code = normalizeCode(rawCode);
+  if (!code) {
+    showToast('Digite o código da sala do Mestre.', 'error');
+    return;
+  }
+
+  const cleanNick = (nickname || net.nickname || 'Jogador').trim().slice(0, 28) || 'Jogador';
+  net.nickname = cleanNick;
+  localStorage.setItem('vtt_net_nick', cleanNick);
+
+  disconnectMultiplayer(true);
+
+  net.mode = 'guest';
+  net.status = 'connecting';
+  net.roomCode = code;
+  setRole('player');
+  updateTopbarBadge();
+
+  const peer = new window.Peer(undefined, { debug: 1 });
+  net.peer = peer;
+
+  peer.on('open', () => {
+    const conn = peer.connect(codeToPeerId(code), { reliable: true });
+    net.hostConn = conn;
+
+    conn.on('open', () => {
+      net.status = 'online';
+      updateTopbarBadge();
+      safeSend(conn, { type: 'HELLO', name: cleanNick });
+      showToast(`Conectado à sala ${code}!`);
+      closeMultiplayerModal();
+    });
+
+    conn.on('data', (msg) => handleGuestIncoming(msg));
+
+    conn.on('close', () => {
+      showToast('A conexão com o Mestre foi encerrada.', 'error');
+      disconnectMultiplayer(true);
+    });
+
+    conn.on('error', () => {
+      showToast('Não foi possível conectar ao Mestre.', 'error');
+      disconnectMultiplayer(true);
+    });
+  });
+
+  peer.on('error', (err) => {
+    if (err.type === 'peer-unavailable') {
+      showToast(`Sala "${code}" não encontrada ou offline.`, 'error');
+    } else {
+      showToast(`Erro ao conectar: ${err.type || 'rede'}`, 'error');
+    }
+    disconnectMultiplayer(true);
+  });
+}
+
+function closeMultiplayerModal() {
+  const root = document.getElementById('modal-root');
+  if (!root || !document.getElementById('mp-modal-root')) return;
+  root.classList.add('hidden');
+  root.setAttribute('aria-hidden', 'true');
+  root.innerHTML = '';
+}
+
+function renderMultiplayerModalContent(prefillCode = '') {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+
+  const isHostOnline = net.mode === 'host' && net.status !== 'offline';
+  const isGuestOnline = net.mode === 'guest' && net.status !== 'offline';
+  const inviteUrl = isHostOnline ? buildInviteUrl(net.roomCode) : '';
+
+  root.innerHTML = `
+    <div class="modal-card modal-card-wide" id="mp-modal-root">
+      <div class="pin-viewer-header">
+        <div class="pin-avatar doc-avatar">
+          <span class="pin-avatar-svg" style="color:var(--accent-bright)">${getUiIcon('wifi', 26)}</span>
+        </div>
+        <div class="pin-viewer-title">
+          <h3>Multiplayer Online (PeerJS)</h3>
+          <div class="pin-badges">
+            <span class="mini-badge ${net.status === 'online' ? 'badge-ally' : ''}">
+              ${net.status === 'online' ? (isHostOnline ? `Host ativo • ${net.roomCode}` : `Conectado • ${net.roomCode}`) : net.status === 'connecting' ? 'Conectando...' : 'Offline'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-scroll-body">
+        ${
+          isHostOnline
+            ? `
+              <div class="mp-card">
+                <div class="dnd-card-title">${getUiIcon('link', 14)}<span>Convite da Mesa</span></div>
+                <div class="mp-code-row">
+                  <strong class="mp-room-code">${net.roomCode}</strong>
+                  <div class="modal-actions-group">
+                    <button type="button" class="btn btn-secondary btn-sm" id="mp-copy-code">${getUiIcon('copy', 13)}<span>Copiar Código</span></button>
+                    <button type="button" class="btn btn-primary btn-sm" id="mp-copy-link">${getUiIcon('link', 13)}<span>Copiar Link</span></button>
+                  </div>
+                </div>
+                <p class="hint-text">Os jogadores entram direto em Visão Jogador. Mapas, sprites e documentos são enviados automaticamente do seu navegador.</p>
+              </div>
+
+              <div class="mp-card">
+                <div class="dnd-card-title dnd-title-spread">
+                  <span>${getUiIcon('users', 14)} Jogadores Conectados (${net.clients.size})</span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="mp-force-sync">Forçar Sincronização</button>
+                </div>
+                <div id="mp-clients-list" class="bag-items-list"></div>
+              </div>
+            `
+            : isGuestOnline
+              ? `
+                <div class="mp-card">
+                  <div class="dnd-card-title">${getUiIcon('wifi', 14)}<span>Sessão Ativa</span></div>
+                  <p class="hint-text">Você está conectado à sala <strong>${net.roomCode}</strong> como <strong>${net.nickname}</strong>. Seus movimentos, ficha 5e, inventário e diário sincronizam ao vivo com o Mestre.</p>
+                </div>
+              `
+              : `
+                <div class="dnd-columns-2">
+                  <div class="mp-card">
+                    <div class="dnd-card-title">${getUiIcon('wifi', 14)}<span>Criar Sala (Mestre)</span></div>
+                    <p class="hint-text">Abre sua mesa atual para jogadores entrarem por código ou link direto.</p>
+                    <label class="field">
+                      <span>Código da Sala (opcional)</span>
+                      <input class="modal-input" id="mp-host-code" type="text" placeholder="Automático (ex.: VTT-4K9P)" maxlength="12" />
+                    </label>
+                    <button type="button" class="btn btn-primary" id="mp-btn-host">${getUiIcon('wifi', 14)}<span>Abrir Sala Online</span></button>
+                  </div>
+
+                  <div class="mp-card">
+                    <div class="dnd-card-title">${getUiIcon('users', 14)}<span>Entrar em Sala (Jogador)</span></div>
+                    <p class="hint-text">Conecte-se à mesa do Mestre usando o código ou link recebido.</p>
+                    <label class="field">
+                      <span>Seu Nome</span>
+                      <input class="modal-input" id="mp-guest-nick" type="text" placeholder="Ex.: Nathy / Aria" maxlength="28" />
+                    </label>
+                    <label class="field">
+                      <span>Código da Sala</span>
+                      <input class="modal-input" id="mp-guest-code" type="text" placeholder="Ex.: VTT-4K9P" maxlength="12" />
+                    </label>
+                    <button type="button" class="btn btn-primary" id="mp-btn-join">${getUiIcon('link', 14)}<span>Conectar à Mesa</span></button>
+                  </div>
+                </div>
+              `
+        }
+      </div>
+
+      <div class="modal-actions modal-actions-spread">
+        <div>
+          ${
+            net.mode !== 'offline'
+              ? `<button type="button" class="btn btn-danger-ghost" id="mp-btn-disconnect">${getUiIcon('logOut', 14)}<span>${isHostOnline ? 'Fechar Sala' : 'Sair da Sala'}</span></button>`
+              : ''
+          }
+        </div>
+        <button type="button" class="btn btn-secondary" id="mp-btn-close">Fechar</button>
+      </div>
+    </div>
+  `;
+
+  root.classList.remove('hidden');
+  root.setAttribute('aria-hidden', 'false');
+
+  document.getElementById('mp-btn-close').onclick = closeMultiplayerModal;
+
+  const discBtn = document.getElementById('mp-btn-disconnect');
+  if (discBtn) {
+    discBtn.onclick = () => {
+      disconnectMultiplayer(false);
+      renderMultiplayerModalContent();
+    };
+  }
+
+  if (isHostOnline) {
+    document.getElementById('mp-copy-code').onclick = () => copyText(net.roomCode, 'Código copiado!');
+    document.getElementById('mp-copy-link').onclick = () => copyText(inviteUrl, 'Link de convite copiado!');
+    document.getElementById('mp-force-sync').onclick = () => {
+      broadcastFromHost({ type: 'SYNC_STATE', project: buildSanitizedProjectForPlayers() });
+      showToast('Mapa e pins reenviados aos jogadores.');
+    };
+
+    const listEl = document.getElementById('mp-clients-list');
+    if (net.clients.size === 0) {
+      listEl.innerHTML = `<p class="hint-text">Aguardando jogadores entrarem pelo link ou código...</p>`;
+    } else {
+      for (const [peerId, client] of net.clients.entries()) {
+        const row = document.createElement('div');
+        row.className = 'scene-item';
+        row.innerHTML = `
+          <span class="scene-item-name"></span>
+          <button type="button" class="mini-btn" title="Remover da sala">${getUiIcon('close', 12)}</button>
+        `;
+        row.querySelector('.scene-item-name').textContent = client.name;
+        row.querySelector('.mini-btn').onclick = () => {
+          safeSend(client.conn, { type: 'KICKED' });
+          setTimeout(() => {
+            try { client.conn.close(); } catch {}
+            net.clients.delete(peerId);
+            updateTopbarBadge();
+          }, 120);
+        };
+        listEl.appendChild(row);
+      }
+    }
+  } else if (!isGuestOnline) {
+    const nickInp = document.getElementById('mp-guest-nick');
+    const codeInp = document.getElementById('mp-guest-code');
+    const hostCodeInp = document.getElementById('mp-host-code');
+
+    nickInp.value = net.nickname || '';
+    if (prefillCode) codeInp.value = normalizeCode(prefillCode);
+
+    document.getElementById('mp-btn-host').onclick = () => {
+      hostMultiplayerRoom(hostCodeInp.value);
+    };
+
+    document.getElementById('mp-btn-join').onclick = () => {
+      joinMultiplayerRoom(codeInp.value, nickInp.value);
+    };
+
+    codeInp.onkeydown = (e) => {
+      if (e.key === 'Enter') joinMultiplayerRoom(codeInp.value, nickInp.value);
+    };
+  }
+}
+
+export function openMultiplayerModal(prefillCode = '') {
+  renderMultiplayerModalContent(prefillCode);
+}
+
+export function initMultiplayer(board) {
+  if (net.board) return;
+  net.board = board;
+  updateTopbarBadge();
+
+  // Escuta alterações no estado para propagar automaticamente
+  subscribe((reason) => {
+    if (net.isApplyingRemote || net.status !== 'online') return;
+    if (reason === 'selection' || reason === 'role') return;
+
+    if (net.mode === 'host') {
+      scheduleHostStateBroadcast();
+    } else if (net.mode === 'guest') {
+      if (reason === 'pins' || reason === 'inventory') {
+        scheduleGuestSync(reason);
+      }
+    }
+  });
+
+  // Movimento fluido de pin em tempo real durante o arraste
+  window.addEventListener('vtt:pin-drag', (ev) => {
+    if (net.status !== 'online' || net.isApplyingRemote) return;
+    const now = performance.now();
+    if (now - net.lastDragSentAt < 45) return;
+    net.lastDragSentAt = now;
+
+    const { sceneId, pin } = ev.detail || {};
+    if (!sceneId || !pin) return;
+
+    const packet = {
+      type: 'PIN_MOVE',
+      sceneId,
+      pinId: pin.id,
+      x: pin.x,
+      y: pin.y,
+      facing: pin.facing || null
+    };
+
+    if (net.mode === 'host') {
+      broadcastFromHost(packet);
+    } else if (net.mode === 'guest') {
+      safeSend(net.hostConn, packet);
+    }
+  });
+
+  // Compartilha rolagens de dados ao vivo com todos da sala
+  window.addEventListener('vtt:dice-roll', (ev) => {
+    if (net.status !== 'online') return;
+    const text = ev.detail?.text;
+    if (!text) return;
+    if (net.mode === 'host') {
+      broadcastFromHost({ type: 'DICE_ROLL', text });
+    } else if (net.mode === 'guest') {
+      safeSend(net.hostConn, { type: 'DICE_ROLL', text });
+    }
+  });
+
+  // Se o link tiver ?room=VTT-XXXX, abre direto o modal de conexão preenchido
+  const params = new URLSearchParams(window.location.search);
+  const invitedRoom = normalizeCode(params.get('room'));
+  if (invitedRoom) {
+    setTimeout(() => openMultiplayerModal(invitedRoom), 350);
+  }
+}
+// FIM DO MULTIPLAYER.JS
