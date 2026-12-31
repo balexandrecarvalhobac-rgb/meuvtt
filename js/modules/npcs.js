@@ -199,7 +199,8 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
     if (isPinHiddenForRole(pin, role)) continue;
     const { w, h, baseRx, baseRy, cell } = getNpcDimensions(pin, scene.grid);
     const color = pin.color || '#ef4444';
-    const isSelected = role === 'gm' && state.selectedPinId === pin.id;
+    const isPlayerPin = pin.type === 'player' || pin.roleTag === 'player';
+    const isSelected = (role === 'gm' || isPlayerPin) && state.selectedPinId === pin.id;
     const combatPos = getPinCombatIndex(scene.id, pin.id);
     const isCurrentTurn =
       combatPos > 0 && state.combat.turnIndex === combatPos - 1;
@@ -297,8 +298,8 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
     ctx.lineWidth = Math.max(0.8, cell * 0.016);
     ctx.stroke();
 
-    // Números da barra de vida SOMENTE para o Mestre
-    if (role === 'gm') {
+    // Números da barra de vida para o Mestre e para pins de Jogador
+    if (role === 'gm' || isPlayerPin) {
       const hpFont = barH * 0.76;
       ctx.font = `700 ${hpFont}px Inter, system-ui, sans-serif`;
       ctx.fillStyle = '#ffffff';
@@ -431,10 +432,18 @@ export function syncGmPinFloatBar(board) {
   if (!bar) return;
 
   const scene = getActiveScene();
-  const pin =
-    state.role === 'gm' && state.selectedPinId && scene
+  const isGM = state.role === 'gm';
+  const rawPin =
+    state.selectedPinId && scene
       ? (scene.pins || []).find((p) => p.id === state.selectedPinId)
       : null;
+
+  const isPlayerPin = Boolean(
+    rawPin && (rawPin.type === 'player' || (rawPin.type === 'npc' && rawPin.roleTag === 'player'))
+  );
+
+  // Mestre vê a barra em qualquer pin; Jogador vê apenas em pins de Jogador
+  const pin = isGM ? rawPin : isPlayerPin ? rawPin : null;
 
   if (!pin) {
     bar.classList.add('hidden');
@@ -442,13 +451,15 @@ export function syncGmPinFloatBar(board) {
     return;
   }
 
-    const cell = Math.max(24, scene.grid?.size || 70);
+  const cell = Math.max(24, scene.grid?.size || 70);
   const isCharacterPin = pin.type === 'npc' || pin.type === 'player';
   let topWorldY;
   if (isCharacterPin) {
     const { h, baseRx, baseRy } = getNpcDimensions(pin, scene.grid);
     const hasSprite = Boolean(pin.sprites && Object.values(pin.sprites).some(Boolean));
-    const figTop = hasSprite ? Math.min(pin.y - h, pin.y - baseRy) : Math.min(pin.y - Math.min(baseRx * 0.86, h * 0.44) * 2.02, pin.y - baseRy);
+    const figTop = hasSprite
+      ? Math.min(pin.y - h, pin.y - baseRy)
+      : Math.min(pin.y - Math.min(baseRx * 0.86, h * 0.44) * 2.02, pin.y - baseRy);
     topWorldY = figTop - cell * 0.34;
   } else if (pin.type === 'document') {
     topWorldY = pin.y - cell * 0.34;
@@ -457,24 +468,34 @@ export function syncGmPinFloatBar(board) {
   }
 
   const topScreen = board.worldToScreen(pin.x, topWorldY);
-  const hideable = canPinBeHidden(pin);
+  const hideable = isGM && canPinBeHidden(pin);
   const isHidden = hideable && Boolean(pin.hidden);
-  const combatPos = isCharacterPin ? getPinCombatIndex(scene.id, pin.id) : 0;
+  const combatPos = isGM && isCharacterPin ? getPinCombatIndex(scene.id, pin.id) : 0;
   const isTurn = combatPos > 0 && state.combat.turnIndex === combatPos - 1;
-  const sig = `${pin.type || 'local'}|${pin.roleTag || ''}|${pin.hp}/${pin.maxHp}/${pin.ac}|${combatPos}|${isTurn}|${isHidden}|${Boolean(pin.isOpen)}`;
+  const macros = isCharacterPin && Array.isArray(pin.macros) ? pin.macros : [];
+  const macrosSig = macros.map((m) => `${m.name}|${m.formula}|${m.damage}`).join(';');
+  const sig = `${state.role}|${pin.type || 'local'}|${pin.roleTag || ''}|${pin.hp}/${pin.maxHp}/${pin.ac}|${combatPos}|${isTurn}|${isHidden}|${Boolean(pin.isOpen)}|${macrosSig}`;
 
   if (bar.dataset.pinId !== pin.id || bar.dataset.sig !== sig) {
     bar.dataset.pinId = pin.id;
     bar.dataset.sig = sig;
 
-        const hideBtnHtml = hideable
+    const hideBtnHtml = hideable
       ? `<button type="button" class="float-pill ${isHidden ? 'float-hidden-on' : ''}" id="fp-hide-btn" title="${isHidden ? 'Oculto dos jogadores (clique para mostrar)' : 'Visível para jogadores (clique para ocultar)'}">
            ${isHidden ? `${getUiIcon('eye', 14)}<span>Mostrar</span>` : `${getUiIcon('eyeOff', 14)}<span>Ocultar</span>`}
          </button>`
       : '';
 
-      if (isCharacterPin) {
+    const macrosBtnHtml =
+      macros.length > 0
+        ? `<button type="button" class="float-pill" id="fp-macros-btn" title="Rolar Macros / Ataques">
+             ${getUiIcon('d20', 14)}<span>Macros (${macros.length})</span>
+           </button>`
+        : '';
+
+    if (isCharacterPin) {
       bar.innerHTML = `
+        <div id="fp-macros-tray" class="fp-macros-tray glass hidden"></div>
         <div class="float-group">
           <button type="button" class="float-btn" id="fp-hp-minus" title="Tirar 1 de vida">${getUiIcon('minus', 13)}</button>
           <button type="button" class="float-pill float-hp" id="fp-hp-custom" title="Clique para somar/subtrair vida">
@@ -485,11 +506,21 @@ export function syncGmPinFloatBar(board) {
         <button type="button" class="float-pill float-ac" id="fp-ac-btn" title="Alterar CA">
           ${getUiIcon('shield', 14)}<span>${pin.ac}</span>
         </button>
-        <button type="button" class="float-pill ${combatPos > 0 ? 'float-combat-on' : ''}" id="fp-combat-btn" title="${combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate'}">
-          ${getUiIcon('swords', 14)}<span>${combatPos > 0 ? `#${combatPos}` : 'Combate'}</span>
-        </button>
+        ${macrosBtnHtml}
+        ${
+          isGM
+            ? `<button type="button" class="float-pill ${combatPos > 0 ? 'float-combat-on' : ''}" id="fp-combat-btn" title="${combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate'}">
+                 ${getUiIcon('swords', 14)}<span>${combatPos > 0 ? `#${combatPos}` : 'Combate'}</span>
+               </button>`
+            : ''
+        }
         ${hideBtnHtml}
-        <button type="button" class="float-btn" id="fp-open-btn" title="Abrir ficha / macros / editar">${getUiIcon('settings', 14)}</button>
+        ${
+          isGM
+            ? `<button type="button" class="float-btn" id="fp-open-btn" title="Abrir ficha / macros / editar">${getUiIcon('settings', 14)}</button>`
+            : `<button type="button" class="float-pill" id="fp-open-btn" title="Abrir Ficha, Inventário e Diário">${getUiIcon('fileText', 14)}<span>Ficha</span></button>
+               <button type="button" class="float-btn" id="fp-close-bar-btn" title="Fechar barra">${getUiIcon('close', 13)}</button>`
+        }
       `;
 
       bar.querySelector('#fp-hp-minus').onclick = (e) => {
@@ -527,12 +558,51 @@ export function syncGmPinFloatBar(board) {
           updatePin(scene.id, pin.id, { ac: Number(val.trim()) });
         }
       };
-      bar.querySelector('#fp-combat-btn').onclick = (e) => {
-        e.stopPropagation();
-        const added = togglePinCombat(scene.id, pin.id);
-        showToast(added ? `${pin.name} entrou no combate!` : `${pin.name} saiu do combate.`);
-      };
-        } else if (!pin.type || pin.type === 'local') {
+
+      const combatBtn = bar.querySelector('#fp-combat-btn');
+      if (combatBtn) {
+        combatBtn.onclick = (e) => {
+          e.stopPropagation();
+          const added = togglePinCombat(scene.id, pin.id);
+          showToast(added ? `${pin.name} entrou no combate!` : `${pin.name} saiu do combate.`);
+        };
+      }
+
+      const macBtn = bar.querySelector('#fp-macros-btn');
+      const macTray = bar.querySelector('#fp-macros-tray');
+      if (macBtn && macTray && macros.length > 0) {
+        macros.forEach((m) => {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'fp-macro-item';
+          item.innerHTML = `${getUiIcon('d20', 13)}<strong></strong><span></span>`;
+          item.querySelector('strong').textContent = m.name;
+          item.querySelector('span').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
+          item.onclick = (ev) => {
+            ev.stopPropagation();
+            triggerMacroRoll(pin.name, m);
+            macTray.classList.add('hidden');
+            macBtn.classList.remove('float-combat-on');
+          };
+          macTray.appendChild(item);
+        });
+
+        macBtn.onclick = (e) => {
+          e.stopPropagation();
+          const isOpen = !macTray.classList.toggle('hidden');
+          macBtn.classList.toggle('float-combat-on', isOpen);
+        };
+      }
+
+      const closeBarBtn = bar.querySelector('#fp-close-bar-btn');
+      if (closeBarBtn) {
+        closeBarBtn.onclick = (e) => {
+          e.stopPropagation();
+          setSelectedPin(null);
+          board.requestRender();
+        };
+      }
+    } else if (!pin.type || pin.type === 'local') {
       bar.innerHTML = `
         ${hideBtnHtml}
         <button type="button" class="float-pill ${pin.isOpen ? 'float-combat-on' : ''}" id="fp-local-open-toggle" title="Liberar ou fechar entrada dos jogadores">
@@ -548,7 +618,6 @@ export function syncGmPinFloatBar(board) {
         showToast(nextOpen ? `"${pin.name}" liberado para jogadores!` : `"${pin.name}" fechado para jogadores.`);
       };
     } else {
-      // Pin Documento e qualquer futuro tipo de PIN
       bar.innerHTML = `
         ${hideBtnHtml}
         <button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin">${getUiIcon('open', 14)}<span>Abrir</span></button>
@@ -564,11 +633,12 @@ export function syncGmPinFloatBar(board) {
         board.requestRender();
       };
     }
+
     const openBtn = bar.querySelector('#fp-open-btn');
     if (openBtn) {
       openBtn.onclick = (e) => {
         e.stopPropagation();
-        if (pin.type === 'npc') {
+        if (pin.type === 'npc' && pin.roleTag !== 'player') {
           openNpcViewer({ pin, sceneId: scene.id, board });
         } else {
           window.dispatchEvent(new CustomEvent('vtt:open-pin', { detail: { pin, sceneId: scene.id } }));
@@ -586,7 +656,6 @@ export function syncGmPinFloatBar(board) {
   bar.style.top = `${Math.round(clampedY)}px`;
   bar.style.transform = `translate(-50%, -100%) scale(${menuScale.toFixed(3)})`;
 }
-
 async function getSpritePreviewUrl(id) {
   if (!id) return null;
   const rec = await getMediaRecord(id);
