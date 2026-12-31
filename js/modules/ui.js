@@ -31,6 +31,7 @@ import { openPinEditor, openPinViewer } from './pins.js';
 import { openNpcEditor, openNpcViewer } from './npcs.js';
 import { openDocumentEditor, openDocumentViewer, openInventoryModal } from './documents.js';
 import { openPlayerEditor, openPlayerHub } from './players.js';
+import { initMultiplayer, openMultiplayerModal } from './multiplayer.js';
 import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
 import { getUiIcon } from './icons.js';
 
@@ -237,9 +238,15 @@ export function initUI(board) {
     };
   }
 
-  if (btnOpenInventory) {
+    if (btnOpenInventory) {
     btnOpenInventory.onclick = () => openInventoryModal({ board });
   }
+
+  const btnMultiplayer = document.getElementById('btn-multiplayer');
+  if (btnMultiplayer) {
+    btnMultiplayer.onclick = () => openMultiplayerModal();
+  }
+  initMultiplayer(board);
 
     // Botão "← Voltar" para o mapa pai (exclusivo do Mestre)
   btnMapBack.onclick = async () => {
