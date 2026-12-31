@@ -2659,4 +2659,385 @@ body[data-net-role="guest"] .role-switch {
     width: min(300px, calc(100vw - 48px));
   }
 }
+/* =========================================================
+   BOTÃO MINIMIZAR NA BANDEJA DE DADOS
+   ========================================================= */
+.dice-tray-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dice-tray-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dice-tray-min-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--input-bg);
+  color: var(--text-strong);
+  font-size: 10.5px;
+  font-weight: 700;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.dice-tray-header:hover .dice-tray-min-pill {
+  border-color: var(--accent-bright);
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+/* =========================================================
+   DADOS 3D ROLANDO PELO CENÁRIO (CAINDO NO MEIO DO MAPA)
+   ========================================================= */
+.board-dice-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 410;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1100px;
+  opacity: 1;
+  transition: opacity 0.5s ease;
+}
+
+.board-dice-overlay.hidden {
+  display: none !important;
+}
+
+.board-dice-overlay.fading-out {
+  opacity: 0;
+}
+
+.board-dice-cluster {
+  position: relative;
+  width: 0;
+  height: 0;
+}
+
+.board-die-mover {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin-left: -34px;
+  margin-top: -34px;
+  width: 68px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: boardDieTravel 1.05s cubic-bezier(0.14, 0.88, 0.28, 1) var(--delay, 0ms) both;
+}
+
+.board-die-shadow {
+  position: absolute;
+  bottom: -6px;
+  width: 54px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0) 74%);
+  animation: boardDieShadow 1.05s ease-out var(--delay, 0ms) both;
+}
+
+.board-die-bouncer {
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 700px;
+  animation: boardDieBounce 1.05s ease-out var(--delay, 0ms) both;
+}
+
+.board-die-tag {
+  position: absolute;
+  bottom: -20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e2e8f0;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  opacity: 0;
+  animation: boardDieFadeIn 0.25s ease calc(var(--delay, 0ms) + 0.92s) forwards;
+}
+
+/* Cubo 3D grande no cenário (D6) */
+.board-die-cube {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  transform-style: preserve-3d;
+  animation: boardDieSpinCube 1.05s cubic-bezier(0.18, 0.82, 0.28, 1) var(--delay, 0ms) both;
+}
+
+.bd-cube-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 900;
+  color: var(--btn-primary-text);
+  background: linear-gradient(145deg, var(--accent-bright), var(--btn-primary-bg));
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.28);
+  backface-visibility: hidden;
+}
+
+.bd-front  { transform: translateZ(27px); }
+.bd-back   { transform: rotateY(180deg) translateZ(27px); }
+.bd-right  { transform: rotateY(90deg) translateZ(27px); }
+.bd-left   { transform: rotateY(-90deg) translateZ(27px); }
+.bd-top    { transform: rotateX(90deg) translateZ(27px); }
+.bd-bottom { transform: rotateX(-90deg) translateZ(27px); }
+
+/* Moeda 3D grande no cenário (D2) */
+.board-die-coin {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  transform-style: preserve-3d;
+  animation: boardDieSpinCoin 1.05s cubic-bezier(0.18, 0.82, 0.28, 1) var(--delay, 0ms) both;
+}
+
+.bd-coin-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 900;
+  color: #1c1917;
+  background: radial-gradient(circle at 32% 28%, #fef08a, #d4a64f 70%, #854d0e);
+  border: 3px solid rgba(255, 255, 255, 0.65);
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.25);
+  backface-visibility: hidden;
+}
+
+.bd-coin-front { transform: translateZ(3px); }
+.bd-coin-back  { transform: rotateY(180deg) translateZ(3px); }
+
+/* Poliedros 3D grandes no cenário (D3, D4, D8, D10, D12, D20 e custom) */
+.board-die-poly {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  transform-style: preserve-3d;
+  animation: boardDieSpinPoly 1.05s cubic-bezier(0.18, 0.82, 0.28, 1) var(--delay, 0ms) both;
+}
+
+.bd-poly-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bd-poly-front { transform: translateZ(8px); }
+.bd-poly-mid   { transform: translateZ(0px) scale(0.97); opacity: 0.72; }
+.bd-poly-back  { transform: translateZ(-8px) scale(0.93); opacity: 0.45; }
+
+.board-die-poly svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.38));
+}
+
+.bd-poly-val {
+  position: absolute;
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--btn-primary-text);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+}
+
+.board-die-cube.is-crit .bd-cube-face,
+.board-die-poly.is-crit .die-face-poly {
+  fill: #059669;
+  background: linear-gradient(145deg, #10b981, #047857);
+}
+
+.board-die-cube.is-fumble .bd-cube-face,
+.board-die-poly.is-fumble .die-face-poly {
+  fill: #dc2626;
+  background: linear-gradient(145deg, #ef4444, #b91c1c);
+}
+
+.board-die-cube.is-dropped,
+.board-die-coin.is-dropped,
+.board-die-poly.is-dropped {
+  opacity: 0.42;
+}
+
+/* Card de resultado no centro do cenário logo abaixo dos dados */
+.board-dice-banner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, var(--banner-y, 76px));
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  opacity: 0;
+  animation: boardBannerIn 0.32s ease 0.92s forwards;
+  max-width: calc(100% - 28px);
+}
+
+.board-dice-banner.crit {
+  border-color: #10b981;
+  box-shadow: 0 0 24px rgba(16, 185, 129, 0.42);
+}
+
+.board-dice-banner.fumble {
+  border-color: #ef4444;
+  box-shadow: 0 0 24px rgba(239, 68, 68, 0.42);
+}
+
+.bd-banner-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bd-banner-total {
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--accent-bright);
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+}
+
+.board-dice-banner.crit .bd-banner-total {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.18);
+}
+
+.board-dice-banner.fumble .bd-banner-total {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.18);
+}
+
+.bd-banner-dmg {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ef4444;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.bd-banner-secret {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #d4a64f;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(212, 166, 79, 0.18);
+}
+
+/* Keyframes de arremesso, quique e giro 3D pousando com o resultado para cima */
+@keyframes boardDieTravel {
+  0%   { transform: translate3d(var(--sx), var(--sy), 0); opacity: 0; }
+  10%  { opacity: 1; }
+  100% { transform: translate3d(var(--ex), var(--ey), 0); opacity: 1; }
+}
+
+@keyframes boardDieBounce {
+  0%   { transform: translateY(-90px) scale(1.25); }
+  42%  { transform: translateY(4px) scale(0.95); }
+  62%  { transform: translateY(-34px) scale(1.08); }
+  80%  { transform: translateY(2px) scale(0.98); }
+  91%  { transform: translateY(-10px) scale(1.02); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes boardDieShadow {
+  0%   { transform: scale(0.45); opacity: 0.18; }
+  42%  { transform: scale(1.08); opacity: 0.65; }
+  62%  { transform: scale(0.68); opacity: 0.34; }
+  80%  { transform: scale(1.02); opacity: 0.62; }
+  100% { transform: scale(0.96); opacity: 0.56; }
+}
+
+@keyframes boardDieSpinCube {
+  0%   { transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg); }
+  65%  { transform: rotateX(580deg) rotateY(520deg) rotateZ(290deg); }
+  100% { transform: rotateX(720deg) rotateY(720deg) rotateZ(var(--tilt, 0deg)); }
+}
+
+@keyframes boardDieSpinCoin {
+  0%   { transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg); }
+  68%  { transform: rotateX(300deg) rotateY(880deg) rotateZ(220deg); }
+  100% { transform: rotateX(360deg) rotateY(1080deg) rotateZ(var(--tilt, 0deg)); }
+}
+
+@keyframes boardDieSpinPoly {
+  0%   { transform: rotateX(0deg) rotateY(0deg) rotateZ(-140deg); }
+  65%  { transform: rotateX(560deg) rotateY(510deg) rotateZ(240deg); }
+  100% { transform: rotateX(720deg) rotateY(720deg) rotateZ(var(--tilt, 0deg)); }
+}
+
+@keyframes boardDieFadeIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes boardBannerIn {
+  from { opacity: 0; transform: translate(-50%, calc(var(--banner-y, 76px) + 10px)); }
+  to   { opacity: 1; transform: translate(-50%, var(--banner-y, 76px)); }
+}
+
+@media (max-width: 640px) {
+  .board-die-mover {
+    transform-origin: center;
+  }
+
+  .board-die-cube {
+    width: 46px;
+    height: 46px;
+  }
+
+  .bd-front  { transform: translateZ(23px); }
+  .bd-back   { transform: rotateY(180deg) translateZ(23px); }
+  .bd-right  { transform: rotateY(90deg) translateZ(23px); }
+  .bd-left   { transform: rotateY(-90deg) translateZ(23px); }
+  .bd-top    { transform: rotateX(90deg) translateZ(23px); }
+  .bd-bottom { transform: rotateX(-90deg) translateZ(23px); }
+
+  .board-die-poly {
+    width: 56px;
+    height: 56px;
+  }
+
+  .bd-poly-val,
+  .bd-cube-face,
+  .bd-coin-face {
+    font-size: 20px;
+  }
+}
 /* FIM DO MODALS.CSS */
