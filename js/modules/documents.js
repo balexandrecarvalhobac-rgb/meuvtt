@@ -22,6 +22,9 @@ import { attachColorPicker } from './colorpicker.js';
 import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin } from './icons.js';
 
 const docImageCache = new Map();
+window.addEventListener('vtt:media-arrived', (e) => {
+  if (e.detail?.id) docImageCache.delete(e.detail.id);
+});
 
 function getDocGridMetrics(grid) {
   const cell = Math.max(24, grid?.size || 70);
