@@ -65,16 +65,19 @@ function hexToRgba(hex, alpha) {
 }
 
 export function hitTestPin(worldX, worldY, pins, zoom) {
-  if (!Array.isArray(pins) || !pins.length) return null;
+  const locals = (pins || []).filter((p) => !p.type || p.type === 'local');
+  if (!locals.length) return null;
   const hitR = getPinWorldRadius(zoom) * 1.25;
-  for (let i = pins.length - 1; i >= 0; i--) {
-    if (Math.hypot(worldX - pins[i].x, worldY - pins[i].y) <= hitR) return pins[i];
+  for (let i = locals.length - 1; i >= 0; i--) {
+    if (Math.hypot(worldX - locals[i].x, worldY - locals[i].y) <= hitR) return locals[i];
   }
   return null;
 }
 
 export function drawPins(ctx, pins, zoom, timeMs, role, onImageReady) {
-  if (!Array.isArray(pins) || !pins.length) return;
+  const locals = (pins || []).filter((p) => !p.type || p.type === 'local');
+  if (!locals.length) return;
+  pins = locals;
   const r = getPinWorldRadius(zoom);
   const t = timeMs / 1000;
 
