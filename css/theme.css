@@ -1,24 +1,41 @@
-:root {
-  --bg-deep: #0b0e14;
-  --bg-surface: #131823;
-  --bg-glass: rgba(18, 24, 36, 0.82);
-  --bg-glass-strong: rgba(20, 27, 41, 0.94);
-  --border-subtle: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(124, 156, 255, 0.38);
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
-  --text-main: #e9eef8;
-  --text-muted: #94a3b8;
-  --accent: #7c9cff;
-  --accent-hover: #9ab3ff;
-  --accent-soft: rgba(124, 156, 255, 0.16);
-  --danger: #f87171;
+:root {
+  --bg-deep: #060911;
+  --bg-surface: #0e1422;
+
+  /* Camadas Glassmorphism */
+  --glass-bg: linear-gradient(145deg, rgba(22, 30, 48, 0.74), rgba(10, 15, 26, 0.64));
+  --glass-bg-strong: linear-gradient(155deg, rgba(24, 33, 54, 0.9), rgba(11, 16, 28, 0.86));
+  --glass-card: rgba(255, 255, 255, 0.038);
+  --glass-card-hover: rgba(255, 255, 255, 0.068);
+
+  /* Bordas e brilhos especulares */
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-specular: rgba(255, 255, 255, 0.18);
+  --border-strong: rgba(129, 140, 248, 0.48);
+
+  /* Tipografia e acentos */
+  --text-main: #eef3ff;
+  --text-muted: #93a4c3;
+  --accent: #818cf8;
+  --accent-bright: #a5b4fc;
+  --accent-cyan: #38bdf8;
+  --accent-soft: rgba(129, 140, 248, 0.18);
+  --accent-glow: rgba(129, 140, 248, 0.35);
+  --danger: #fb7185;
   --success: #34d399;
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --shadow-glass: 0 12px 32px rgba(0, 0, 0, 0.45);
-  --font-ui: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  --shadow-glass:
+    0 18px 42px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --font-ui: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
 }
 
 * {
@@ -36,94 +53,132 @@ body {
   background: var(--bg-deep);
   color: var(--text-main);
   font-family: var(--font-ui);
-  font-size: 14px;
+  font-size: 13.5px;
+  -webkit-font-smoothing: antialiased;
 }
 
 .glass {
-  background: var(--bg-glass);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: var(--glass-bg);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-glass);
 }
 
 button,
 input,
-select {
+select,
+textarea {
   font-family: inherit;
   color: inherit;
 }
 
+select option {
+  background: #101625;
+  color: var(--text-main);
+}
+
+/* Botões refinados */
 .btn {
   border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.055);
   color: var(--text-main);
-  padding: 8px 12px;
+  padding: 8px 13px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-weight: 500;
-  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
 }
 
 .btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.11);
+  border-color: var(--border-specular);
 }
 
 .btn:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .btn-primary {
-  background: var(--accent-soft);
+  background: linear-gradient(135deg, rgba(129, 140, 248, 0.34), rgba(56, 189, 248, 0.22));
   border-color: var(--border-strong);
-  color: #dbe6ff;
+  color: #f4f7ff;
+  box-shadow: 0 4px 16px rgba(129, 140, 248, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .btn-primary:hover {
-  background: rgba(124, 156, 255, 0.28);
+  background: linear-gradient(135deg, rgba(129, 140, 248, 0.48), rgba(56, 189, 248, 0.32));
+  border-color: rgba(165, 180, 252, 0.72);
+  box-shadow: 0 6px 22px rgba(129, 140, 248, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .btn-danger-ghost {
-  color: var(--danger);
-  border-color: rgba(248, 113, 113, 0.3);
+  color: #fda4af;
+  background: rgba(251, 113, 133, 0.07);
+  border-color: rgba(251, 113, 133, 0.28);
 }
 
 .btn-danger-ghost:hover {
-  background: rgba(248, 113, 113, 0.15);
+  background: rgba(251, 113, 133, 0.18);
+  border-color: rgba(251, 113, 133, 0.55);
+  color: #ffe4e6;
 }
 
 .btn-sm {
-  padding: 5px 10px;
+  padding: 5px 11px;
   font-size: 12px;
+  border-radius: 9px;
 }
 
 .icon-btn {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.055);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: 15px;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
 }
 
 .icon-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.13);
+  border-color: var(--border-specular);
 }
 
+.icon-btn:active {
+  transform: scale(0.95);
+}
+
+/* Scrollbar discreta */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.16);
   border-radius: 999px;
 }
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(165, 180, 252, 0.36);
+}
+/* FIM DO THEME.CSS */
