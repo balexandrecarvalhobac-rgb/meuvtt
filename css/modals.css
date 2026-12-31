@@ -736,4 +736,146 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Grade de botões de criação de PIN na barra lateral */
+.pin-add-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+}
+
+.pin-add-grid > .btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+/* Badge do botão de Inventário na barra superior */
+.inv-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+/* Pin Documento e visualização de PNG transparente */
+.doc-avatar {
+  background: var(--rect-bg);
+}
+
+.doc-avatar-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.doc-thumb-checkered {
+  background-image:
+    linear-gradient(45deg, rgba(148, 163, 184, 0.14) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(148, 163, 184, 0.14) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(148, 163, 184, 0.14) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(148, 163, 184, 0.14) 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+}
+
+.doc-thumb-checkered img {
+  object-fit: contain;
+}
+
+.doc-image-stage {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-rect);
+  background: var(--input-bg);
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: zoom-in;
+  overflow: hidden;
+  transition: max-height 0.2s ease;
+}
+
+.doc-image-stage img {
+  max-width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+}
+
+.doc-image-stage.expanded {
+  cursor: zoom-out;
+}
+
+.doc-image-stage.expanded img {
+  max-height: 62vh;
+}
+
+/* Grade de cards do Inventário */
+.inventory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.inventory-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-rect);
+  background: var(--rect-item-bg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+}
+
+.inventory-card:hover {
+  border-color: var(--border-strong);
+  background: var(--rect-item-hover);
+  transform: translateY(-2px);
+}
+
+.inventory-thumb {
+  width: 100%;
+  height: 92px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border-rect);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 4px;
+}
+
+.inventory-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.inv-doc-fallback {
+  font-size: 28px;
+}
+
+.inventory-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.inventory-info strong {
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+@media (max-width: 560px) {
+  .inventory-grid {
+    grid-template-columns: 1fr;
+  }
+}
 /* FIM DO MODALS.CSS */
