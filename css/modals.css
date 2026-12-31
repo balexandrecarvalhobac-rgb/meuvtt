@@ -1856,8 +1856,9 @@ body[data-net-role="guest"] .role-switch {
 .chat-drawer {
   position: absolute;
   top: 10px;
-  bottom: 10px;
-  left: 10px;
+  bottom: 62px;
+  right: 10px;
+  left: auto;
   width: min(320px, calc(100vw - 24px));
   z-index: 420;
   border-radius: var(--radius-lg);
@@ -1868,21 +1869,18 @@ body[data-net-role="guest"] .role-switch {
 }
 
 .chat-drawer.collapsed {
-  transform: translateX(calc(-100% - 14px));
-}
-
-.chat-drawer:not(.collapsed) ~ .coords-hud {
-  left: 342px;
+  transform: translateX(calc(100% + 14px));
 }
 
 .chat-edge-toggle {
   position: absolute;
   top: 16px;
-  right: -42px;
+  left: -42px;
+  right: auto;
   width: 38px;
   height: 54px;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  border-left: none;
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  border-right: none;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1891,7 +1889,7 @@ body[data-net-role="guest"] .role-switch {
   color: var(--text-strong);
   cursor: pointer;
   z-index: 5;
-  box-shadow: 4px 6px 18px rgba(0, 0, 0, 0.26);
+  box-shadow: -4px 6px 18px rgba(0, 0, 0, 0.26);
 }
 
 .chat-edge-toggle:hover {
@@ -1901,7 +1899,8 @@ body[data-net-role="guest"] .role-switch {
 .chat-unread-badge {
   position: absolute;
   top: -6px;
-  right: -6px;
+  left: -6px;
+  right: auto;
   min-width: 19px;
   height: 19px;
   padding: 0 5px;
@@ -2654,13 +2653,10 @@ body[data-net-role="guest"] .role-switch {
 @media (max-width: 640px) {
   .chat-drawer {
     top: 6px;
-    bottom: 6px;
-    left: 6px;
+    bottom: 58px;
+    right: 6px;
+    left: auto;
     width: min(300px, calc(100vw - 48px));
-  }
-
-  .chat-drawer:not(.collapsed) ~ .coords-hud {
-    left: 12px;
   }
 }
 /* FIM DO MODALS.CSS */
