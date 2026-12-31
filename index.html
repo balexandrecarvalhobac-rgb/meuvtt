@@ -28,8 +28,10 @@
         <button id="btn-role-gm" class="role-btn active" data-role="gm">Visão Mestre</button>
         <button id="btn-role-player" class="role-btn" data-role="player">Visão Jogador</button>
       </div>
-      <button id="btn-open-inventory" class="btn btn-secondary btn-sm" title="Abrir Inventário de Documentos">
-        🎒 Inventário <span id="inventory-count-badge" class="inv-badge">0</span>
+        <button id="btn-open-inventory" class="btn btn-secondary btn-sm" title="Abrir Inventário de Documentos">
+        <svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-9z"/><path d="M9 6V4a3 3 0 0 1 6 0v2"/><path d="M4 13h16"/><path d="M9 13v3h6v-3"/></svg>
+        <span>Inventário</span>
+        <span id="inventory-count-badge" class="inv-badge">0</span>
       </button>
       <button id="btn-toggle-theme" class="btn btn-secondary btn-sm theme-toggle-btn" title="Alternar entre Azul & Branco e Preto & Dourado">
         ☾ Escuro
@@ -216,7 +218,6 @@
       showVttError(String(e.reason?.stack || e.reason));
     });
   </script>
-  <script type="module" src="./js/main.js"></script>
-  </script>
+    <script type="module" src="./js/main.js"></script>
 </body>
 </html>
