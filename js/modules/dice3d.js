@@ -1,7 +1,9 @@
 /**
- * Motor WebGL de Dados 3D Reais (Three.js) sobre o tabuleiro.
- * Geometrias poliédricas reais: D2 (moeda), D3 (prisma), D4, D6, D8, D10 (trapezoedro), D12 e D20.
- * Física de arremesso, quique, colisão entre dados, sombra real no mapa e parada com o resultado exato para cima.
+ * Motor WebGL Otimizado de Dados 3D Reais (Three.js) sobre o tabuleiro.
+ * - Atlas único de texturas (1 draw call por dado em D3, D4, D6, D8, D10, D12 e D20).
+ * - Sombra dinâmica leve por dado (elimina o passe extra de shadowMap na GPU).
+ * - Cache total de geometrias, arestas e materiais + zero alocações no loop 60fps.
+ * - Pré-aquecimento silencioso em segundo plano para eliminar a trava da 1ª rolagem.
  */
 
 const THREE_URLS = [
@@ -11,6 +13,8 @@ const THREE_URLS = [
 
 let THREE = null;
 let loadPromise = null;
+let scratchEuler = null;
+let scratchQuat = null;
 
 const engine = {
   host: null,
@@ -18,15 +22,17 @@ const engine = {
   renderer: null,
   scene: null,
   camera: null,
-  floor: null,
   resizeObs: null,
   rafId: null,
   fadeTimer: null,
   clearTimer: null,
   activeDice: [],
   running: false,
+  warmedUp: false,
   geoCache: new Map(),
-  texCache: new Map()
+  matCache: new Map(),
+  shadowGeo: null,
+  shadowMat: null
 };
 
 async function ensureThree() {
@@ -38,6 +44,8 @@ async function ensureThree() {
           const mod = await import(url);
           if (mod && mod.WebGLRenderer) {
             THREE = mod;
+            scratchEuler = new THREE.Euler();
+            scratchQuat = new THREE.Quaternion();
             return THREE;
           }
         } catch {
@@ -61,8 +69,7 @@ function getThemePalette(stateTone) {
       body: '#065f46',
       accent: '#34d399',
       edge: '#6ee7b7',
-      text: '#ecfdf5',
-      rim: '#10b981'
+      text: '#ecfdf5'
     };
   }
   if (stateTone === 'fumble') {
@@ -71,8 +78,7 @@ function getThemePalette(stateTone) {
       body: '#7f1d1d',
       accent: '#f87171',
       edge: '#fca5a5',
-      text: '#fef2f2',
-      rim: '#ef4444'
+      text: '#fef2f2'
     };
   }
   if (stateTone === 'dropped') {
@@ -81,8 +87,7 @@ function getThemePalette(stateTone) {
       body: '#334155',
       accent: '#64748b',
       edge: '#94a3b8',
-      text: '#cbd5e1',
-      rim: '#475569'
+      text: '#cbd5e1'
     };
   }
   if (isLight) {
@@ -91,174 +96,285 @@ function getThemePalette(stateTone) {
       body: '#1d4ed8',
       accent: '#3b82f6',
       edge: '#dbeafe',
-      text: '#ffffff',
-      rim: '#93c5fd'
+      text: '#ffffff'
     };
   }
   return {
     key: 'dark',
     body: '#181a20',
-    accent: '#2a2e39',
+    accent: '#2c313d',
     edge: '#d4a64f',
-    text: '#f8e3a3',
-    rim: '#c89b3c'
+    text: '#f8e3a3'
   };
 }
 
-function createFaceMaterial(label, palette, shapeKind, isDropped) {
-  const cacheKey = palette.key + '|' + shapeKind + '|' + String(label) + '|' + (isDropped ? '1' : '0');
-  if (engine.texCache.has(cacheKey)) {
-    return engine.texCache.get(cacheKey);
-  }
+/**
+ * Gera e armazena em cache 1 único Texture Atlas 5x5 (1024x1024) com os números 1..20 + 1 célula lisa.
+ * Reduz um D20 de 20 draw calls para apenas 1 draw call.
+ */
+function getAtlasMaterial(palette, isDropped) {
+  const key = 'atlas|' + palette.key + '|' + (isDropped ? '1' : '0');
+  if (engine.matCache.has(key)) return engine.matCache.get(key);
 
-  const size = 256;
+  const texSize = 1024;
+  const cols = 5;
+  const cell = texSize / cols;
+
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = texSize;
+  canvas.height = texSize;
   const ctx = canvas.getContext('2d');
 
-  // Gradiente metálico/resina na face
-  const grad = ctx.createRadialGradient(size * 0.36, size * 0.32, 16, size * 0.5, size * 0.5, size * 0.72);
-  grad.addColorStop(0, palette.accent);
-  grad.addColorStop(1, palette.body);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
+  // Preenche fundo base para evitar bordas transparentes em mipmaps
+  ctx.fillStyle = palette.body;
+  ctx.fillRect(0, 0, texSize, texSize);
 
-  // Moldura interna sutil para destaque de cada face
-  if (shapeKind === 'square') {
-    ctx.strokeStyle = palette.edge;
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = 10;
-    ctx.strokeRect(14, 14, size - 28, size - 28);
-    ctx.globalAlpha = 1;
-  } else if (shapeKind === 'coin') {
-    ctx.beginPath();
-    ctx.arc(size / 2, size / 2, size * 0.44, 0, Math.PI * 2);
-    ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 10;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(size / 2, size / 2, size * 0.37, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-  }
+  for (let idx = 0; idx <= 20; idx++) {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const ox = col * cell;
+    const oy = row * cell;
+    const cx = ox + cell * 0.5;
+    const cy = oy + cell * 0.5;
 
-  const textStr = String(label);
-  if (textStr) {
-    const isMulti = textStr.length >= 3;
-    const baseFont =
-      shapeKind === 'square'
-        ? isMulti ? 76 : 112
-        : shapeKind === 'coin'
-        ? 118
-        : shapeKind === 'kite'
-        ? isMulti ? 62 : 82
-        : shapeKind === 'pent'
-        ? isMulti ? 62 : 82
-        : isMulti ? 54 : 74;
+    const grad = ctx.createRadialGradient(
+      ox + cell * 0.36,
+      oy + cell * 0.32,
+      cell * 0.08,
+      cx,
+      cy,
+      cell * 0.72
+    );
+    grad.addColorStop(0, palette.accent);
+    grad.addColorStop(1, palette.body);
+    ctx.fillStyle = grad;
+    ctx.fillRect(ox, oy, cell, cell);
 
-    ctx.font = '900 ' + baseFont + 'px system-ui, -apple-system, Segoe UI, sans-serif';
+    // Célula 20 = face lisa (usada em tampas do D3 e faces neutras de dados custom)
+    if (idx === 20) continue;
+
+    const textStr = String(idx + 1);
+    const fontSize = textStr.length >= 2 ? 70 : 82;
+    ctx.font = '900 ' + fontSize + 'px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
     ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 3;
-    ctx.fillStyle = shapeKind === 'coin' ? '#1c1917' : palette.text;
-    ctx.fillText(textStr, size / 2, size / 2 + 4);
+    ctx.shadowBlur = 7;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = palette.text;
+    ctx.fillText(textStr, cx, cy + 3);
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
 
-    // Sublinhado clássico em 6 e 9 para leitura sem ambiguidade
+    // Sublinhado clássico em 6 e 9
     if (textStr === '6' || textStr === '9') {
-      const barW = baseFont * 0.46;
-      const barY = size / 2 + baseFont * 0.46;
-      ctx.fillStyle = shapeKind === 'coin' ? '#1c1917' : palette.edge;
-      ctx.fillRect(size / 2 - barW / 2, barY, barW, 7);
+      const barW = fontSize * 0.44;
+      const barY = cy + fontSize * 0.44;
+      ctx.fillStyle = palette.edge;
+      ctx.fillRect(cx - barW / 2, barY, barW, 6);
     }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 2;
 
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshPhongMaterial({
     map: tex,
-    roughness: shapeKind === 'coin' ? 0.24 : 0.32,
-    metalness: shapeKind === 'coin' ? 0.65 : 0.24,
+    shininess: 68,
+    specular: new THREE.Color(0x52525b),
     transparent: Boolean(isDropped),
     opacity: isDropped ? 0.52 : 1
   });
 
-  engine.texCache.set(cacheKey, mat);
+  engine.matCache.set(key, mat);
   return mat;
 }
 
 /**
- * Textura específica de D4 clássico (3 números próximos aos vértices do triângulo).
+ * Atlas 2x2 dedicado para D4 (4 faces triangulares em 1 única textura / 1 draw call).
  */
-function createD4FaceMaterial(cornerLabels, cornerUvs, palette, isDropped) {
-  const key = palette.key + '|d4|' + cornerLabels.join(',') + '|' + (isDropped ? '1' : '0');
-  if (engine.texCache.has(key)) return engine.texCache.get(key);
+function getD4AtlasMaterial(faceCornerInfo, palette, isDropped) {
+  const key = 'd4atlas|' + palette.key + '|' + (isDropped ? '1' : '0');
+  if (engine.matCache.has(key)) return engine.matCache.get(key);
 
-  const size = 256;
+  const texSize = 512;
+  const cell = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = texSize;
+  canvas.height = texSize;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = palette.body;
+  ctx.fillRect(0, 0, texSize, texSize);
+
+  faceCornerInfo.forEach((info, fIdx) => {
+    const ox = (fIdx % 2) * cell;
+    const oy = Math.floor(fIdx / 2) * cell;
+    const cx = ox + cell * 0.5;
+    const cy = oy + cell * 0.5;
+
+    const grad = ctx.createRadialGradient(
+      ox + cell * 0.38,
+      oy + cell * 0.34,
+      14,
+      cx,
+      cy,
+      cell * 0.72
+    );
+    grad.addColorStop(0, palette.accent);
+    grad.addColorStop(1, palette.body);
+    ctx.fillStyle = grad;
+    ctx.fillRect(ox, oy, cell, cell);
+
+    for (let i = 0; i < 3; i++) {
+      const cu = info.uvs[i].u;
+      const cv = info.uvs[i].v;
+      const px = ox + (0.04 + cu * 0.92) * cell;
+      const py = oy + (0.04 + (1 - cv) * 0.92) * cell;
+      const dx = px - cx;
+      const dy = py - cy;
+      const tx = cx + dx * 0.58;
+      const ty = cy + dy * 0.58;
+      const ang = Math.atan2(dy, dx) + Math.PI / 2;
+
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(ang);
+      ctx.font = '900 50px system-ui, -apple-system, Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,0.75)';
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = palette.text;
+      ctx.fillText(String(info.labels[i]), 0, 0);
+      ctx.restore();
+    }
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 2;
+
+  const mat = new THREE.MeshPhongMaterial({
+    map: tex,
+    shininess: 68,
+    specular: new THREE.Color(0x52525b),
+    transparent: Boolean(isDropped),
+    opacity: isDropped ? 0.52 : 1
+  });
+
+  engine.matCache.set(key, mat);
+  return mat;
+}
+
+/**
+ * Material leve para moeda D2 ou valor customizado (ex.: D100).
+ */
+function getSingleFaceMaterial(label, palette, isCoin, isDropped) {
+  const key = 'single|' + palette.key + '|' + (isCoin ? 'c' : 'n') + '|' + String(label) + '|' + (isDropped ? '1' : '0');
+  if (engine.matCache.has(key)) return engine.matCache.get(key);
+
+  const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
 
-  const grad = ctx.createRadialGradient(size * 0.38, size * 0.35, 16, size * 0.5, size * 0.5, size * 0.72);
-  grad.addColorStop(0, palette.accent);
-  grad.addColorStop(1, palette.body);
+  const grad = ctx.createRadialGradient(size * 0.36, size * 0.32, 8, size * 0.5, size * 0.5, size * 0.72);
+  grad.addColorStop(0, isCoin ? '#fde047' : palette.accent);
+  grad.addColorStop(1, isCoin ? '#b45309' : palette.body);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  const cx = size * 0.5;
-  const cy = size * 0.5;
-
-  for (let i = 0; i < 3; i++) {
-    const px = cornerUvs[i].u * size;
-    const py = (1 - cornerUvs[i].v) * size;
-    const dx = px - cx;
-    const dy = py - cy;
-    const tx = cx + dx * 0.58;
-    const ty = cy + dy * 0.58;
-    const ang = Math.atan2(dy, dx) + Math.PI / 2;
-
-    ctx.save();
-    ctx.translate(tx, ty);
-    ctx.rotate(ang);
-    ctx.font = '900 54px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,0.75)';
-    ctx.shadowBlur = 7;
-    ctx.fillStyle = palette.text;
-    ctx.fillText(String(cornerLabels[i]), 0, 0);
-    ctx.restore();
+  if (isCoin) {
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, size * 0.44, 0, Math.PI * 2);
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 6;
+    ctx.stroke();
   }
 
+  const txt = String(label);
+  const fSize = isCoin ? 62 : txt.length >= 3 ? 32 : 44;
+  ctx.font = '900 ' + fSize + 'px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,0.68)';
+  ctx.shadowBlur = 5;
+  ctx.fillStyle = isCoin ? '#1c1917' : palette.text;
+  ctx.fillText(txt, size / 2, size / 2 + 2);
+
   const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
 
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshPhongMaterial({
     map: tex,
-    roughness: 0.3,
-    metalness: 0.24,
+    shininess: isCoin ? 110 : 68,
+    specular: new THREE.Color(isCoin ? 0xfef08a : 0x52525b),
     transparent: Boolean(isDropped),
     opacity: isDropped ? 0.52 : 1
   });
 
-  engine.texCache.set(key, mat);
+  engine.matCache.set(key, mat);
   return mat;
 }
 
+function getEdgeLineMaterial(palette, isDropped) {
+  const key = 'edge|' + palette.key + '|' + (isDropped ? '1' : '0');
+  if (engine.matCache.has(key)) return engine.matCache.get(key);
+
+  const mat = new THREE.LineBasicMaterial({
+    color: palette.edge,
+    transparent: true,
+    opacity: isDropped ? 0.3 : 0.68
+  });
+  engine.matCache.set(key, mat);
+  return mat;
+}
+
+function getBlobShadowResources() {
+  if (engine.shadowGeo && engine.shadowMat) {
+    return { geo: engine.shadowGeo, mat: engine.shadowMat };
+  }
+
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.52)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.24)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  engine.shadowGeo = new THREE.PlaneGeometry(2.35, 2.35);
+  engine.shadowGeo.rotateX(-Math.PI / 2);
+  engine.shadowMat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false
+  });
+  return { geo: engine.shadowGeo, mat: engine.shadowMat };
+}
+
+function mapToAtlasUv(cellIdx, lu, lv) {
+  const col = cellIdx % 5;
+  const row = Math.floor(cellIdx / 5);
+  return [
+    (col + 0.04 + lu * 0.92) / 5,
+    1 - (row + 0.04 + (1 - lv) * 0.92) / 5
+  ];
+}
+
 /**
- * Agrupa triângulos coplanares de qualquer geometria convexa em faces com UVs centralizados e bases (T, B, N).
+ * Agrupa faces coplanares de poliedros convexos e já projeta os UVs direto no Atlas 5x5.
  */
-function buildGroupedPolyhedronData(rawGeom, uvPad) {
+function buildPolyhedronAtlasData(rawGeom, uvPad, mode) {
   const geom = rawGeom.index ? rawGeom.toNonIndexed() : rawGeom.clone();
   const posAttr = geom.getAttribute('position');
   const triCount = Math.floor(posAttr.count / 3);
@@ -312,9 +428,9 @@ function buildGroupedPolyhedronData(rawGeom, uvPad) {
   const outGeom = new THREE.BufferGeometry();
   const faces = [];
   let cursor = 0;
+  let face0Count = 0;
 
   groups.forEach((g, faceIdx) => {
-    // Deduplica vértices da face para achar o centro geométrico exato
     const uniq = [];
     const seen = new Set();
     g.tris.forEach((tri) => {
@@ -331,7 +447,6 @@ function buildGroupedPolyhedronData(rawGeom, uvPad) {
     uniq.forEach((v) => center.add(v));
     center.divideScalar(Math.max(1, uniq.length));
 
-    // Base ortonormal (T direita, B cima, N normal externa) com B apontando para um vértice
     const firstDir = uniq[0].clone().sub(center);
     firstDir.addScaledVector(g.N, -firstDir.dot(g.N));
     const B = firstDir.normalize();
@@ -344,7 +459,7 @@ function buildGroupedPolyhedronData(rawGeom, uvPad) {
       if (r > maxR) maxR = r;
     });
 
-    const scale = 2 * maxR * (uvPad || 1.06);
+    const scale = 2 * maxR * (uvPad || 1.08);
     const start = cursor;
 
     g.tris.forEach((tri) => {
@@ -352,14 +467,39 @@ function buildGroupedPolyhedronData(rawGeom, uvPad) {
         positions.push(v.x, v.y, v.z);
         normals.push(g.N.x, g.N.y, g.N.z);
         const d = v.clone().sub(center);
-        uvs.push(0.5 + d.dot(T) / scale, 0.5 + d.dot(B) / scale);
+        const lu = 0.5 + d.dot(T) / scale;
+        const lv = 0.5 + d.dot(B) / scale;
+
+        if (mode === 'd4') {
+          const col = faceIdx % 2;
+          const row = Math.floor(faceIdx / 2);
+          uvs.push((col + 0.04 + lu * 0.92) / 2, 1 - (row + 0.04 + (1 - lv) * 0.92) / 2);
+        } else if (mode === 'custom') {
+          if (faceIdx === 0) {
+            uvs.push(lu, lv);
+          } else {
+            const pair = mapToAtlasUv(20, lu, lv);
+            uvs.push(pair[0], pair[1]);
+          }
+        } else {
+          const pair = mapToAtlasUv(faceIdx, lu, lv);
+          uvs.push(pair[0], pair[1]);
+        }
         cursor += 1;
       });
     });
 
-    outGeom.addGroup(start, cursor - start, faceIdx);
+    if (mode === 'custom' && faceIdx === 0) {
+      face0Count = cursor - start;
+    }
+
     faces.push({ N: g.N.clone(), T, B, center, uniq, scale });
   });
+
+  if (mode === 'custom') {
+    outGeom.addGroup(0, face0Count, 0);
+    outGeom.addGroup(face0Count, cursor - face0Count, 1);
+  }
 
   outGeom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   outGeom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
@@ -367,16 +507,65 @@ function buildGroupedPolyhedronData(rawGeom, uvPad) {
   outGeom.computeBoundingSphere();
   geom.dispose();
 
-  return { geometry: outGeom, faces };
+  const edges = new THREE.EdgesGeometry(outGeom, 12);
+  return { geometry: outGeom, edges, faces };
 }
 
 /**
- * Constrói um D10 real (Trapezoedro Pentagonal com 10 faces em pipa estritamente planas).
+ * D6 em 1 única BufferGeometry mapeada no Atlas 5x5 (1 draw call, faces opostas somam 7).
  */
-function buildD10Data(radius) {
+function buildD6AtlasData(sideLen) {
+  const s = sideLen / 2;
+  const specs = [
+    { value: 1, N: new THREE.Vector3(0, 1, 0),  B: new THREE.Vector3(0, 0, -1), T: new THREE.Vector3(1, 0, 0) },
+    { value: 6, N: new THREE.Vector3(0, -1, 0), B: new THREE.Vector3(0, 0, 1),  T: new THREE.Vector3(1, 0, 0) },
+    { value: 2, N: new THREE.Vector3(1, 0, 0),  B: new THREE.Vector3(0, 1, 0),  T: new THREE.Vector3(0, 0, -1) },
+    { value: 5, N: new THREE.Vector3(-1, 0, 0), B: new THREE.Vector3(0, 1, 0),  T: new THREE.Vector3(0, 0, 1) },
+    { value: 3, N: new THREE.Vector3(0, 0, 1),  B: new THREE.Vector3(0, 1, 0),  T: new THREE.Vector3(1, 0, 0) },
+    { value: 4, N: new THREE.Vector3(0, 0, -1), B: new THREE.Vector3(0, 1, 0),  T: new THREE.Vector3(-1, 0, 0) }
+  ];
+
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+
+  specs.forEach((f) => {
+    const c = f.N.clone().multiplyScalar(s);
+    const v00 = c.clone().addScaledVector(f.T, -s).addScaledVector(f.B, -s);
+    const v10 = c.clone().addScaledVector(f.T, s).addScaledVector(f.B, -s);
+    const v11 = c.clone().addScaledVector(f.T, s).addScaledVector(f.B, s);
+    const v01 = c.clone().addScaledVector(f.T, -s).addScaledVector(f.B, s);
+
+    const verts = [
+      [v00, 0, 0], [v10, 1, 0], [v11, 1, 1],
+      [v00, 0, 0], [v11, 1, 1], [v01, 0, 1]
+    ];
+
+    verts.forEach(([v, lu, lv]) => {
+      positions.push(v.x, v.y, v.z);
+      normals.push(f.N.x, f.N.y, f.N.z);
+      const pair = mapToAtlasUv(f.value - 1, lu, lv);
+      uvs.push(pair[0], pair[1]);
+    });
+  });
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.computeBoundingSphere();
+
+  const edges = new THREE.EdgesGeometry(geometry, 12);
+  return { geometry, edges, faces: specs, restY: s };
+}
+
+/**
+ * D10 Trapezoedro Pentagonal mapeado no Atlas 5x5 (1 draw call).
+ */
+function buildD10AtlasData(radius) {
   const R = radius;
   const H = radius * 1.06;
-  const h = H * 0.105572809; // Razão exata (1 - cos36)/(1 + cos36) para faces 100% planas
+  const h = H * 0.105572809;
 
   const topApex = new THREE.Vector3(0, H, 0);
   const botApex = new THREE.Vector3(0, -H, 0);
@@ -400,11 +589,9 @@ function buildD10Data(radius) {
   const positions = [];
   const normals = [];
   const uvs = [];
-  const geometry = new THREE.BufferGeometry();
   const faces = [];
-  let cursor = 0;
 
-  kites.forEach((kf, idx) => {
+  kites.forEach((kf) => {
     const e1 = new THREE.Vector3().subVectors(kf.sideB, kf.apex);
     const e2 = new THREE.Vector3().subVectors(kf.mid, kf.apex);
     const N = new THREE.Vector3().crossVectors(e1, e2).normalize();
@@ -442,33 +629,35 @@ function buildD10Data(radius) {
           [kf.apex, kf.mid, kf.sideA]
         ];
 
-    const start = cursor;
     tris.forEach((tri) => {
       tri.forEach((v) => {
         positions.push(v.x, v.y, v.z);
         normals.push(N.x, N.y, N.z);
         const d = v.clone().sub(roughCenter);
-        uvs.push(0.5 + d.dot(T) / scale, 0.5 + d.dot(B) / scale);
-        cursor += 1;
+        const lu = 0.5 + d.dot(T) / scale;
+        const lv = 0.5 + d.dot(B) / scale;
+        const pair = mapToAtlasUv(kf.value - 1, lu, lv);
+        uvs.push(pair[0], pair[1]);
       });
     });
 
-    geometry.addGroup(start, cursor - start, idx);
     faces.push({ N, T, B, value: kf.value });
   });
 
+  const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.computeBoundingSphere();
 
-  return { geometry, faces };
+  const edges = new THREE.EdgesGeometry(geometry, 12);
+  return { geometry, edges, faces };
 }
 
 /**
- * Constrói um D3 real em formato de prisma hexagonal de mesa (6 faces laterais: 1,2,3,1,2,3).
+ * D3 Prisma Hexagonal mapeado no Atlas 5x5 (1 draw call).
  */
-function buildD3Data(radius, length) {
+function buildD3AtlasData(radius, length) {
   const halfL = length / 2;
   const ringA = [];
   const ringB = [];
@@ -483,11 +672,8 @@ function buildD3Data(radius, length) {
   const positions = [];
   const normals = [];
   const uvs = [];
-  const geometry = new THREE.BufferGeometry();
   const faces = [];
-  let cursor = 0;
 
-  // 6 faces retangulares laterais
   for (let k = 0; k < 6; k++) {
     const kn = (k + 1) % 6;
     const v0 = ringA[k];
@@ -502,8 +688,7 @@ function buildD3Data(radius, length) {
 
     const e1 = new THREE.Vector3().subVectors(v1, v0);
     const e2 = new THREE.Vector3().subVectors(v2, v0);
-    const triN = new THREE.Vector3().crossVectors(e1, e2);
-    const flip = triN.dot(N) < 0;
+    const flip = new THREE.Vector3().crossVectors(e1, e2).dot(N) < 0;
 
     const tris = flip
       ? [
@@ -516,23 +701,25 @@ function buildD3Data(radius, length) {
         ];
 
     const w = v0.distanceTo(v1);
-    const start = cursor;
+    const val = (k % 3) + 1;
+
     tris.forEach((tri) => {
       tri.forEach((v) => {
         positions.push(v.x, v.y, v.z);
         normals.push(N.x, N.y, N.z);
         const d = v.clone().sub(center);
-        uvs.push(0.5 + d.dot(T) / (w * 1.05), 0.5 + d.dot(B) / (length * 1.05));
-        cursor += 1;
+        const lu = 0.5 + d.dot(T) / (w * 1.05);
+        const lv = 0.5 + d.dot(B) / (length * 1.05);
+        const pair = mapToAtlasUv(val - 1, lu, lv);
+        uvs.push(pair[0], pair[1]);
       });
     });
 
-    geometry.addGroup(start, cursor - start, k);
-    faces.push({ N, T, B, value: (k % 3) + 1 });
+    faces.push({ N, T, B, value: val });
   }
 
-  // Tampas hexagonais nas pontas (material índice 6)
-  const capStart = cursor;
+  // Tampas mapeadas na célula 20 (lisa) do atlas
+  const blankUv = mapToAtlasUv(20, 0.5, 0.5);
   const cA = new THREE.Vector3(0, 0, halfL);
   const cB = new THREE.Vector3(0, 0, -halfL);
   for (let k = 0; k < 6; k++) {
@@ -540,29 +727,25 @@ function buildD3Data(radius, length) {
     [cA, ringA[k], ringA[kn]].forEach((v) => {
       positions.push(v.x, v.y, v.z);
       normals.push(0, 0, 1);
-      uvs.push(0.5, 0.5);
-      cursor += 1;
+      uvs.push(blankUv[0], blankUv[1]);
     });
     [cB, ringB[kn], ringB[k]].forEach((v) => {
       positions.push(v.x, v.y, v.z);
       normals.push(0, 0, -1);
-      uvs.push(0.5, 0.5);
-      cursor += 1;
+      uvs.push(blankUv[0], blankUv[1]);
     });
   }
-  geometry.addGroup(capStart, cursor - capStart, 6);
 
+  const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.computeBoundingSphere();
 
-  return { geometry, faces };
+  const edges = new THREE.EdgesGeometry(geometry, 12);
+  return { geometry, edges, faces, restY: radius * Math.cos(Math.PI / 6) };
 }
 
-/**
- * Calcula a rotação exata (Quaternion) que coloca a face vencedora virada para cima e legível para o jogador.
- */
 function computeFaceUpQuaternion(face, yawRad) {
   const wN = new THREE.Vector3(0, 1, 0);
   const wB = new THREE.Vector3(0, 0, -1);
@@ -578,77 +761,67 @@ function computeFaceUpQuaternion(face, yawRad) {
   return q;
 }
 
-/**
- * Calcula exatamente a altura de repouso (restY) para o sólido encostar na mesa y=0 sem afundar nem flutuar.
- */
-function computeRestY(meshOrGroup, targetQuat) {
+function computeGeometryRestY(geometry, targetQuat) {
   let minY = Infinity;
+  const pos = geometry.getAttribute('position');
+  if (!pos) return 0.7;
   const v = new THREE.Vector3();
-  meshOrGroup.traverse((child) => {
-    if (!child.isMesh || !child.geometry) return;
-    const pos = child.geometry.getAttribute('position');
-    if (!pos) return;
-    child.updateMatrix();
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i);
-      v.applyMatrix4(child.matrix);
-      v.applyQuaternion(targetQuat);
-      if (v.y < minY) minY = v.y;
-    }
-  });
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyQuaternion(targetQuat);
+    if (v.y < minY) minY = v.y;
+  }
   return Number.isFinite(minY) ? -minY : 0.7;
 }
 
-/**
- * Cria um dado 3D completo (malha + arestas + rotação alvo para o valor sorteado).
- */
 function create3DDieObject(dieSpec) {
   const sides = Number(dieSpec.sides) || 20;
   const value = Number(dieSpec.value) || 1;
   const isDropped = dieSpec.kept === false;
   const tone = isDropped ? 'dropped' : dieSpec.crit ? 'crit' : dieSpec.fumble ? 'fumble' : 'normal';
   const palette = getThemePalette(tone);
-  const yawRad = ((Math.random() - 0.5) * 34 * Math.PI) / 180;
+  const yawRad = ((Math.random() - 0.5) * 32 * Math.PI) / 180;
 
   const group = new THREE.Group();
   let targetQuat = new THREE.Quaternion();
-  let edgeGeom = null;
+  let restY = 0.7;
+  let cachedEdges = null;
 
   if (sides === 2) {
-    // D2: Moeda 3D dourada espessa com tampas 1 e 2
-    const coinPalette = {
-      key: 'coin_' + tone,
-      body: '#b45309',
-      accent: '#fde047',
-      edge: '#fef08a',
-      text: '#1c1917',
-      rim: '#facc15'
-    };
-    const r = 0.72;
-    const h = 0.16;
-    const bodyGeo = new THREE.CylinderGeometry(r, r, h, 36, 1, true);
-    const rimMat = new THREE.MeshStandardMaterial({
-      color: isDropped ? 0x64748b : 0xd4a64f,
-      roughness: 0.25,
-      metalness: 0.78,
-      transparent: isDropped,
-      opacity: isDropped ? 0.52 : 1
-    });
-    const bodyMesh = new THREE.Mesh(bodyGeo, rimMat);
-    bodyMesh.castShadow = true;
-    group.add(bodyMesh);
+    let cached = engine.geoCache.get('d2');
+    if (!cached) {
+      const r = 0.72;
+      const h = 0.16;
+      cached = {
+        bodyGeo: new THREE.CylinderGeometry(r, r, h, 28, 1, true),
+        capGeo: new THREE.CircleGeometry(r, 28),
+        h
+      };
+      engine.geoCache.set('d2', cached);
+    }
 
-    const capGeo = new THREE.CircleGeometry(r, 36);
-    const topCap = new THREE.Mesh(capGeo, createFaceMaterial('1', coinPalette, 'coin', isDropped));
+    const rimKey = 'coinRim|' + (isDropped ? '1' : '0');
+    let rimMat = engine.matCache.get(rimKey);
+    if (!rimMat) {
+      rimMat = new THREE.MeshPhongMaterial({
+        color: isDropped ? 0x64748b : 0xd4a64f,
+        shininess: 100,
+        specular: new THREE.Color(0xfef08a),
+        transparent: isDropped,
+        opacity: isDropped ? 0.52 : 1
+      });
+      engine.matCache.set(rimKey, rimMat);
+    }
+
+    group.add(new THREE.Mesh(cached.bodyGeo, rimMat));
+
+    const topCap = new THREE.Mesh(cached.capGeo, getSingleFaceMaterial('1', palette, true, isDropped));
     topCap.rotation.x = -Math.PI / 2;
-    topCap.position.y = h / 2 + 0.002;
-    topCap.castShadow = true;
+    topCap.position.y = cached.h / 2 + 0.002;
     group.add(topCap);
 
-    const botCap = new THREE.Mesh(capGeo, createFaceMaterial('2', coinPalette, 'coin', isDropped));
+    const botCap = new THREE.Mesh(cached.capGeo, getSingleFaceMaterial('2', palette, true, isDropped));
     botCap.rotation.x = Math.PI / 2;
-    botCap.position.y = -h / 2 - 0.002;
-    botCap.castShadow = true;
+    botCap.position.y = -cached.h / 2 - 0.002;
     group.add(botCap);
 
     const face =
@@ -656,39 +829,26 @@ function create3DDieObject(dieSpec) {
         ? { N: new THREE.Vector3(0, 1, 0), B: new THREE.Vector3(0, 0, -1), T: new THREE.Vector3(1, 0, 0) }
         : { N: new THREE.Vector3(0, -1, 0), B: new THREE.Vector3(0, 0, 1), T: new THREE.Vector3(1, 0, 0) };
     targetQuat = computeFaceUpQuaternion(face, yawRad);
+    restY = cached.h / 2;
   } else if (sides === 3) {
-    // D3: Prisma hexagonal 3D de mesa
     let cached = engine.geoCache.get('d3');
     if (!cached) {
-      cached = buildD3Data(0.62, 1.24);
+      cached = buildD3AtlasData(0.62, 1.24);
       engine.geoCache.set('d3', cached);
     }
-    const mats = cached.faces.map((f) => createFaceMaterial(f.value, palette, 'square', isDropped));
-    mats.push(
-      new THREE.MeshStandardMaterial({
-        color: palette.body,
-        roughness: 0.35,
-        metalness: 0.3,
-        transparent: isDropped,
-        opacity: isDropped ? 0.52 : 1
-      })
-    );
-    const mesh = new THREE.Mesh(cached.geometry, mats);
-    mesh.castShadow = true;
-    group.add(mesh);
-    edgeGeom = cached.geometry;
+    group.add(new THREE.Mesh(cached.geometry, getAtlasMaterial(palette, isDropped)));
+    cachedEdges = cached.edges;
 
     const targetFace = cached.faces.find((f) => f.value === value) || cached.faces[0];
     targetQuat = computeFaceUpQuaternion(targetFace, yawRad);
+    restY = cached.restY;
   } else if (sides === 4) {
-    // D4: Tetraedro clássico (vértice vencedor aponta para cima com o número no topo das 3 faces visíveis)
     let cached = engine.geoCache.get('d4');
     if (!cached) {
       const raw = new THREE.TetrahedronGeometry(0.95, 0);
-      const data = buildGroupedPolyhedronData(raw, 1.02);
+      const data = buildPolyhedronAtlasData(raw, 1.02, 'd4');
       raw.dispose();
 
-      // Identifica os 4 vértices únicos do tetraedro e atribui 1, 2, 3, 4
       const verts = [];
       const seen = new Set();
       data.faces.forEach((f) => {
@@ -716,27 +876,24 @@ function create3DDieObject(dieSpec) {
           });
           labels.push(bestIdx + 1);
           const rel = v.clone().sub(f.center);
-          uvs.push({
-            u: 0.5 + rel.dot(f.T) / f.scale,
-            v: 0.5 + rel.dot(f.B) / f.scale
-          });
+          uvs.push({ u: 0.5 + rel.dot(f.T) / f.scale, v: 0.5 + rel.dot(f.B) / f.scale });
         });
         return { labels, uvs };
       });
 
-      cached = { geometry: data.geometry, faces: data.faces, verts, faceCornerInfo };
+      cached = {
+        geometry: data.geometry,
+        edges: data.edges,
+        verts,
+        faceCornerInfo,
+        restY: null
+      };
       engine.geoCache.set('d4', cached);
     }
 
-    const mats = cached.faceCornerInfo.map((info) =>
-      createD4FaceMaterial(info.labels, info.uvs, palette, isDropped)
-    );
-    const mesh = new THREE.Mesh(cached.geometry, mats);
-    mesh.castShadow = true;
-    group.add(mesh);
-    edgeGeom = cached.geometry;
+    group.add(new THREE.Mesh(cached.geometry, getD4AtlasMaterial(cached.faceCornerInfo, palette, isDropped)));
+    cachedEdges = cached.edges;
 
-    // Alinha o vértice vencedor (1..4) para cima (+Y) e uma das 3 faces visíveis de frente para o jogador (+Z)
     const winIdx = Math.max(0, Math.min(3, value - 1));
     const apexDir = cached.verts[winIdx].clone().normalize();
     const otherVert = cached.verts[(winIdx + 1) % 4].clone();
@@ -747,120 +904,110 @@ function create3DDieObject(dieSpec) {
       T: new THREE.Vector3().crossVectors(proj, apexDir).normalize()
     };
     targetQuat = computeFaceUpQuaternion(faceLike, yawRad);
+    if (cached.restY === null) cached.restY = computeGeometryRestY(cached.geometry, targetQuat);
+    restY = cached.restY;
   } else if (sides === 6) {
-    // D6: Cubo 3D com faces opostas somando 7
-    let geo = engine.geoCache.get('d6');
-    if (!geo) {
-      geo = new THREE.BoxGeometry(1.12, 1.12, 1.12);
-      engine.geoCache.set('d6', geo);
-    }
-    const faceSpecs = [
-      { value: 2, N: new THREE.Vector3(1, 0, 0),  B: new THREE.Vector3(0, 1, 0),  T: new THREE.Vector3(0, 0, -1) },
-      { value: 5, N: new THREE.Vector3(-1, 0, 0), B: new THREE.Vector3(0, 1, 0),  T: new THREE.Vector3(0, 0, 1) },
-      { value: 1, N: new THREE.Vector3(0, 1, 0),  B: new THREE.Vector3(0, 0, -1), T: new THREE.Vector3(1, 0, 0) },
-      { value: 6, N: new THREE.Vector3(0, -1, 0), B: new THREE.Vector3(0, 0, 1),  T: new THREE.Vector3(1, 0, 0) },
-      { value: 3, N: new THREE.Vector3(0, 0, 1),  B: new THREE.Vector3(0, 1, 0),  T: new THREE.Vector3(1, 0, 0) },
-      { value: 4, N: new THREE.Vector3(0, 0, -1), B: new THREE.Vector3(0, 1, 0),  T: new THREE.Vector3(-1, 0, 0) }
-    ];
-    const mats = faceSpecs.map((f) => createFaceMaterial(f.value, palette, 'square', isDropped));
-    const mesh = new THREE.Mesh(geo, mats);
-    mesh.castShadow = true;
-    group.add(mesh);
-    edgeGeom = geo;
-
-    const targetFace = faceSpecs.find((f) => f.value === value) || faceSpecs[0];
-    targetQuat = computeFaceUpQuaternion(targetFace, yawRad);
-  } else if (sides === 8) {
-    // D8: Octaedro 3D real
-    let cached = engine.geoCache.get('d8');
+    let cached = engine.geoCache.get('d6');
     if (!cached) {
-      const raw = new THREE.OctahedronGeometry(0.86, 0);
-      cached = buildGroupedPolyhedronData(raw, 1.08);
-      raw.dispose();
-      engine.geoCache.set('d8', cached);
+      cached = buildD6AtlasData(1.12);
+      engine.geoCache.set('d6', cached);
     }
-    const mats = cached.faces.map((_, idx) => createFaceMaterial(idx + 1, palette, 'tri', isDropped));
-    const mesh = new THREE.Mesh(cached.geometry, mats);
-    mesh.castShadow = true;
-    group.add(mesh);
-    edgeGeom = cached.geometry;
-
-    const targetFace = cached.faces[Math.max(0, Math.min(7, value - 1))];
-    targetQuat = computeFaceUpQuaternion(targetFace, yawRad);
-  } else if (sides === 10) {
-    // D10: Trapezoedro Pentagonal 3D real
-    let cached = engine.geoCache.get('d10');
-    if (!cached) {
-      cached = buildD10Data(0.84);
-      engine.geoCache.set('d10', cached);
-    }
-    const mats = cached.faces.map((f) => createFaceMaterial(f.value, palette, 'kite', isDropped));
-    const mesh = new THREE.Mesh(cached.geometry, mats);
-    mesh.castShadow = true;
-    group.add(mesh);
-    edgeGeom = cached.geometry;
+    group.add(new THREE.Mesh(cached.geometry, getAtlasMaterial(palette, isDropped)));
+    cachedEdges = cached.edges;
 
     const targetFace = cached.faces.find((f) => f.value === value) || cached.faces[0];
     targetQuat = computeFaceUpQuaternion(targetFace, yawRad);
+    restY = cached.restY;
+  } else if (sides === 8) {
+    let cached = engine.geoCache.get('d8');
+    if (!cached) {
+      const raw = new THREE.OctahedronGeometry(0.86, 0);
+      cached = buildPolyhedronAtlasData(raw, 1.08, 'atlas');
+      raw.dispose();
+      cached.restY = null;
+      engine.geoCache.set('d8', cached);
+    }
+    group.add(new THREE.Mesh(cached.geometry, getAtlasMaterial(palette, isDropped)));
+    cachedEdges = cached.edges;
+
+    const targetFace = cached.faces[Math.max(0, Math.min(7, value - 1))];
+    targetQuat = computeFaceUpQuaternion(targetFace, yawRad);
+    if (cached.restY === null) cached.restY = computeGeometryRestY(cached.geometry, targetQuat);
+    restY = cached.restY;
+  } else if (sides === 10) {
+    let cached = engine.geoCache.get('d10');
+    if (!cached) {
+      cached = buildD10AtlasData(0.84);
+      cached.restY = null;
+      engine.geoCache.set('d10', cached);
+    }
+    group.add(new THREE.Mesh(cached.geometry, getAtlasMaterial(palette, isDropped)));
+    cachedEdges = cached.edges;
+
+    const targetFace = cached.faces.find((f) => f.value === value) || cached.faces[0];
+    targetQuat = computeFaceUpQuaternion(targetFace, yawRad);
+    if (cached.restY === null) cached.restY = computeGeometryRestY(cached.geometry, targetQuat);
+    restY = cached.restY;
   } else if (sides === 12) {
-    // D12: Dodecaedro 3D real (12 faces pentagonais)
     let cached = engine.geoCache.get('d12');
     if (!cached) {
       const raw = new THREE.DodecahedronGeometry(0.84, 0);
-      cached = buildGroupedPolyhedronData(raw, 1.08);
+      cached = buildPolyhedronAtlasData(raw, 1.08, 'atlas');
       raw.dispose();
+      cached.restY = null;
       engine.geoCache.set('d12', cached);
     }
-    const mats = cached.faces.map((_, idx) => createFaceMaterial(idx + 1, palette, 'pent', isDropped));
-    const mesh = new THREE.Mesh(cached.geometry, mats);
-    mesh.castShadow = true;
-    group.add(mesh);
-    edgeGeom = cached.geometry;
+    group.add(new THREE.Mesh(cached.geometry, getAtlasMaterial(palette, isDropped)));
+    cachedEdges = cached.edges;
 
     const targetFace = cached.faces[Math.max(0, Math.min(11, value - 1))];
     targetQuat = computeFaceUpQuaternion(targetFace, yawRad);
-  } else {
-    // D20 (e dados livres como D100, D50): Icosaedro 3D real (20 faces triangulares)
+    if (cached.restY === null) cached.restY = computeGeometryRestY(cached.geometry, targetQuat);
+    restY = cached.restY;
+  } else if (sides === 20) {
     let cached = engine.geoCache.get('d20');
     if (!cached) {
       const raw = new THREE.IcosahedronGeometry(0.86, 0);
-      cached = buildGroupedPolyhedronData(raw, 1.08);
+      cached = buildPolyhedronAtlasData(raw, 1.08, 'atlas');
       raw.dispose();
+      cached.restY = null;
       engine.geoCache.set('d20', cached);
     }
-    const isStandard20 = sides === 20;
-    const winFaceIdx = isStandard20 ? Math.max(0, Math.min(19, value - 1)) : 0;
-    const mats = cached.faces.map((_, idx) => {
-      const lbl = isStandard20
-        ? idx + 1
-        : idx === 0
-        ? value
-        : Math.max(1, ((value + idx * 7) % sides) + 1);
-      return createFaceMaterial(lbl, palette, 'tri', isDropped);
-    });
-    const mesh = new THREE.Mesh(cached.geometry, mats);
-    mesh.castShadow = true;
-    group.add(mesh);
-    edgeGeom = cached.geometry;
+    group.add(new THREE.Mesh(cached.geometry, getAtlasMaterial(palette, isDropped)));
+    cachedEdges = cached.edges;
 
-    const targetFace = cached.faces[winFaceIdx];
+    const targetFace = cached.faces[Math.max(0, Math.min(19, value - 1))];
     targetQuat = computeFaceUpQuaternion(targetFace, yawRad);
+    if (cached.restY === null) cached.restY = computeGeometryRestY(cached.geometry, targetQuat);
+    restY = cached.restY;
+  } else {
+    // Dados livres (D100, D50, etc.): apenas 2 draw calls (face vencedora + corpo liso)
+    let cached = engine.geoCache.get('dCustom');
+    if (!cached) {
+      const raw = new THREE.IcosahedronGeometry(0.86, 0);
+      cached = buildPolyhedronAtlasData(raw, 1.08, 'custom');
+      raw.dispose();
+      cached.restY = null;
+      engine.geoCache.set('dCustom', cached);
+    }
+    const mats = [
+      getSingleFaceMaterial(value, palette, false, isDropped),
+      getAtlasMaterial(palette, isDropped)
+    ];
+    group.add(new THREE.Mesh(cached.geometry, mats));
+    cachedEdges = cached.edges;
+
+    targetQuat = computeFaceUpQuaternion(cached.faces[0], yawRad);
+    if (cached.restY === null) cached.restY = computeGeometryRestY(cached.geometry, targetQuat);
+    restY = cached.restY;
   }
 
-  // Arestas brilhantes para ressaltar o volume 3D sobre qualquer mapa
-  if (edgeGeom) {
-    const edges = new THREE.EdgesGeometry(edgeGeom, 12);
-    const lineMat = new THREE.LineBasicMaterial({
-      color: palette.edge,
-      transparent: true,
-      opacity: isDropped ? 0.35 : 0.72
-    });
-    const wire = new THREE.LineSegments(edges, lineMat);
+  if (cachedEdges) {
+    const wire = new THREE.LineSegments(cachedEdges, getEdgeLineMaterial(palette, isDropped));
     wire.scale.setScalar(1.004);
     group.add(wire);
   }
 
-  const restY = computeRestY(group, targetQuat);
   return { group, targetQuat, restY };
 }
 
@@ -878,16 +1025,22 @@ function initWebGLStage() {
 
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      depth: true,
+      stencil: false,
+      powerPreference: 'high-performance'
+    });
   } catch {
     wrapper.remove();
     engine.wrapper = null;
     return false;
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const maxDpr = window.innerWidth <= 900 ? 1.25 : 1.5;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+  renderer.shadowMap.enabled = false;
   renderer.setClearColor(0x000000, 0);
   renderer.domElement.className = 'board-dice-3d-canvas';
   wrapper.appendChild(renderer.domElement);
@@ -896,43 +1049,21 @@ function initWebGLStage() {
   const scene = new THREE.Scene();
   engine.scene = scene;
 
-  // Câmera de mesa levemente inclinada (mostra o volume 3D real e lê perfeitamente a face superior)
-  const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 80);
+  const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 60);
   camera.position.set(0, 14.5, 4.4);
   camera.lookAt(0, 0, 0.15);
   engine.camera = camera;
 
-  // Iluminação 3D de estúdio
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x334155, 1.05);
-  scene.add(hemi);
+  // Iluminação leve e limpa (sem custo de shadowMap)
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.15));
 
-  const keyLight = new THREE.DirectionalLight(0xfff7e6, 1.55);
+  const keyLight = new THREE.DirectionalLight(0xfff7e6, 1.45);
   keyLight.position.set(5, 16, 7);
-  keyLight.castShadow = true;
-  keyLight.shadow.mapSize.width = 1024;
-  keyLight.shadow.mapSize.height = 1024;
-  keyLight.shadow.camera.near = 2;
-  keyLight.shadow.camera.far = 36;
-  keyLight.shadow.camera.left = -10;
-  keyLight.shadow.camera.right = 10;
-  keyLight.shadow.camera.top = 10;
-  keyLight.shadow.camera.bottom = -10;
-  keyLight.shadow.bias = -0.001;
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.72);
+  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.68);
   rimLight.position.set(-7, 9, -6);
   scene.add(rimLight);
-
-  // Chão invisível que recebe a sombra 3D real direto em cima do mapa
-  const floorGeo = new THREE.PlaneGeometry(40, 40);
-  const floorMat = new THREE.ShadowMaterial({ opacity: 0.42 });
-  const floor = new THREE.Mesh(floorGeo, floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = 0;
-  floor.receiveShadow = true;
-  scene.add(floor);
-  engine.floor = floor;
 
   const resize = () => {
     const w = Math.max(1, host.clientWidth || window.innerWidth);
@@ -948,10 +1079,26 @@ function initWebGLStage() {
   return true;
 }
 
+/**
+ * Pré-aquece o Three.js, o Atlas de texturas e os shaders em segundo plano para a 1ª rolagem ser instantânea.
+ */
+export async function preloadDice3D() {
+  if (engine.warmedUp) return;
+  const lib = await ensureThree();
+  if (!lib) return;
+  if (!initWebGLStage()) return;
+  engine.warmedUp = true;
+
+  getAtlasMaterial(getThemePalette('normal'), false);
+  getBlobShadowResources();
+  engine.renderer.compile(engine.scene, engine.camera);
+}
+
 function clearActiveDice() {
   if (!engine.scene) return;
   for (const item of engine.activeDice) {
     engine.scene.remove(item.group);
+    if (item.shadow) engine.scene.remove(item.shadow);
   }
   engine.activeDice = [];
   if (engine.wrapper) {
@@ -971,31 +1118,34 @@ function stopLoop() {
 function startPhysicsLoop() {
   stopLoop();
   engine.running = true;
-  let prevTime = performance.now();
+  let prevTime = 0;
 
   const step = (now) => {
     if (!engine.running) return;
+    if (!prevTime) prevTime = now;
     const dt = Math.min(0.032, Math.max(0.004, (now - prevTime) / 1000));
     prevTime = now;
 
     const gravity = -34;
     let allSettled = true;
 
-    for (const d of engine.activeDice) {
+    for (let idx = 0; idx < engine.activeDice.length; idx++) {
+      const d = engine.activeDice[idx];
       d.elapsed += dt;
       if (d.elapsed < d.delay) {
         d.group.visible = false;
+        if (d.shadow) d.shadow.visible = false;
         allSettled = false;
         continue;
       }
       d.group.visible = true;
+      if (d.shadow) d.shadow.visible = true;
 
       const t = d.elapsed - d.delay;
 
       if (t < d.settleTime) {
         allSettled = false;
 
-        // Física vertical (gravidade + quique realista na mesa)
         d.vy += gravity * dt;
         d.pos.y += d.vy * dt;
         if (d.pos.y <= d.restY) {
@@ -1010,7 +1160,6 @@ function startPhysicsLoop() {
           }
         }
 
-        // Movimento horizontal + frenagem suave rumo ao centro do cenário
         const progress = Math.min(1, t / d.settleTime);
         if (progress < 0.62) {
           d.pos.x += d.vx * dt;
@@ -1024,17 +1173,15 @@ function startPhysicsLoop() {
           d.pos.z += (d.targetZ - d.pos.z) * pull;
         }
 
-        // Giro 3D livre no início, desacelerando e alinhando exatamente a face vencedora para cima
         const spinFactor = Math.max(0, 1 - progress * 1.18);
         if (spinFactor > 0.01) {
-          const stepQ = new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(
-              d.angVel.x * dt * spinFactor,
-              d.angVel.y * dt * spinFactor,
-              d.angVel.z * dt * spinFactor
-            )
+          scratchEuler.set(
+            d.angVel.x * dt * spinFactor,
+            d.angVel.y * dt * spinFactor,
+            d.angVel.z * dt * spinFactor
           );
-          d.group.quaternion.premultiply(stepQ);
+          scratchQuat.setFromEuler(scratchEuler);
+          d.group.quaternion.premultiply(scratchQuat);
         }
 
         if (progress > 0.42) {
@@ -1043,15 +1190,22 @@ function startPhysicsLoop() {
           d.group.quaternion.slerp(d.targetQuat, slerpAlpha);
         }
       } else {
-        // Pousado: trava exata no resultado para cima
         d.pos.set(d.targetX, d.restY, d.targetZ);
         d.group.quaternion.copy(d.targetQuat);
       }
 
       d.group.position.copy(d.pos);
+
+      // Atualiza sombra leve conforme a altura do quique
+      if (d.shadow) {
+        const h = Math.max(0, d.pos.y - d.restY);
+        const sScale = Math.max(0.55, 1.0 - h * 0.1);
+        d.shadow.scale.setScalar(sScale);
+        d.shadow.position.set(d.pos.x + h * 0.14, 0.01, d.pos.z + h * 0.14);
+      }
     }
 
-    // Colisão leve entre dados no plano XZ durante o rolamento para nunca entrarem um no outro
+    // Separação suave entre dados para não sobrepor
     const minDist = 1.65;
     for (let i = 0; i < engine.activeDice.length; i++) {
       const a = engine.activeDice[i];
@@ -1091,7 +1245,6 @@ function startPhysicsLoop() {
 
 /**
  * Arremessa os dados 3D reais pelo cenário, parando no centro com os resultados para cima.
- * Retorna true se o motor WebGL 3D executou, ou false para permitir fallback CSS.
  */
 export async function rollDiceOnBoard3D(visualDice = [], entry = null) {
   if (!visualDice.length) return false;
@@ -1106,6 +1259,7 @@ export async function rollDiceOnBoard3D(visualDice = [], entry = null) {
 
   engine.wrapper.classList.remove('hidden', 'fading-out');
 
+  const shadowRes = getBlobShadowResources();
   const maxShow = 10;
   const shown = visualDice.slice(0, maxShow);
   const overflow = visualDice.length - shown.length;
@@ -1130,7 +1284,6 @@ export async function rollDiceOnBoard3D(visualDice = [], entry = null) {
     const startY = 3.2 + Math.random() * 1.8;
     const startZ = 2.2 + (Math.random() - 0.5) * 2.4;
 
-    // Velocidade inicial mirando o ponto de pouso no centro do cenário
     const vx = (targetX - startX) * 1.75;
     const vz = (targetZ - startZ) * 1.65;
     const vy = 3.6 + Math.random() * 2.2;
@@ -1144,8 +1297,14 @@ export async function rollDiceOnBoard3D(visualDice = [], entry = null) {
     group.visible = false;
     engine.scene.add(group);
 
+    const shadow = new THREE.Mesh(shadowRes.geo, shadowRes.mat);
+    shadow.position.set(startX, 0.01, startZ);
+    shadow.visible = false;
+    engine.scene.add(shadow);
+
     engine.activeDice.push({
       group,
+      shadow,
       pos: new THREE.Vector3(startX, startY, startZ),
       vx,
       vy,
@@ -1159,13 +1318,12 @@ export async function rollDiceOnBoard3D(visualDice = [], entry = null) {
       targetZ,
       restY,
       targetQuat,
-      delay: i * 0.065,
+      delay: i * 0.06,
       elapsed: 0,
-      settleTime: 1.28 + Math.random() * 0.14
+      settleTime: 1.24 + Math.random() * 0.14
     });
   });
 
-  // Banner discreto com o total logo abaixo dos dados 3D no centro do cenário
   if (entry) {
     const banner = document.createElement('div');
     const bannerTone = entry.hasCrit ? ' crit' : entry.hasFumble ? ' fumble' : '';
@@ -1203,7 +1361,6 @@ export async function rollDiceOnBoard3D(visualDice = [], entry = null) {
 
   startPhysicsLoop();
 
-  // Fica visível sobre o mapa por 4,2s após o arremesso e some suavemente liberando a GPU
   engine.fadeTimer = setTimeout(() => {
     if (engine.wrapper) engine.wrapper.classList.add('fading-out');
   }, 4200);
