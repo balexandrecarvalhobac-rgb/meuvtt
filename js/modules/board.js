@@ -7,6 +7,7 @@ import { state, getActiveScene, setSelectedPin } from '../core/state.js';
 import { getMediaRecord } from '../core/storage.js';
 import { drawGrid, drawCellHighlight, worldToCell } from './grid.js';
 import { drawPins, hitTestPin, hasAnimatedPins } from './pins.js';
+import { drawDocumentPins, hitTestDocumentPin } from './documents.js';
 import {
   drawNpcPins,
   hitTestNpcPin,
@@ -114,8 +115,9 @@ export class BoardEngine {
       if (this.activePointers.size === 1 && scene) {
         const world = this.screenToWorld(pos.x, pos.y);
         const hitNpc = hitTestNpcPin(world.x, world.y, scene);
-        const hitLocal = hitNpc ? null : hitTestPin(world.x, world.y, scene.pins, this.camera.zoom);
-        const hit = hitNpc || hitLocal;
+        const hitDoc = hitNpc ? null : hitTestDocumentPin(world.x, world.y, scene, this.camera.zoom);
+        const hitLocal = (hitNpc || hitDoc) ? null : hitTestPin(world.x, world.y, scene.pins, this.camera.zoom);
+        const hit = hitNpc || hitDoc || hitLocal;
 
         if (hit) {
           this.pointerPinState = {
@@ -428,6 +430,9 @@ export class BoardEngine {
       state.role,
       () => this.requestRender()
     );
+
+    // 6.5. Camada de PINs Documento
+    drawDocumentPins(ctx, scene, this.camera.zoom, state.role);
 
     // 7. Camada de PINs Personagens / NPCs / Inimigos
     drawNpcPins(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
