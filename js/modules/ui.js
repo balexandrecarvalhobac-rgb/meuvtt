@@ -14,6 +14,7 @@ import {
   updateActiveGrid,
   updatePin,
   setSelectedPin,
+  canPinBeHidden,
   nextCombatTurn,
   clearCombat,
   getSerializableProject,
@@ -446,8 +447,9 @@ export function initUI(board) {
             </div>
           `;
           item.querySelector('.pin-dot-swatch').style.background = pin.color || '#ef4444';
+          const hiddenMark = canPinBeHidden(pin) && pin.hidden ? '🙈 ' : '';
           item.querySelector('.scene-item-name').textContent =
-            `${pin.recruited ? '★ ' : ''}${pin.name} (${pin.hp}/${pin.maxHp})`;
+            `${hiddenMark}${pin.recruited ? '★ ' : ''}${pin.name} (${pin.hp}/${pin.maxHp})`;
 
           item.onclick = () => {
             setSelectedPin(pin.id);
@@ -466,7 +468,7 @@ export function initUI(board) {
             </div>
           `;
           item.querySelector('.pin-dot-swatch').style.background = pin.color || '#d4a64f';
-          item.querySelector('.scene-item-name').textContent = `📄 ${pin.name}`;
+          item.querySelector('.scene-item-name').textContent = `${pin.hidden ? '🙈 ' : ''}📄 ${pin.name}`;
 
           item.onclick = () => openDocumentViewer({ pin, sceneId: scene.id, board });
           item.querySelector('.btn-edit-pin').onclick = (ev) => {
@@ -485,7 +487,7 @@ export function initUI(board) {
           `;
           item.querySelector('.pin-dot-swatch').style.background = pin.color || '#7c9cff';
           item.querySelector('.scene-item-name').textContent =
-            (pin.password ? '🔑 ' : '') + pin.name;
+            (pin.hidden ? '🙈 ' : '') + (pin.password ? '🔑 ' : '') + pin.name;
 
           item.onclick = () => openPinViewer({ pin, sceneId: scene.id, board });
 
@@ -609,6 +611,15 @@ export function initUI(board) {
       savedAccordions[key] = nextOpen;
       localStorage.setItem('vtt_sidebar_accordions', JSON.stringify(savedAccordions));
     };
+  });
+
+    // Conecta o botão "Abrir" da barra flutuante a qualquer tipo de PIN
+  window.addEventListener('vtt:open-pin', (ev) => {
+    const { pin, sceneId } = ev.detail || {};
+    if (!pin || !sceneId) return;
+    if (pin.type === 'npc') openNpcViewer({ pin, sceneId, board });
+    else if (pin.type === 'document') openDocumentViewer({ pin, sceneId, board });
+    else openPinViewer({ pin, sceneId, board });
   });
 
   return { syncUI, syncPlacementUI };
