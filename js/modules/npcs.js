@@ -418,7 +418,9 @@ export function triggerMacroRoll(pinName, macro) {
   const pieces = [];
   if (atk) pieces.push(`Rolagem: ${atk.total} (${atk.detail})`);
   if (dmg) pieces.push(`Dano/Efeito: ${dmg.total} (${dmg.detail})`);
-  showToast(`🎲 ${pinName} • ${macro.name} → ${pieces.join(' | ')}`);
+    const msg = `${pinName} • ${macro.name} → ${pieces.join(' | ')}`;
+  showToast(msg);
+  window.dispatchEvent(new CustomEvent('vtt:dice-roll', { detail: { text: msg } }));
 }
 
 /**
