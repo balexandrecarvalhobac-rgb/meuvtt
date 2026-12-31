@@ -4,8 +4,10 @@
  */
 
 import {
+  state,
   getActiveScene,
   movePin,
+  setSelectedPin,
   hydrateProject,
   subscribe,
   getSerializableProject
@@ -18,6 +20,7 @@ import {
 import { BoardEngine } from './modules/board.js';
 import { initUI, showToast } from './modules/ui.js';
 import { openPinViewer, openPinEditor } from './modules/pins.js';
+import { openNpcViewer, openNpcEditor } from './modules/npcs.js';
 
 let saveTimer = null;
 
@@ -46,16 +49,32 @@ async function bootstrap() {
         ? `Célula: Col ${cell.col}, Lin ${cell.row}`
         : 'Célula: —';
     },
-    onPlacePin: (_mode, worldPos) => {
-      if (ui) ui.syncPlacementUI(false);
+        onPlacePin: (mode, worldPos) => {
+      if (ui) ui.syncPlacementUI(null);
       const scene = getActiveScene();
       if (!scene) return;
-      openPinEditor({ mode: 'create', sceneId: scene.id, position: worldPos, board });
+      if (mode === 'npc') {
+        openNpcEditor({ mode: 'create', sceneId: scene.id, position: worldPos, board });
+      } else {
+        openPinEditor({ mode: 'create', sceneId: scene.id, position: worldPos, board });
+      }
     },
     onPinClick: (pin) => {
       const scene = getActiveScene();
       if (!scene) return;
-      openPinViewer({ pin, sceneId: scene.id, board });
+      if (pin.type === 'npc') {
+        if (state.role === 'gm') {
+          if (state.selectedPinId === pin.id) {
+            openNpcViewer({ pin, sceneId: scene.id, board });
+          } else {
+            setSelectedPin(pin.id);
+          }
+        } else {
+          openNpcViewer({ pin, sceneId: scene.id, board });
+        }
+      } else {
+        openPinViewer({ pin, sceneId: scene.id, board });
+      }
     },
     onPinMoved: (pin) => {
       const scene = getActiveScene();
