@@ -42,6 +42,7 @@ export const state = {
     activePlayerPinId: null,
   combat: { order: [], turnIndex: 0 },
   inventory: [],
+  customCatalog: [],
   scenes: [],
   sheets: [] // Reservado para o módulo de fichas genéricas
 };
@@ -82,6 +83,7 @@ export function hydrateProject(data) {
         state.sheets = Array.isArray(data.sheets) ? data.sheets : [];
     state.combat = data.combat?.order ? data.combat : { order: [], turnIndex: 0 };
     state.inventory = Array.isArray(data.inventory) ? data.inventory : [];
+    state.customCatalog = Array.isArray(data.customCatalog) ? data.customCatalog : [];
   } else {
     const initial = createDefaultScene('Mapa Principal');
     state.scenes = [initial];
@@ -147,6 +149,7 @@ export function getSerializableProject() {
     activeSceneId: state.activeSceneId,
     combat: state.combat,
     inventory: state.inventory,
+    customCatalog: state.customCatalog || []
     scenes: state.scenes,
     sheets: state.sheets
   };
