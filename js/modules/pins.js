@@ -260,11 +260,11 @@ export async function openPinViewer({ pin, sceneId, board }) {
           </label>
           <p id="viewer-pin-error" class="error-text hidden">Senha incorreta. Tente novamente.</p>
         </div>` : ''}
-      <div class="modal-actions modal-actions-spread">
-        <div>${isGM ? `<button class="btn btn-secondary" id="viewer-edit">Editar Pin</button>` : ''}</div>
+            <div class="modal-actions modal-actions-spread">
+        <div>${isGM ? `<button class="btn btn-secondary" id="viewer-edit">Editar Pin</button>` : `<span class="hint-text">Apenas o Mestre muda de mapa</span>`}</div>
         <div class="modal-actions-group">
           <button class="btn btn-secondary" id="viewer-close">Fechar</button>
-          <button class="btn btn-primary" id="viewer-enter">${needsPass ? 'Destrancar e Entrar' : 'Entrar no Local →'}</button>
+          ${isGM ? `<button class="btn btn-primary" id="viewer-enter">Entrar no Local →</button>` : ''}
         </div>
       </div>
     </div>`;
@@ -320,7 +320,8 @@ export async function openPinViewer({ pin, sceneId, board }) {
     }
   };
 
-  document.getElementById('viewer-enter').onclick = enterLocal;
+    const enterBtn = document.getElementById('viewer-enter');
+  if (enterBtn) enterBtn.onclick = enterLocal;
   const passInput = document.getElementById('viewer-pin-password');
   if (passInput) {
     passInput.focus();
