@@ -6,12 +6,16 @@
 import {
   state,
   getActiveScene,
+  getSceneById,
   getSceneBreadcrumb,
   setRole,
   selectScene,
   updateActiveScene,
   updateActiveGrid,
   updatePin,
+  setSelectedPin,
+  nextCombatTurn,
+  clearCombat,
   getSerializableProject,
   hydrateProject
 } from '../core/state.js';
@@ -23,6 +27,7 @@ import {
 } from '../core/storage.js';
 import { GRID_LABELS } from './grid.js';
 import { openPinEditor, openPinViewer } from './pins.js';
+import { openNpcEditor, openNpcViewer } from './npcs.js';
 import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
 
 export function showToast(message, type = 'info') {
@@ -104,7 +109,9 @@ export function initUI(board) {
   const sidebar = document.getElementById('sidebar');
   const pinListEl = document.getElementById('pin-list');
   const btnAddPinLocal = document.getElementById('btn-add-pin-local');
+  const btnAddPinNpc = document.getElementById('btn-add-pin-npc');
   const pinPlaceHint = document.getElementById('pin-place-hint');
+  const gmCombatBar = document.getElementById('gm-combat-bar');
   const btnMapBack = document.getElementById('btn-map-back');
   const breadcrumbEl = document.getElementById('map-breadcrumb');
   const inputMapName = document.getElementById('input-map-name');
@@ -168,17 +175,33 @@ export function initUI(board) {
   document.getElementById('btn-zoom-out').onclick = () => board.zoomBy(1 / 1.2);
   document.getElementById('btn-zoom-fit').onclick = () => board.fitToScreen();
 
-    function syncPlacementUI(active) {
+      function syncPlacementUI(mode) {
+    const active = typeof mode === 'string' ? mode : null;
     pinPlaceHint.classList.toggle('hidden', !active);
-    btnAddPinLocal.textContent = active ? 'Cancelar' : '+ Pin Local';
+    btnAddPinLocal.textContent = active === 'local' ? 'Cancelar' : '+ Pin Local';
+    if (btnAddPinNpc) {
+      btnAddPinNpc.textContent = active === 'npc' ? 'Cancelar' : '+ NPC / Inimigo';
+    }
+    if (active === 'local') {
+      pinPlaceHint.textContent = 'Clique ou toque no mapa para posicionar o Pin Local.';
+    } else if (active === 'npc') {
+      pinPlaceHint.textContent = 'Clique ou toque no mapa para posicionar o Pin Personagem / Inimigo.';
+    }
   }
 
-  // Botão "+ Pin Local" (ativa modo de posicionar no mapa)
   btnAddPinLocal.onclick = () => {
     const next = board.placementMode === 'local' ? null : 'local';
     board.setPlacementMode(next);
-    syncPlacementUI(Boolean(next));
+    syncPlacementUI(next);
   };
+
+  if (btnAddPinNpc) {
+    btnAddPinNpc.onclick = () => {
+      const next = board.placementMode === 'npc' ? null : 'npc';
+      board.setPlacementMode(next);
+      syncPlacementUI(next);
+    };
+  }
 
     // Botão "← Voltar" para o mapa pai (exclusivo do Mestre)
   btnMapBack.onclick = async () => {
@@ -376,7 +399,11 @@ export function initUI(board) {
     valGridOx.textContent = `${g.offsetX} px`;
     valGridOy.textContent = `${g.offsetY} px`;
     valGridOpacity.textContent = `${Math.round(g.opacity * 100)}%`;
-    hudGridMode.textContent = GRID_LABELS[g.type] || g.type;
+    const meters = String(g.cellMeters ?? 1.5).replace('.', ',');
+    hudGridMode.textContent =
+      g.type === 'none'
+        ? GRID_LABELS.none
+        : `${GRID_LABELS[g.type] || g.type} (${meters}m)`;
 
         // Lista de PINs do mapa atual
     pinListEl.innerHTML = '';
@@ -385,46 +412,93 @@ export function initUI(board) {
     if (pins.length === 0) {
       pinListEl.innerHTML = `<p class="hint-text">Nenhum pin neste mapa. Clique em "+ Pin Local" para criar um submapa.</p>`;
     } else {
-      for (const pin of pins) {
+            for (const pin of pins) {
         const item = document.createElement('div');
-        item.className = 'scene-item';
-                item.innerHTML = `
-          <span class="pin-dot-swatch"></span>
-          <span class="scene-item-name"></span>
-          <div class="scene-item-actions">
-            <button class="mini-btn btn-toggle-pin" title="${pin.isOpen ? 'Liberado (clique para fechar)' : 'Fechado (clique para liberar)'}">${pin.isOpen ? '🔓' : '🔒'}</button>
-            <button class="mini-btn btn-enter-pin" title="Entrar no local">→</button>
-            <button class="mini-btn btn-edit-pin" title="Editar pin">✎</button>
-          </div>
-        `;
-        item.querySelector('.pin-dot-swatch').style.background = pin.color || '#7c9cff';
-        item.querySelector('.scene-item-name').textContent =
-          (pin.password ? '🔑 ' : '') + pin.name;
+        item.className = `scene-item ${state.selectedPinId === pin.id ? 'active' : ''}`;
 
-        item.onclick = () => openPinViewer({ pin, sceneId: scene.id, board });
+        if (pin.type === 'npc') {
+          item.innerHTML = `
+            <span class="pin-dot-swatch"></span>
+            <span class="scene-item-name"></span>
+            <div class="scene-item-actions">
+              <button class="mini-btn btn-edit-pin" title="Editar NPC/Inimigo">✎</button>
+            </div>
+          `;
+          item.querySelector('.pin-dot-swatch').style.background = pin.color || '#ef4444';
+          item.querySelector('.scene-item-name').textContent =
+            `${pin.recruited ? '★ ' : ''}${pin.name} (${pin.hp}/${pin.maxHp})`;
 
-        item.querySelector('.btn-toggle-pin').onclick = (ev) => {
-          ev.stopPropagation();
-          const nextOpen = !pin.isOpen;
-          updatePin(scene.id, pin.id, { isOpen: nextOpen });
-          showToast(nextOpen ? `"${pin.name}" liberado!` : `"${pin.name}" fechado.`);
-        };
+          item.onclick = () => {
+            setSelectedPin(pin.id);
+            board.requestRender();
+          };
+          item.querySelector('.btn-edit-pin').onclick = (ev) => {
+            ev.stopPropagation();
+            openNpcEditor({ mode: 'edit', sceneId: scene.id, pin, board });
+          };
+        } else {
+          item.innerHTML = `
+            <span class="pin-dot-swatch"></span>
+            <span class="scene-item-name"></span>
+            <div class="scene-item-actions">
+              <button class="mini-btn btn-toggle-pin" title="${pin.isOpen ? 'Liberado (clique para fechar)' : 'Fechado (clique para liberar)'}">${pin.isOpen ? '🔓' : '🔒'}</button>
+              <button class="mini-btn btn-enter-pin" title="Entrar no local">→</button>
+              <button class="mini-btn btn-edit-pin" title="Editar pin">✎</button>
+            </div>
+          `;
+          item.querySelector('.pin-dot-swatch').style.background = pin.color || '#7c9cff';
+          item.querySelector('.scene-item-name').textContent =
+            (pin.password ? '🔑 ' : '') + pin.name;
 
-        item.querySelector('.btn-enter-pin').onclick = async (ev) => {
-          ev.stopPropagation();
-          if (pin.targetSceneId) {
-            selectScene(pin.targetSceneId);
-            await board.syncSceneImage();
-            board.fitToScreen();
-          }
-        };
+          item.onclick = () => openPinViewer({ pin, sceneId: scene.id, board });
 
-        item.querySelector('.btn-edit-pin').onclick = (ev) => {
-          ev.stopPropagation();
-          openPinEditor({ mode: 'edit', sceneId: scene.id, pin, board });
-        };
+          item.querySelector('.btn-toggle-pin').onclick = (ev) => {
+            ev.stopPropagation();
+            const nextOpen = !pin.isOpen;
+            updatePin(scene.id, pin.id, { isOpen: nextOpen });
+            showToast(nextOpen ? `"${pin.name}" liberado!` : `"${pin.name}" fechado.`);
+          };
+
+          item.querySelector('.btn-enter-pin').onclick = async (ev) => {
+            ev.stopPropagation();
+            if (pin.targetSceneId) {
+              selectScene(pin.targetSceneId);
+              await board.syncSceneImage();
+              board.fitToScreen();
+            }
+          };
+
+          item.querySelector('.btn-edit-pin').onclick = (ev) => {
+            ev.stopPropagation();
+            openPinEditor({ mode: 'edit', sceneId: scene.id, pin, board });
+          };
+        }
 
         pinListEl.appendChild(item);
+      }
+    }
+
+    // Barra flutuante de Combate (somente Mestre quando há pins no turno)
+    if (gmCombatBar) {
+      const order = state.combat?.order || [];
+      if (state.role !== 'gm' || order.length === 0) {
+        gmCombatBar.classList.add('hidden');
+      } else {
+        const cur = order[state.combat.turnIndex] || order[0];
+        const curPin = getSceneById(cur.sceneId)?.pins?.find((p) => p.id === cur.pinId);
+        gmCombatBar.classList.remove('hidden');
+        gmCombatBar.innerHTML = `
+          <span class="combat-badge">⚔ Turno #${state.combat.turnIndex + 1}/${order.length}</span>
+          <strong class="combat-active-name"></strong>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-combat-next">Próximo →</button>
+          <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-combat-clear" title="Encerrar combate">✕</button>
+        `;
+        gmCombatBar.querySelector('.combat-active-name').textContent = curPin?.name || 'Combatente';
+        gmCombatBar.querySelector('#btn-combat-next').onclick = () => nextCombatTurn();
+        gmCombatBar.querySelector('#btn-combat-clear').onclick = () => {
+          clearCombat();
+          showToast('Combate encerrado.');
+        };
       }
     }
   }
