@@ -20,6 +20,7 @@ export function createDefaultScene(name = 'Mapa Principal', parentId = null, par
     grid: {
       type: 'square-flat', // none | square-flat | square-iso | hex-flat | hex-iso
       size: 70,
+      cellMeters: 1.5,
       offsetX: 0,
       offsetY: 0,
       color: '#9fb8ff',
@@ -36,10 +37,12 @@ export const state = {
   version: 1,
   role: 'gm', // 'gm' | 'player'
   activeSceneId: null,
+  selectedPinId: null,
+  lastMovedPlayerId: null,
+  combat: { order: [], turnIndex: 0 },
   scenes: [],
   sheets: [] // Reservado para o módulo de fichas genéricas
 };
-
 export function subscribe(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -68,18 +71,22 @@ export function hydrateProject(data) {
       parentId: null,
       parentPinId: null,
       pins: [],
-      ...s
+      ...s,
+      grid: { cellMeters: 1.5, ...(s.grid || {}) }
     }));
     state.activeSceneId = state.scenes.some((s) => s.id === data.activeSceneId)
       ? data.activeSceneId
       : state.scenes[0].id;
     state.sheets = Array.isArray(data.sheets) ? data.sheets : [];
+    state.combat = data.combat?.order ? data.combat : { order: [], turnIndex: 0 };
   } else {
     const initial = createDefaultScene('Mapa Principal');
     state.scenes = [initial];
     state.activeSceneId = initial.id;
     state.sheets = [];
+    state.combat = { order: [], turnIndex: 0 };
   }
+  state.selectedPinId = null;
   notify('hydrate');
 }
 
@@ -134,6 +141,7 @@ export function getSerializableProject() {
   return {
     version: state.version,
     activeSceneId: state.activeSceneId,
+    combat: state.combat,
     scenes: state.scenes,
     sheets: state.sheets
   };
@@ -261,4 +269,90 @@ export function removePin(sceneId, pinId) {
   }
 
   notify('pins');
+}
+export function setSelectedPin(pinId) {
+  if (state.selectedPinId === pinId) return;
+  state.selectedPinId = pinId || null;
+  notify('selection');
+}
+
+export function addNpcPin(sceneId, config) {
+  const scene = getSceneById(sceneId);
+  if (!scene) return null;
+
+  const pin = {
+    id: `pin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    type: 'npc',
+    roleTag: config.roleTag || 'enemy',
+    name: config.name || 'Criatura',
+    x: config.x ?? scene.width / 2,
+    y: config.y ?? scene.height / 2,
+    color: config.color || '#ef4444',
+    sizeKey: config.sizeKey || 'medium',
+    description: config.description || '',
+    gmNotes: config.gmNotes || '',
+    sprites: {
+      front: config.sprites?.front || null,
+      back: config.sprites?.back || null,
+      left: config.sprites?.left || null,
+      right: config.sprites?.right || null
+    },
+    facing: 'front',
+    hp: Number(config.hp ?? 20),
+    maxHp: Math.max(1, Number(config.maxHp ?? 20)),
+    ac: Number(config.ac ?? 12),
+    macros: Array.isArray(config.macros) ? config.macros : [],
+    recruitable: Boolean(config.recruitable),
+    recruited: Boolean(config.recruited)
+  };
+
+  if (!Array.isArray(scene.pins)) scene.pins = [];
+  scene.pins.push(pin);
+  notify('pins');
+  return pin;
+}
+
+export function adjustPinHp(sceneId, pinId, delta) {
+  const scene = getSceneById(sceneId);
+  const pin = scene?.pins?.find((p) => p.id === pinId);
+  if (!pin) return;
+  const maxHp = Math.max(1, Number(pin.maxHp) || 1);
+  pin.hp = Math.max(0, Math.min(maxHp, (Number(pin.hp) || 0) + delta));
+  notify('pins');
+}
+
+export function getPinCombatIndex(sceneId, pinId) {
+  const idx = state.combat.order.findIndex(
+    (item) => item.sceneId === sceneId && item.pinId === pinId
+  );
+  return idx >= 0 ? idx + 1 : 0;
+}
+
+export function togglePinCombat(sceneId, pinId) {
+  const idx = state.combat.order.findIndex(
+    (item) => item.sceneId === sceneId && item.pinId === pinId
+  );
+  if (idx >= 0) {
+    state.combat.order.splice(idx, 1);
+    if (state.combat.turnIndex >= state.combat.order.length) {
+      state.combat.turnIndex = 0;
+    }
+    notify('combat');
+    return false;
+  }
+  state.combat.order.push({ sceneId, pinId });
+  notify('combat');
+  return true;
+}
+
+export function nextCombatTurn() {
+  if (!state.combat.order.length) return;
+  state.combat.turnIndex = (state.combat.turnIndex + 1) % state.combat.order.length;
+  notify('combat');
+}
+
+export function clearCombat() {
+  state.combat.order = [];
+  state.combat.turnIndex = 0;
+  notify('combat');
 }
