@@ -1190,12 +1190,13 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     }
   };
 
-  // Posicionamento do pop-up no lado oposto ao pin
+    // Posicionamento do pop-up no lado oposto ao pin, sempre 100% visível dentro da tela
   const positionPopup = () => {
     const isSmall = window.innerWidth <= 640;
-    const popW = root.offsetWidth || Math.min(isSmall ? 350 : 410, window.innerWidth - 20);
-    let initLeft = window.innerWidth - popW - 14;
-    let initTop = 68;
+    const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 540, window.innerWidth - 20);
+    const popH = root.offsetHeight || Math.min(620, window.innerHeight - 82);
+    let initLeft = window.innerWidth - popW - 12;
+    let initTop = 66;
 
     if (!isSmall && board && typeof board.worldToScreen === 'function') {
       const pinScreen = board.worldToScreen(pin.x, pin.y);
@@ -1204,15 +1205,17 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         const sidebarW = isGM && sidebarEl && sidebarEl.offsetWidth > 0 && !sidebarEl.classList.contains('collapsed')
           ? sidebarEl.offsetWidth
           : 0;
-        initLeft = sidebarW + 14;
+        initLeft = sidebarW + 12;
       }
     } else if (isSmall) {
       initLeft = Math.round((window.innerWidth - popW) / 2);
-      initTop = Math.max(64, Math.round(window.innerHeight * 0.34));
+      initTop = 64;
     }
 
-    root.style.left = `${Math.max(8, Math.min(window.innerWidth - popW - 8, Math.round(initLeft)))}px`;
-    root.style.top = `${Math.max(60, Math.min(window.innerHeight - 80, Math.round(initTop)))}px`;
+    const maxLeft = Math.max(8, window.innerWidth - popW - 8);
+    const maxTop = Math.max(60, window.innerHeight - popH - 12);
+    root.style.left = `${Math.max(8, Math.min(maxLeft, Math.round(initLeft)))}px`;
+    root.style.top = `${Math.max(60, Math.min(maxTop, Math.round(initTop)))}px`;
   };
   positionPopup();
 
