@@ -244,8 +244,9 @@ export async function openPinViewer({ pin, sceneId, board }) {
   root.innerHTML = `
     <div class="modal-card modal-card-wide">
       <div class="pin-viewer-header">
-        <div class="pin-avatar" style="border-color:${pin.color || '#7c9cff'}; background:${pin.color || '#7c9cff'}22;">
-          ${previewUrl ? `<img sr          ${previewUrl ? `<img src="${previewUrl}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#2563eb'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`}
+      <div class="pin-avatar" style="border-color:${pin.color || '#7c9cff'}; background:${pin.color || '#7c9cff'}22;">
+          ${previewUrl ? `<img src="${previewUrl}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#2563eb'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`}
+        </div>
         <div class="pin-viewer-title">
           <h3></h3>
           <div class="pin-badges">
