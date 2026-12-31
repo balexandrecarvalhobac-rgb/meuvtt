@@ -50,6 +50,7 @@ function runTx(storeName, mode, operation) {
 }
 
 export async function saveProjectState(projectData) {
+  if (document.body?.dataset?.netRole === 'guest') return;
   await runTx(STORE_KV, 'readwrite', (store) => store.put(projectData, 'project'));
 }
 
