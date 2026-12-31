@@ -16,7 +16,10 @@
       <div class="brand">
         <span class="brand-dot"></span>
         <strong>VTT Modular</strong>
-        <span id="active-scene-label" class="scene-badge">Cena Inicial</span>
+      </div>
+      <div class="breadcrumb-bar">
+        <button id="btn-map-back" class="btn btn-secondary btn-sm hidden" title="Voltar ao mapa anterior">← Voltar</button>
+        <nav id="map-breadcrumb" class="breadcrumb-trail" aria-label="Caminho de submapas"></nav>
       </div>
     </div>
 
@@ -38,18 +41,25 @@
   <main class="workspace">
     <!-- Painel Lateral (Apenas Mestre) -->
     <aside id="sidebar" class="sidebar glass gm-only">
-      <!-- Seção: Cenas -->
+            <!-- Seção: PINs do Mapa Atual -->
       <section class="panel-section">
         <div class="section-header">
-          <h2>Mapas / Cenas</h2>
-          <button id="btn-new-scene" class="btn btn-primary btn-sm">+ Novo</button>
+          <h2>PINs deste Mapa</h2>
+          <button id="btn-add-pin-local" class="btn btn-primary btn-sm">+ Pin Local</button>
         </div>
-        <div id="scene-list" class="scene-list"></div>
+        <p id="pin-place-hint" class="place-hint hidden">
+          Clique ou toque no mapa onde deseja posicionar o Pin Local.
+        </p>
+        <div id="pin-list" class="scene-list"></div>
       </section>
 
       <!-- Seção: Fundo do Mapa -->
       <section class="panel-section">
-        <h2>Imagem e Dimensões</h2>
+        <h2>Mapa Atual e Dimensões</h2>
+        <label class="field">
+          <span>Nome deste Mapa</span>
+          <input type="text" id="input-map-name" class="text-input" />
+        </label>
         <div class="btn-row">
           <button id="btn-upload-map" class="btn btn-primary">Subir Mapa (WebP)</button>
           <button id="btn-clear-map" class="btn btn-danger-ghost" title="Remover imagem">Limpar</button>
