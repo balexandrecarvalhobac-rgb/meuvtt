@@ -23,6 +23,7 @@ import {
 } from '../core/storage.js';
 import { GRID_LABELS } from './grid.js';
 import { openPinEditor, openPinViewer } from './pins.js';
+import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
 
 export function showToast(message, type = 'info') {
   const root = document.getElementById('toast-root');
@@ -251,7 +252,9 @@ export function initUI(board) {
     updateActiveScene({ height: h });
   };
 
-  inputMapBg.oninput = () => updateActiveScene({ bgColor: inputMapBg.value });
+    inputMapBg.oninput = () => updateActiveScene({ bgColor: inputMapBg.value });
+  attachColorPicker(inputMapBg);
+  attachColorPicker(inputGridColor);
 
   // Controles de Grid
   selectGridType.onchange = () => updateActiveGrid({ type: selectGridType.value });
@@ -366,6 +369,7 @@ export function initUI(board) {
     inputGridOy.value = g.offsetY;
     inputGridColor.value = g.color;
     inputGridOpacity.value = g.opacity;
+    syncAllColorPickers();
     checkGridHover.checked = g.showHover !== false;
 
     valGridSize.textContent = `${g.size} px`;
