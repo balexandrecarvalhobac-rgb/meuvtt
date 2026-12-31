@@ -39,6 +39,7 @@ export const state = {
   activeSceneId: null,
   selectedPinId: null,
   lastMovedPlayerId: null,
+    activePlayerPinId: null,
   combat: { order: [], turnIndex: 0 },
   inventory: [],
   scenes: [],
@@ -471,4 +472,8 @@ export function addPlayerPin(sceneId, config) {
   scene.pins.push(pin);
   notify('pins');
   return pin;
+}
+export function setActivePlayerPin(pinId) {
+  state.activePlayerPinId = pinId || null;
+  notify('selection');
 }
