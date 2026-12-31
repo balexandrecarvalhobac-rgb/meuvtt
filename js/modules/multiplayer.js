@@ -232,13 +232,22 @@ function scheduleGuestSync(reason) {
       return;
     }
 
-    const playerPins = (scene.pins || [])
+        const playerPins = (scene.pins || [])
       .filter((p) => p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player'))
       .map((p) => ({
         id: p.id,
+        type: 'player',
+        roleTag: 'player',
+        name: p.name,
+        color: p.color,
+        sizeKey: p.sizeKey,
+        description: p.description,
+        iconId: p.iconId,
+        dialogueImageId: p.dialogueImageId || null,
+        sprites: p.sprites ? { ...p.sprites } : { front: null, back: null, left: null, right: null },
         x: p.x,
         y: p.y,
-        facing: p.facing,
+        facing: p.facing || 'front',
         hp: p.hp,
         maxHp: p.maxHp,
         ac: p.ac,
@@ -307,7 +316,7 @@ async function requestMissingMedia(project) {
   }
 }
 
-async function handleIncomingMediaData(msg) {
+async function handleIncomingMediaData(msg, relayExcludePeerId = null) {
   if (!msg?.id || !msg?.buffer) return;
   try {
     const blob = new Blob([msg.buffer], { type: msg.mimeType || 'image/webp' });
@@ -329,6 +338,11 @@ async function handleIncomingMediaData(msg) {
       net.board.fitToScreen();
     } else if (net.board) {
       net.board.requestRender();
+    }
+
+    // Se o Mestre recebeu imagem de um Jogador, repassa aos outros Jogadores
+    if (net.mode === 'host' && relayExcludePeerId) {
+      broadcastFromHost(msg, relayExcludePeerId);
     }
   } catch {
     net.pendingMedia.delete(msg.id);
@@ -375,8 +389,13 @@ function handleHostIncoming(conn, msg) {
     return;
   }
 
-  if (msg.type === 'REQUEST_MEDIA') {
+    if (msg.type === 'REQUEST_MEDIA') {
     handleMediaRequestFromGuest(conn, msg.ids);
+    return;
+  }
+
+  if (msg.type === 'MEDIA_DATA') {
+    handleIncomingMediaData(msg, senderId);
     return;
   }
 
@@ -417,29 +436,71 @@ function handleHostIncoming(conn, msg) {
     return;
   }
 
-  if (msg.type === 'GUEST_SYNC') {
+    if (msg.type === 'GUEST_SYNC') {
     const sc = getSceneById(msg.sceneId);
     if (!sc) return;
+    if (!Array.isArray(sc.pins)) sc.pins = [];
 
+    const checkMediaIds = new Set();
     net.isApplyingRemote = true;
     try {
       for (const pData of msg.playerPins || []) {
-        const target = (sc.pins || []).find(
+        let target = sc.pins.find(
           (p) => p.id === pData.id && (p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player'))
         );
-        if (!target) continue;
-        target.x = pData.x;
-        target.y = pData.y;
-        if (pData.facing) target.facing = pData.facing;
-        target.hp = pData.hp;
-        target.maxHp = pData.maxHp;
-        target.ac = pData.ac;
-        if (pData.sheet) target.sheet = pData.sheet;
-        if (pData.bag) target.bag = pData.bag;
-        if (pData.journal) target.journal = pData.journal;
-        if (pData.macros) target.macros = pData.macros;
-      }
+        if (!target) {
+          // Jogador criou um personagem novo na sala
+          target = {
+            id: pData.id,
+            type: 'player',
+            roleTag: 'player',
+            name: pData.name || 'Personagem',
+            color: pData.color || '#2563eb',
+            sizeKey: pData.sizeKey || 'medium',
+            description: pData.description || '',
+            gmNotes: '',
+            iconId: pData.iconId || 'star',
+            dialogueImageId: pData.dialogueImageId || null,
+            sprites: pData.sprites || { front: null, back: null, left: null, right: null },
+            x: pData.x ?? sc.width / 2,
+            y: pData.y ?? sc.height / 2,
+            facing: pData.facing || 'front',
+            hp: Number(pData.hp ?? 20),
+            maxHp: Math.max(1, Number(pData.maxHp ?? 20)),
+            ac: Number(pData.ac ?? 12),
+            sheet: pData.sheet || null,
+            bag: pData.bag || { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] },
+            journal: Array.isArray(pData.journal) ? pData.journal : [],
+            macros: Array.isArray(pData.macros) ? pData.macros : [],
+            hidden: false
+          };
+          sc.pins.push(target);
+          showToast(`${target.name} entrou no mapa!`);
+        } else {
+          if (pData.name !== undefined) target.name = pData.name;
+          if (pData.color !== undefined) target.color = pData.color;
+          if (pData.sizeKey !== undefined) target.sizeKey = pData.sizeKey;
+          if (pData.description !== undefined) target.description = pData.description;
+          if (pData.iconId !== undefined) target.iconId = pData.iconId;
+          if (pData.dialogueImageId !== undefined) target.dialogueImageId = pData.dialogueImageId;
+          if (pData.sprites) target.sprites = pData.sprites;
+          target.x = pData.x;
+          target.y = pData.y;
+          if (pData.facing) target.facing = pData.facing;
+          target.hp = pData.hp;
+          target.maxHp = pData.maxHp;
+          target.ac = pData.ac;
+          if (pData.sheet) target.sheet = pData.sheet;
+          if (pData.bag) target.bag = pData.bag;
+          if (pData.journal) target.journal = pData.journal;
+          if (pData.macros) target.macros = pData.macros;
+        }
 
+        if (target.dialogueImageId) checkMediaIds.add(target.dialogueImageId);
+        if (target.sprites) {
+          Object.values(target.sprites).forEach((sid) => sid && checkMediaIds.add(sid));
+        }
+      }
       for (const rec of msg.recruits || []) {
         const npc = (sc.pins || []).find((p) => p.id === rec.id && p.type === 'npc' && p.recruitable);
         if (npc) npc.recruited = Boolean(rec.recruited);
@@ -456,15 +517,28 @@ function handleHostIncoming(conn, msg) {
       net.isApplyingRemote = false;
     }
 
-    if (net.board) net.board.requestRender();
+        if (net.board) net.board.requestRender();
     scheduleHostStateBroadcast(senderId);
+
+    // Pede ao jogador os sprites/retrato novos que o Mestre ainda não tem no IndexedDB
+    (async () => {
+      const missing = [];
+      for (const id of checkMediaIds) {
+        const rec = await getMediaRecord(id);
+        if (!rec?.blob) missing.push(id);
+      }
+      if (missing.length > 0) {
+        safeSend(conn, { type: 'REQUEST_MEDIA', ids: missing });
+      }
+    })();
   }
 }
 
 async function handleGuestIncoming(msg) {
   if (!msg || typeof msg !== 'object') return;
 
-  if (msg.type === 'SYNC_STATE' && msg.project) {
+    if (msg.type === 'SYNC_STATE' && msg.project) {
+    const wasFirstSync = !net.hasInitialSync;
     net.hasInitialSync = true;
     clearTimeout(net.helloRetryTimer);
     net.statusDetail = 'Sincronizado com o Mestre.';
@@ -498,6 +572,15 @@ async function handleGuestIncoming(msg) {
     requestMissingMedia(msg.project);
     closeMultiplayerModal();
     updateTopbarBadge();
+
+    if (wasFirstSync) {
+      window.dispatchEvent(new CustomEvent('vtt:guest-joined', { detail: { sceneId: nextSceneId } }));
+    }
+    return;
+  }
+
+  if (msg.type === 'REQUEST_MEDIA') {
+    handleMediaRequestFromGuest(net.hostConn, msg.ids);
     return;
   }
 
@@ -1001,7 +1084,16 @@ export function initMultiplayer(board) {
       safeSend(net.hostConn, { type: 'DICE_ROLL', text });
     }
   });
-
+  window.addEventListener('vtt:player-pin-saved', (ev) => {
+    if (net.status !== 'online') return;
+    if (net.mode === 'guest' && net.hostConn?.open) {
+      const mediaIds = ev.detail?.mediaIds || [];
+      if (mediaIds.length) handleMediaRequestFromGuest(net.hostConn, mediaIds);
+      scheduleGuestSync('pins');
+    } else if (net.mode === 'host') {
+      scheduleHostStateBroadcast();
+    }
+  });
   const params = new URLSearchParams(window.location.search);
   const invitedRoom = normalizeCode(params.get('room'));
   if (invitedRoom) {
