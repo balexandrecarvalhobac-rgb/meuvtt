@@ -432,7 +432,7 @@ export class BoardEngine {
     );
 
     // 6.5. Camada de PINs Documento
-    drawDocumentPins(ctx, scene, this.camera.zoom, state.role);
+    drawDocumentPins(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
 
     // 7. Camada de PINs Personagens / NPCs / Inimigos
     drawNpcPins(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
