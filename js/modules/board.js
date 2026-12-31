@@ -3,7 +3,7 @@
  * Preparado para receber camadas futuras (Tokens, Régua, Névoa de Guerra).
  */
 
-import { state, getActiveScene, setSelectedPin } from '../core/state.js';
+import { state, getActiveScene, setSelectedPin, isOwnPlayerPin } from '../core/state.js';
 import { getMediaRecord } from '../core/storage.js';
 import { drawGrid, drawCellHighlight, worldToCell } from './grid.js';
 import { drawPins, hitTestPin, hasAnimatedPins } from './pins.js';
@@ -128,7 +128,7 @@ export class BoardEngine {
           };
           return;
         }
-        if (state.role === 'gm' && state.selectedPinId) {
+          if (state.selectedPinId) {
           setSelectedPin(null);
         }
       }
