@@ -1522,11 +1522,19 @@ body[data-net-role="guest"] .role-switch {
 .player-hub-popup {
   position: fixed;
   z-index: 650;
-  width: min(410px, calc(100vw - 24px));
+  width: min(540px, calc(100vw - 20px));
   max-height: calc(100vh - 82px);
+  max-height: calc(100dvh - 82px);
   display: flex;
   flex-direction: column;
   pointer-events: auto;
+  box-sizing: border-box;
+}
+
+.player-hub-popup *,
+.player-hub-popup *::before,
+.player-hub-popup *::after {
+  box-sizing: border-box;
 }
 
 .player-hub-popup.hidden {
@@ -1534,25 +1542,30 @@ body[data-net-role="guest"] .role-switch {
 }
 
 .player-hub-popup.minimized {
-  width: min(310px, calc(100vw - 24px));
+  width: min(320px, calc(100vw - 20px));
 }
 
 .player-hub-card {
+  display: flex !important;
+  flex-direction: column;
   width: 100% !important;
   max-width: 100% !important;
   max-height: calc(100vh - 82px);
+  max-height: calc(100dvh - 82px);
   margin: 0;
-  padding: 13px;
+  padding: 14px;
   gap: 10px;
+  overflow: hidden;
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.44);
 }
 
 .player-hub-header {
+  flex-shrink: 0;
   cursor: grab;
   user-select: none;
   touch-action: none;
   align-items: flex-start;
-  padding-bottom: 6px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -1563,6 +1576,12 @@ body[data-net-role="guest"] .role-switch {
 .player-hub-header .pin-avatar {
   width: 44px;
   height: 44px;
+  flex-shrink: 0;
+}
+
+.player-hub-header .pin-viewer-title {
+  min-width: 0;
+  flex: 1;
 }
 
 .player-hub-win-controls {
@@ -1584,60 +1603,138 @@ body[data-net-role="guest"] .role-switch {
   display: none !important;
 }
 
-/* Ajuste compacto dos grids internos dentro do pop-up flutuante */
+.player-hub-popup .modal-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+}
+
+.player-hub-popup .modal-actions {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Abas e grids internos protegidos contra corte horizontal */
 .player-hub-popup .modal-tabs-4 {
-  grid-template-columns: repeat(4, 1fr);
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .player-hub-popup .modal-tabs-4 .modal-tab {
-  font-size: 11px;
-  padding: 6px 4px;
-  gap: 4px;
+  min-width: 0;
+  font-size: 11.5px;
+  padding: 7px 6px;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
+.player-hub-popup .field,
+.player-hub-popup .dnd-card,
+.player-hub-popup .dnd-stat-box,
+.player-hub-popup .dnd-ability-card,
+.player-hub-popup .sprite-slot,
+.player-hub-popup .scene-item,
+.player-hub-popup .macro-roll-wrap,
+.player-hub-popup .macro-roll-btn,
+.player-hub-popup .macro-row-info {
+  min-width: 0;
+}
+
+.player-hub-popup .modal-input,
+.player-hub-popup .modal-select,
+.player-hub-popup .modal-textarea {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.player-hub-popup .field-grid-2,
 .player-hub-popup .dnd-header-grid,
 .player-hub-popup .dnd-hp-inputs {
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .player-hub-popup .dnd-vitals-strip,
-.player-hub-popup .dnd-abilities-grid,
+.player-hub-popup .dnd-abilities-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .player-hub-popup .bag-coins-grid {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .player-hub-popup .dnd-columns-2 {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .player-hub-popup .dnd-quick-atk {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.player-hub-popup #sh-atk-name,
+.player-hub-popup .dnd-quick-atk > button {
+  grid-column: 1 / -1;
 }
 
 .player-hub-popup .bag-add-row {
-  grid-template-columns: 1fr 56px 64px;
+  grid-template-columns: minmax(0, 1fr) 68px 74px;
 }
 
 .player-hub-popup .bag-add-row > button {
   grid-column: 1 / -1;
 }
 
+.player-hub-popup .sprite-grid-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.player-hub-popup .sprite-actions {
+  display: flex;
+  gap: 5px;
+  width: 100%;
+}
+
+.player-hub-popup .sprite-actions .pf-sp-up {
+  flex: 1;
+  min-width: 0;
+}
+
+.player-hub-popup .btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .player-hub-popup .inventory-thumb {
-  height: 68px;
+  height: 74px;
 }
 
 @media (max-width: 640px) {
   .player-hub-popup {
-    width: min(350px, calc(100vw - 16px));
-    max-height: 62vh;
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 76px);
+    max-height: calc(100dvh - 76px);
   }
 
   .player-hub-card {
-    max-height: 62vh;
+    max-height: calc(100vh - 76px);
+    max-height: calc(100dvh - 76px);
+    padding: 11px;
   }
 
   .player-hub-popup .modal-tabs-4 {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .player-hub-popup .bag-coins-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 /* Bandeja rápida de Macros acoplada à barra flutuante do Pin */
