@@ -26,11 +26,22 @@ const PEER_CONFIG = {
   debug: 1,
   pingInterval: 5000,
   config: {
+    iceCandidatePoolSize: 4,
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun2.l.google.com:19302' },
-      { urls: 'stun:stun.cloudflare.com:3478' }
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      {
+        urls: [
+          'turn:openrelay.metered.ca:80',
+          'turn:openrelay.metered.ca:80?transport=tcp',
+          'turn:openrelay.metered.ca:443',
+          'turn:openrelay.metered.ca:443?transport=tcp',
+          'turns:openrelay.metered.ca:443?transport=tcp'
+        ],
+        username: 'openrelayproject',
+        credential: 'openrelayproject'
+      }
     ]
   }
 };
@@ -664,7 +675,7 @@ export function joinMultiplayerRoom(rawCode, nickname = '') {
   setRole('player');
   updateTopbarBadge();
 
-  net.connectTimeout = setTimeout(() => {
+    net.connectTimeout = setTimeout(() => {
     if (net.mode === 'guest' && net.status === 'connecting') {
       const etapa = net.statusDetail || 'conexão P2P';
       showToast(
@@ -673,7 +684,7 @@ export function joinMultiplayerRoom(rawCode, nickname = '') {
       );
       disconnectMultiplayer(true);
     }
-  }, 15000);
+  }, 25000);
 
   const peer = new window.Peer(undefined, PEER_CONFIG);
   net.peer = peer;
@@ -687,10 +698,13 @@ export function joinMultiplayerRoom(rawCode, nickname = '') {
 
     conn.on('iceStateChanged', (iceState) => {
       if (iceState === 'checking') {
-        net.statusDetail = '3/3 Negociando conexão direta (WebRTC)...';
+        net.statusDetail = '3/3 Negociando conexão direta / relay (WebRTC)...';
+        updateTopbarBadge();
+      } else if (iceState === 'connected' || iceState === 'completed') {
+        net.statusDetail = '3/3 Túnel aberto! Aguardando dados do Mestre...';
         updateTopbarBadge();
       } else if (iceState === 'failed') {
-        showToast('A rede bloqueou a conexão direta P2P (NAT/Firewall). Tente na mesma rede Wi-Fi ou 4G.', 'error');
+        showToast('A rede bloqueou a conexão WebRTC mesmo via Relay.', 'error');
         disconnectMultiplayer(true);
       }
     });
