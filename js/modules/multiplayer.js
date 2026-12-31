@@ -227,6 +227,7 @@ function scheduleGuestSync(reason) {
       safeSend(net.hostConn, {
         type: 'GUEST_INVENTORY',
         inventory: state.inventory,
+        customCatalog: state.customCatalog || [],
         collectedIds: (scene.pins || [])
           .filter((p) => p.type === 'document' && p.collected)
           .map((p) => p.id),
