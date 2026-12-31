@@ -10,7 +10,9 @@ import {
   setSelectedPin,
   hydrateProject,
   subscribe,
-  getSerializableProject
+  getSerializableProject,
+  isPlayerCharacterPin,
+  isOwnPlayerPin
 } from './core/state.js';
 import {
   initStorage,
