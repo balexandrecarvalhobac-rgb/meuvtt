@@ -28,6 +28,9 @@
         <button id="btn-role-gm" class="role-btn active" data-role="gm">Visão Mestre</button>
         <button id="btn-role-player" class="role-btn" data-role="player">Visão Jogador</button>
       </div>
+      <button id="btn-open-inventory" class="btn btn-secondary btn-sm" title="Abrir Inventário de Documentos">
+        🎒 Inventário <span id="inventory-count-badge" class="inv-badge">0</span>
+      </button>
       <button id="btn-toggle-theme" class="btn btn-secondary btn-sm theme-toggle-btn" title="Alternar entre Azul & Branco e Preto & Dourado">
         ☾ Escuro
       </button>
@@ -49,9 +52,10 @@
         <div class="section-header">
           <h2>PINs deste Mapa</h2>
         </div>
-        <div class="btn-row">
+        <div class="pin-add-grid">
           <button id="btn-add-pin-local" class="btn btn-primary btn-sm">+ Pin Local</button>
           <button id="btn-add-pin-npc" class="btn btn-primary btn-sm">+ NPC / Inimigo</button>
+          <button id="btn-add-pin-doc" class="btn btn-primary btn-sm">+ Documento</button>
         </div>
         <p id="pin-place-hint" class="place-hint hidden">
           Clique ou toque no mapa onde deseja posicionar o Pin.
