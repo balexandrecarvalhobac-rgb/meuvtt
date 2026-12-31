@@ -3067,4 +3067,526 @@ body[data-net-role="guest"] .role-switch {
   height: 100%;
   pointer-events: none;
 }
+/* =========================================================
+   CORPO HUMANO (EQUIPAMENTOS) + CATÁLOGO DE ARMAS E ITENS
+   ========================================================= */
+.body-equip-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.body-doll-stage {
+  position: relative;
+  padding: 8px 4px;
+  border-radius: var(--radius-md);
+  background: radial-gradient(circle at 50% 48%, rgba(148, 163, 184, 0.12), transparent 72%);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.body-silhouette-svg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  height: 92%;
+  width: auto;
+  fill: var(--accent-bright);
+  opacity: 0.11;
+  pointer-events: none;
+}
+
+.body-main-slots {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas:
+    "clothes head ."
+    "leftHand body rightHand"
+    ". legs .";
+  gap: 7px;
+}
+
+.area-head      { grid-area: head; }
+.area-clothes   { grid-area: clothes; }
+.area-leftHand  { grid-area: leftHand; }
+.area-body      { grid-area: body; }
+.area-rightHand { grid-area: rightHand; }
+.area-legs      { grid-area: legs; }
+
+.body-slot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--rect-item-bg);
+  border: 1px dashed var(--border-strong);
+  min-width: 0;
+  min-height: 78px;
+  justify-content: space-between;
+}
+
+.body-slot-card.filled {
+  border-style: solid;
+  border-color: var(--accent-bright);
+  background: var(--rect-bg);
+}
+
+.bs-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.bs-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-empty-pick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bs-empty-pick:hover {
+  border-color: var(--accent-bright);
+  color: var(--accent-bright);
+}
+
+.bs-item-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-item-meta {
+  font-size: 10px;
+  color: var(--accent-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bs-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.bs-atk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  flex: 1;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: none;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bs-swap-btn {
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bs-swap-btn:hover {
+  color: var(--text-strong);
+  border-color: var(--border-strong);
+}
+
+.bs-unequip-btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.bs-unequip-btn:hover {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+/* 3 Acessórios — intencionalmente compactos (~30% menores que os espaços do corpo) */
+.body-acc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.body-acc-title {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.body-acc-slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.body-slot-acc {
+  min-height: 54px;
+  padding: 5px 6px;
+  gap: 2px;
+}
+
+.body-slot-acc .bs-label {
+  font-size: 8.5px;
+}
+
+.body-slot-acc .bs-empty-pick {
+  padding: 3px 4px;
+  font-size: 10px;
+}
+
+.body-slot-acc .bs-item-name {
+  font-size: 10.5px;
+}
+
+.body-slot-acc .bs-item-meta {
+  font-size: 9px;
+}
+
+/* Seletor rápido de item para encaixar no slot */
+.body-slot-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  border: 1px solid var(--accent-bright);
+}
+
+.body-slot-picker.hidden {
+  display: none !important;
+}
+
+.slot-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-strong);
+}
+
+.slot-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.slot-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--rect-item-bg);
+  color: var(--text-strong);
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.slot-picker-item:hover {
+  border-color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+.slot-picker-item span {
+  font-size: 10.5px;
+  color: var(--accent-bright);
+  white-space: nowrap;
+}
+
+.body-ac-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.body-ac-bar .hint-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Itens na Mochila + botões de Equipado e Atacar */
+.bag-item-row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bag-item-row.is-equipped {
+  border-color: var(--accent-bright);
+}
+
+.bag-item-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bag-eq-badge {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.bag-row-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.bag-toggle-eq.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-bright);
+  color: var(--accent-bright);
+}
+
+.bag-atk-btn {
+  padding: 3px 8px !important;
+  font-size: 11px !important;
+}
+
+/* Ataques equipados na aba Ficha 5e */
+.equipped-atk-list:not(:empty) {
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--border-subtle);
+}
+
+.equipped-atk-btn {
+  border-color: var(--accent-bright) !important;
+}
+
+.eq-origin-pill {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  margin-left: 5px;
+}
+
+/* Modal Catálogo de Armas e Itens */
+.catalog-modal-card {
+  width: min(760px, 96vw) !important;
+  max-height: 90vh;
+}
+
+.cat-gm-target-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cat-gm-target-row select {
+  max-width: 240px;
+}
+
+.catalog-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.catalog-tabs .modal-tab {
+  font-size: 11.5px;
+  padding: 7px 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.catalog-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.catalog-toolbar input {
+  flex: 1;
+  min-width: 0;
+}
+
+.catalog-toolbar select {
+  width: 210px;
+  flex-shrink: 0;
+}
+
+.catalog-items-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.catalog-item-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+}
+
+.catalog-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.catalog-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.catalog-item-name {
+  font-size: 12.5px;
+  color: var(--text-strong);
+}
+
+.catalog-item-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cat-stat-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  color: var(--accent-bright);
+}
+
+.catalog-item-props {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.catalog-item-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.cat-gm-creator {
+  margin-bottom: 10px;
+}
+
+.cat-gm-creator.hidden {
+  display: none !important;
+}
+
+.cat-create-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cat-create-grid-3 {
+  display: grid;
+  grid-template-columns: 95px 110px 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .catalog-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .catalog-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .catalog-toolbar select {
+    width: 100%;
+  }
+
+  .catalog-items-grid,
+  .cat-create-grid-4,
+  .cat-create-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
 /* FIM DO MODALS.CSS */
