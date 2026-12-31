@@ -11,6 +11,7 @@ import {
   selectScene,
   updateActiveScene,
   updateActiveGrid,
+  updatePin,
   getSerializableProject,
   hydrateProject
 } from '../core/state.js';
@@ -383,19 +384,27 @@ export function initUI(board) {
       for (const pin of pins) {
         const item = document.createElement('div');
         item.className = 'scene-item';
-        item.innerHTML = `
+                item.innerHTML = `
           <span class="pin-dot-swatch"></span>
           <span class="scene-item-name"></span>
           <div class="scene-item-actions">
+            <button class="mini-btn btn-toggle-pin" title="${pin.isOpen ? 'Liberado (clique para fechar)' : 'Fechado (clique para liberar)'}">${pin.isOpen ? '🔓' : '🔒'}</button>
             <button class="mini-btn btn-enter-pin" title="Entrar no local">→</button>
             <button class="mini-btn btn-edit-pin" title="Editar pin">✎</button>
           </div>
         `;
         item.querySelector('.pin-dot-swatch').style.background = pin.color || '#7c9cff';
         item.querySelector('.scene-item-name').textContent =
-          (pin.password ? '🔒 ' : '') + pin.name;
+          (pin.password ? '🔑 ' : '') + pin.name;
 
         item.onclick = () => openPinViewer({ pin, sceneId: scene.id, board });
+
+        item.querySelector('.btn-toggle-pin').onclick = (ev) => {
+          ev.stopPropagation();
+          const nextOpen = !pin.isOpen;
+          updatePin(scene.id, pin.id, { isOpen: nextOpen });
+          showToast(nextOpen ? `"${pin.name}" liberado!` : `"${pin.name}" fechado.`);
+        };
 
         item.querySelector('.btn-enter-pin').onclick = async (ev) => {
           ev.stopPropagation();
