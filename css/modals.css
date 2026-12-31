@@ -1000,4 +1000,462 @@
   justify-content: center;
   gap: 5px;
 }
+/* =========================================================
+   HUB DO JOGADOR: FICHA D&D 5e (2014), INVENTÁRIO E DIÁRIO
+   ========================================================= */
+.modal-card-xl {
+  width: min(860px, 95vw);
+  max-height: 92vh;
+}
+
+.modal-tabs-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.modal-tabs-4 .modal-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.dnd-header-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.dnd-vitals-strip {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.dnd-stat-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 9px 6px;
+  border-radius: var(--radius-md);
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+  color: var(--text-strong);
+}
+
+.dnd-stat-roll {
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.12s ease;
+}
+
+.dnd-stat-roll:hover {
+  border-color: var(--accent-bright);
+  transform: translateY(-1px);
+}
+
+.dnd-stat-label {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dnd-stat-big {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--accent-bright);
+}
+
+.dnd-stat-input {
+  width: 100%;
+  max-width: 64px;
+  text-align: center;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text-strong);
+  font-size: 15px;
+  font-weight: 800;
+  padding: 3px 4px;
+  outline: none;
+}
+
+.dnd-insp-box input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent-bright);
+  cursor: pointer;
+}
+
+.dnd-hp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+}
+
+.dnd-hp-inputs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.dnd-death-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dnd-death-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.death-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.death-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: var(--input-bg);
+  cursor: pointer;
+  padding: 0;
+}
+
+.death-dot.success.filled {
+  background: #10b981;
+  border-color: #34d399;
+}
+
+.death-dot.fail.filled {
+  background: #ef4444;
+  border-color: #f87171;
+}
+
+.dnd-abilities-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.dnd-ability-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: var(--radius-md);
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+}
+
+.dnd-ab-short {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.dnd-ab-mod {
+  width: 48px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.dnd-ab-mod:hover {
+  transform: scale(1.06);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+}
+
+.dnd-ab-score {
+  width: 52px;
+  text-align: center;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.dnd-columns-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.dnd-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+}
+
+.dnd-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--accent-bright);
+}
+
+.dnd-title-spread {
+  justify-content: space-between;
+}
+
+.dnd-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dnd-check-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dnd-prof-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  position: relative;
+}
+
+.dnd-prof-dot.is-prof {
+  background: var(--accent-bright);
+  border-color: var(--accent-bright);
+}
+
+.dnd-prof-dot.is-expert {
+  background: #d4a64f;
+  border-color: #fde68a;
+  box-shadow: 0 0 0 2px rgba(212, 166, 79, 0.35);
+}
+
+.dnd-check-roll {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-strong);
+  font-size: 12.5px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.dnd-check-roll:hover {
+  background: var(--rect-item-hover);
+  border-color: var(--border-rect);
+}
+
+.dnd-check-roll strong {
+  color: var(--accent-bright);
+  font-size: 12.5px;
+}
+
+.dnd-sk-ab {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.macro-roll-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.macro-roll-btn strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dnd-quick-atk {
+  display: grid;
+  grid-template-columns: 1.4fr 0.9fr 0.9fr auto;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* Inventário interno (Moedas e Itens) */
+.bag-coins-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.bag-add-row {
+  display: grid;
+  grid-template-columns: 1.8fr 0.6fr 0.7fr auto;
+  gap: 7px;
+}
+
+.bag-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bag-qty-pill {
+  min-width: 22px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+
+/* Diário de Campanha */
+.journal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.journal-entry-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+}
+
+.journal-entry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.journal-entry-head > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.journal-entry-head strong {
+  font-size: 13.5px;
+  color: var(--text-strong);
+}
+
+.journal-entry-body {
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+/* Retrato para Conversa no Perfil */
+.dialogue-portrait-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+}
+
+.dialogue-portrait-box {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.dialogue-portrait-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.dialogue-portrait-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dialogue-portrait-info strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--text-strong);
+}
+
+@media (max-width: 720px) {
+  .dnd-header-grid,
+  .dnd-hp-inputs {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .dnd-vitals-strip,
+  .dnd-abilities-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .dnd-columns-2,
+  .bag-add-row,
+  .dnd-quick-atk {
+    grid-template-columns: 1fr;
+  }
+  .bag-coins-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .modal-tabs-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
 /* FIM DO MODALS.CSS */
