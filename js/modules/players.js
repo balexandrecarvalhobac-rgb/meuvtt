@@ -113,7 +113,9 @@ function rollD20Check(charName, label, bonus) {
   const nat = 1 + Math.floor(Math.random() * 20);
   const total = nat + bonus;
   const tag = nat === 20 ? ' • CRÍTICO' : nat === 1 ? ' • FALHA CRÍTICA' : '';
-  showToast(`${charName} • ${label}: ${total} (d20[${nat}] ${fmtSigned(bonus)})${tag}`);
+    const msg = `${charName} • ${label}: ${total} (d20[${nat}] ${fmtSigned(bonus)})${tag}`;
+  showToast(msg);
+  window.dispatchEvent(new CustomEvent('vtt:dice-roll', { detail: { text: msg } }));
 }
 
 /**
