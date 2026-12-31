@@ -28,6 +28,7 @@ import {
 import { GRID_LABELS } from './grid.js';
 import { openPinEditor, openPinViewer } from './pins.js';
 import { openNpcEditor, openNpcViewer } from './npcs.js';
+import { openDocumentEditor, openDocumentViewer, openInventoryModal } from './documents.js';
 import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
 
 export function showToast(message, type = 'info') {
@@ -110,6 +111,9 @@ export function initUI(board) {
   const pinListEl = document.getElementById('pin-list');
   const btnAddPinLocal = document.getElementById('btn-add-pin-local');
   const btnAddPinNpc = document.getElementById('btn-add-pin-npc');
+  const btnAddPinDoc = document.getElementById('btn-add-pin-doc');
+  const btnOpenInventory = document.getElementById('btn-open-inventory');
+  const inventoryCountBadge = document.getElementById('inventory-count-badge');
   const pinPlaceHint = document.getElementById('pin-place-hint');
   const gmCombatBar = document.getElementById('gm-combat-bar');
   const btnMapBack = document.getElementById('btn-map-back');
@@ -175,17 +179,22 @@ export function initUI(board) {
   document.getElementById('btn-zoom-out').onclick = () => board.zoomBy(1 / 1.2);
   document.getElementById('btn-zoom-fit').onclick = () => board.fitToScreen();
 
-      function syncPlacementUI(mode) {
+        function syncPlacementUI(mode) {
     const active = typeof mode === 'string' ? mode : null;
     pinPlaceHint.classList.toggle('hidden', !active);
     btnAddPinLocal.textContent = active === 'local' ? 'Cancelar' : '+ Pin Local';
     if (btnAddPinNpc) {
       btnAddPinNpc.textContent = active === 'npc' ? 'Cancelar' : '+ NPC / Inimigo';
     }
+    if (btnAddPinDoc) {
+      btnAddPinDoc.textContent = active === 'document' ? 'Cancelar' : '+ Documento';
+    }
     if (active === 'local') {
       pinPlaceHint.textContent = 'Clique ou toque no mapa para posicionar o Pin Local.';
     } else if (active === 'npc') {
       pinPlaceHint.textContent = 'Clique ou toque no mapa para posicionar o Pin Personagem / Inimigo.';
+    } else if (active === 'document') {
+      pinPlaceHint.textContent = 'Clique ou toque no mapa para posicionar o Pin Documento.';
     }
   }
 
@@ -201,6 +210,18 @@ export function initUI(board) {
       board.setPlacementMode(next);
       syncPlacementUI(next);
     };
+  }
+
+  if (btnAddPinDoc) {
+    btnAddPinDoc.onclick = () => {
+      const next = board.placementMode === 'document' ? null : 'document';
+      board.setPlacementMode(next);
+      syncPlacementUI(next);
+    };
+  }
+
+  if (btnOpenInventory) {
+    btnOpenInventory.onclick = () => openInventoryModal({ board });
   }
 
     // Botão "← Voltar" para o mapa pai (exclusivo do Mestre)
@@ -436,6 +457,22 @@ export function initUI(board) {
             ev.stopPropagation();
             openNpcEditor({ mode: 'edit', sceneId: scene.id, pin, board });
           };
+        } else if (pin.type === 'document') {
+          item.innerHTML = `
+            <span class="pin-dot-swatch"></span>
+            <span class="scene-item-name"></span>
+            <div class="scene-item-actions">
+              <button class="mini-btn btn-edit-pin" title="Editar Documento">✎</button>
+            </div>
+          `;
+          item.querySelector('.pin-dot-swatch').style.background = pin.color || '#d4a64f';
+          item.querySelector('.scene-item-name').textContent = `📄 ${pin.name}`;
+
+          item.onclick = () => openDocumentViewer({ pin, sceneId: scene.id, board });
+          item.querySelector('.btn-edit-pin').onclick = (ev) => {
+            ev.stopPropagation();
+            openDocumentEditor({ mode: 'edit', sceneId: scene.id, pin, board });
+          };
         } else {
           item.innerHTML = `
             <span class="pin-dot-swatch"></span>
@@ -478,9 +515,12 @@ export function initUI(board) {
       }
     }
 
-  // Atualiza contador de PINs no cabeçalho do submenu
+    // Atualiza contador de PINs e contador do Inventário
     const pinsCountEl = document.getElementById('sidebar-pins-count');
     if (pinsCountEl) pinsCountEl.textContent = String((scene.pins || []).length);
+    if (inventoryCountBadge) {
+      inventoryCountBadge.textContent = String((state.inventory || []).length);
+    }
 
     // Barra flutuante de Combate (somente Mestre quando há pins no turno)
     if (gmCombatBar) {
