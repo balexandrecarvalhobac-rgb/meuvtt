@@ -416,7 +416,7 @@ export function removeFromInventory(itemId) {
 }
 export function canPinBeHidden(pin) {
   if (!pin) return false;
-  return !(pin.type === 'npc' && pin.roleTag === 'player');
+  return !(pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player'));
 }
 
 export function isPinHiddenForRole(pin, role) {
@@ -432,4 +432,43 @@ export function togglePinHidden(sceneId, pinId) {
   pin.hidden = !pin.hidden;
   notify('pins');
   return pin.hidden;
+}
+export function addPlayerPin(sceneId, config) {
+  const scene = getSceneById(sceneId);
+  if (!scene) return null;
+
+  const pin = {
+    id: `pin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    type: 'player',
+    roleTag: 'player',
+    name: config.name || 'Personagem',
+    x: config.x ?? scene.width / 2,
+    y: config.y ?? scene.height / 2,
+    color: config.color || '#2563eb',
+    sizeKey: config.sizeKey || 'medium',
+    description: config.description || '',
+    gmNotes: config.gmNotes || '',
+    iconId: config.iconId || 'star',
+    dialogueImageId: config.dialogueImageId || null,
+    sprites: {
+      front: config.sprites?.front || null,
+      back: config.sprites?.back || null,
+      left: config.sprites?.left || null,
+      right: config.sprites?.right || null
+    },
+    facing: 'front',
+    hp: Number(config.hp ?? 20),
+    maxHp: Math.max(1, Number(config.maxHp ?? 20)),
+    ac: Number(config.ac ?? 14),
+    macros: Array.isArray(config.macros) ? config.macros : [],
+    sheet: config.sheet || null,
+    bag: config.bag || { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] },
+    journal: Array.isArray(config.journal) ? config.journal : [],
+    hidden: false
+  };
+
+  if (!Array.isArray(scene.pins)) scene.pins = [];
+  scene.pins.push(pin);
+  notify('pins');
+  return pin;
 }
