@@ -64,20 +64,20 @@ async function bootstrap() {
     onPinClick: (pin) => {
       const scene = getActiveScene();
       if (!scene) return;
-      if (pin.type === 'npc') {
-        if (state.role === 'gm') {
-          if (state.selectedPinId === pin.id) {
-            openNpcViewer({ pin, sceneId: scene.id, board });
-          } else {
-            setSelectedPin(pin.id);
-          }
+      const openByType = () => {
+        if (pin.type === 'npc') openNpcViewer({ pin, sceneId: scene.id, board });
+        else if (pin.type === 'document') openDocumentViewer({ pin, sceneId: scene.id, board });
+        else openPinViewer({ pin, sceneId: scene.id, board });
+      };
+      if (state.role === 'gm') {
+        if (state.selectedPinId === pin.id) {
+          openByType();
         } else {
-          openNpcViewer({ pin, sceneId: scene.id, board });
+          setSelectedPin(pin.id);
+          board.requestRender();
         }
-      } else if (pin.type === 'document') {
-        openDocumentViewer({ pin, sceneId: scene.id, board });
       } else {
-        openPinViewer({ pin, sceneId: scene.id, board });
+        openByType();
       }
     },
     onPinMoved: (pin) => {
