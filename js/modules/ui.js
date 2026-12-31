@@ -31,6 +31,7 @@ import { openPinEditor, openPinViewer } from './pins.js';
 import { openNpcEditor, openNpcViewer } from './npcs.js';
 import { openDocumentEditor, openDocumentViewer, openInventoryModal } from './documents.js';
 import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
+import { getUiIcon } from './icons.js';
 
 export function showToast(message, type = 'info') {
   const root = document.getElementById('toast-root');
@@ -534,10 +535,10 @@ export function initUI(board) {
         const curPin = getSceneById(cur.sceneId)?.pins?.find((p) => p.id === cur.pinId);
         gmCombatBar.classList.remove('hidden');
         gmCombatBar.innerHTML = `
-          <span class="combat-badge">⚔ Turno #${state.combat.turnIndex + 1}/${order.length}</span>
+          <span class="combat-badge">${getUiIcon('swords', 14)}<span>Turno #${state.combat.turnIndex + 1}/${order.length}</span></span>
           <strong class="combat-active-name"></strong>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-combat-next">Próximo →</button>
-          <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-combat-clear" title="Encerrar combate">✕</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-combat-next"><span>Próximo</span>${getUiIcon('arrowRight', 13)}</button>
+          <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-combat-clear" title="Encerrar combate">${getUiIcon('close', 13)}</button>
         `;
         gmCombatBar.querySelector('.combat-active-name').textContent = curPin?.name || 'Combatente';
         gmCombatBar.querySelector('#btn-combat-next').onclick = () => nextCombatTurn();
