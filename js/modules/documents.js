@@ -12,7 +12,8 @@ import {
   removePin,
   addToInventory,
   removeFromInventory,
-  isDocumentInInventory
+  isDocumentInInventory,
+  isPinHiddenForRole
 } from '../core/state.js';
 import { formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
@@ -141,8 +142,9 @@ export function hitTestDocumentPin(worldX, worldY, scene, zoom) {
   const { radius } = getDocGridMetrics(scene?.grid);
   const hitR = Math.max(radius * 1.25, 14 / Math.max(0.4, zoom || 1));
 
-  for (let i = docs.length - 1; i >= 0; i--) {
+    for (let i = docs.length - 1; i >= 0; i--) {
     const pin = docs[i];
+    if (isPinHiddenForRole(pin, state.role)) continue;
     if (state.role !== 'gm' && pin.hideAfterCollect && pin.collected) continue;
     if (Math.hypot(worldX - pin.x, worldY - pin.y) <= hitR) return pin;
   }
@@ -154,18 +156,19 @@ export function drawDocumentPins(ctx, scene, zoom, role, onImageReady) {
   if (!docs.length) return;
   const { boxSize, radius: r } = getDocGridMetrics(scene?.grid);
 
-  for (const pin of docs) {
+    for (const pin of docs) {
+    if (isPinHiddenForRole(pin, role)) continue;
     if (role !== 'gm' && pin.hideAfterCollect && pin.collected) continue;
 
     const color = pin.color || '#d4a64f';
     const cx = pin.x;
     const cy = pin.y;
+    const isHiddenGM = role === 'gm' && Boolean(pin.hidden);
 
     ctx.save();
-    if (role === 'gm' && pin.hideAfterCollect && pin.collected) {
-      ctx.globalAlpha = 0.45;
+    if (isHiddenGM || (role === 'gm' && pin.hideAfterCollect && pin.collected)) {
+      ctx.globalAlpha = 0.42;
     }
-
     const customImg = pin.imageId ? getCachedDocImage(pin.imageId, onImageReady) : null;
 
     if (customImg) {
@@ -278,6 +281,18 @@ export function drawDocumentPins(ctx, scene, zoom, role, onImageReady) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(pin.name, cx, ly + lh / 2 + 0.5);
+    }
+
+    if (isHiddenGM) {
+      ctx.save();
+      ctx.globalAlpha = 0.92;
+      ctx.setLineDash([5 / zoom, 4 / zoom]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.22, 0, Math.PI * 2);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = Math.max(1.4, 2 / zoom);
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.restore();
