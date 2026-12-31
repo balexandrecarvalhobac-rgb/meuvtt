@@ -75,8 +75,9 @@ export async function exportBundleJSON(projectData) {
   const mediaIds = new Set();
   for (const scene of projectData.scenes || []) {
     if (scene.imageId) mediaIds.add(scene.imageId);
-    for (const pin of scene.pins || []) {
+      for (const pin of scene.pins || []) {
       if (pin.imageId) mediaIds.add(pin.imageId);
+      if (pin.dialogueImageId) mediaIds.add(pin.dialogueImageId);
       if (pin.sprites) {
         for (const sid of Object.values(pin.sprites)) {
           if (sid) mediaIds.add(sid);
