@@ -4116,4 +4116,230 @@ body[data-net-role="guest"] .role-switch {
     max-width: calc(100vw - 110px);
   }
 }
+/* =========================================================
+   SISTEMA DE MIRA, ACERTO/ERRO, (REJEITADO) E APROVAÇÃO GM
+   ========================================================= */
+.float-pill.float-target-on {
+  border-color: #ef4444 !important;
+  background: rgba(239, 68, 68, 0.22) !important;
+  color: #fca5a5 !important;
+}
+
+[data-theme="light"] .float-pill.float-target-on {
+  color: #b91c1c !important;
+}
+
+.chat-target-verdict {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 6px;
+  margin-top: 4px;
+}
+
+.chat-target-verdict.is-hit {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.48);
+  color: #6ee7b7;
+}
+
+.chat-target-verdict.is-miss {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+[data-theme="light"] .chat-target-verdict.is-hit {
+  color: #047857;
+}
+
+[data-theme="light"] .chat-target-verdict.is-miss {
+  color: #b91c1c;
+}
+
+.chat-damage-row.is-rejected {
+  opacity: 0.62;
+  text-decoration: line-through;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.chat-dmg-rejected-tag {
+  display: inline-block;
+  text-decoration: none !important;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+  margin-left: auto;
+}
+
+[data-theme="light"] .chat-dmg-rejected-tag {
+  color: #b91c1c;
+}
+
+.chat-dmg-crit-tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.22);
+  color: #fde047;
+}
+
+[data-theme="light"] .chat-dmg-crit-tag {
+  color: #a16207;
+}
+
+.chat-dmg-type {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.chat-dmg-status-row {
+  margin-top: 6px;
+}
+
+.chat-gm-approve-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chat-ap-btn {
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--input-bg);
+  color: var(--text-strong);
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.chat-ap-btn:hover {
+  border-color: var(--accent-bright);
+}
+
+.chat-ap-btn.is-accept {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+.chat-ap-btn.is-decline {
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+
+[data-theme="light"] .chat-ap-btn.is-accept {
+  color: #047857;
+}
+
+[data-theme="light"] .chat-ap-btn.is-decline {
+  color: #b91c1c;
+}
+
+.chat-dmg-status-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.chat-dmg-status-pill.is-pending {
+  background: rgba(212, 166, 79, 0.16);
+  color: #d4a64f;
+}
+
+.chat-dmg-status-pill.is-accepted {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+.chat-dmg-status-pill.is-declined {
+  background: var(--input-bg);
+  color: var(--text-muted);
+}
+
+[data-theme="light"] .chat-dmg-status-pill.is-accepted {
+  color: #047857;
+}
+
+/* Pilha flutuante de aprovação rápida do Mestre (não bloqueia o mapa) */
+.gm-dmg-approval-stack {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 520;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(340px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.gm-dmg-card {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48);
+}
+
+.gm-dmg-card.is-crit {
+  border-color: #facc15;
+  box-shadow: 0 14px 34px rgba(250, 204, 21, 0.28);
+}
+
+.gm-dmg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--accent-bright);
+}
+
+.gm-dmg-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gm-dmg-crit-pill {
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.22);
+  color: #fde047;
+}
+
+.gm-dmg-summary {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+
+.gm-dmg-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.gm-dmg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 2px;
+}
 /* FIM DO MODALS.CSS */
+
