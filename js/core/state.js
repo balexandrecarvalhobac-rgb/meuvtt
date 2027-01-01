@@ -43,6 +43,7 @@ export const state = {
   combat: { order: [], turnIndex: 0 },
   inventory: [],
   customCatalog: [],
+  catalogImages: {},
   scenes: [],
   sheets: [] // Reservado para o módulo de fichas genéricas
 };
@@ -84,6 +85,10 @@ export function hydrateProject(data) {
     state.combat = data.combat?.order ? data.combat : { order: [], turnIndex: 0 };
     state.inventory = Array.isArray(data.inventory) ? data.inventory : [];
     state.customCatalog = Array.isArray(data.customCatalog) ? data.customCatalog : [];
+  state.catalogImages =
+    data.catalogImages && typeof data.catalogImages === 'object'
+      ? { ...data.catalogImages }
+      : {};
   } else {
     const initial = createDefaultScene('Mapa Principal');
     state.scenes = [initial];
@@ -150,6 +155,7 @@ export function getSerializableProject() {
     combat: state.combat,
     inventory: state.inventory,
     customCatalog: state.customCatalog || [],
+    catalogImages: state.catalogImages || {},
     scenes: state.scenes,
     sheets: state.sheets
   };
@@ -499,5 +505,21 @@ export function addCustomCatalogItem(item) {
 export function removeCustomCatalogItem(itemId) {
   if (!Array.isArray(state.customCatalog)) return;
   state.customCatalog = state.customCatalog.filter((it) => it.id !== itemId);
+  notify('catalog');
+}
+export function setCatalogItemImage(itemId, mediaId) {
+  if (!itemId) return;
+  if (!state.catalogImages || typeof state.catalogImages !== 'object') {
+    state.catalogImages = {};
+  }
+  if (mediaId) {
+    state.catalogImages[itemId] = mediaId;
+  } else {
+    delete state.catalogImages[itemId];
+  }
+  if (Array.isArray(state.customCatalog)) {
+    const custom = state.customCatalog.find((it) => it.id === itemId);
+    if (custom) custom.imageId = mediaId || null;
+  }
   notify('catalog');
 }
