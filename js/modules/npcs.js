@@ -579,8 +579,11 @@ export function syncGmPinFloatBar(board) {
       ? (scene.pins || []).find((p) => p.id === state.selectedPinId)
       : null;
 
-    const isPlayerTargetableNpc =
-    !isGM && rawPin && rawPin.type === 'npc' && rawPin.roleTag !== 'player';
+      const isPlayerTargetableNpc =
+    !isGM &&
+    rawPin &&
+    (rawPin.type === 'npc' || rawPin.type === 'player') &&
+    !isOwnPlayerPin(rawPin);
   const pin = isGM ? rawPin : isOwnPlayerPin(rawPin) || isPlayerTargetableNpc ? rawPin : null;
   if (!pin) {
     bar.classList.add('hidden');
@@ -650,16 +653,19 @@ export function syncGmPinFloatBar(board) {
           '</button>'
         : '';
 
-        if (isPlayerTargetableNpc) {
-      // Visão Jogador clicando em NPC/Inimigo: apenas Mirar + Ver info (sem HP/CA)
+            if (isPlayerTargetableNpc) {
+      // Visão Jogador clicando em outro Personagem / Aliado / Inimigo: Mirar (para ataques ou curas)
+      const isOtherPlayer = pin.type === 'player' || pin.roleTag === 'player';
       bar.innerHTML =
         '<button type="button" class="float-pill ' + (isTargetedByMe ? 'float-target-on' : '') + '" id="fp-target-btn" title="' +
-          (isTargetedByMe ? 'Remover mira deste alvo' : 'Marcar como alvo dos seus ataques') + '">' +
+          (isTargetedByMe ? 'Remover mira deste alvo' : 'Marcar como alvo de ataques, magias ou curas') + '">' +
           TARGET_ICON_SVG + '<span>' + (isTargetedByMe ? 'Tirar Mira' : 'Mirar') + '</span>' +
         '</button>' +
-        '<button type="button" class="float-pill" id="fp-open-btn" title="Ver descrição / recrutar">' +
-          getUiIcon('open', 14) + '<span>Ver</span>' +
-        '</button>' +
+        (!isOtherPlayer
+          ? '<button type="button" class="float-pill" id="fp-open-btn" title="Ver descrição / recrutar">' +
+              getUiIcon('open', 14) + '<span>Ver</span>' +
+            '</button>'
+          : '') +
         '<button type="button" class="float-btn" id="fp-close-bar-btn" title="Fechar barra">' +
           getUiIcon('close', 13) +
         '</button>';
@@ -667,7 +673,7 @@ export function syncGmPinFloatBar(board) {
       bar.querySelector('#fp-target-btn').onclick = (e) => {
         e.stopPropagation();
         const res = toggleCombatTarget(scene.id, pin.id, getMyTargetMeta());
-        showToast(res ? 'Alvo marcado: ' + (pin.name || 'Criatura') : 'Mira removida.');
+        showToast(res ? 'Alvo marcado: ' + (pin.name || 'Alvo') : 'Mira removida.');
         board.requestRender();
       };
       bar.querySelector('#fp-close-bar-btn').onclick = (e) => {
@@ -676,12 +682,11 @@ export function syncGmPinFloatBar(board) {
         board.requestRender();
       };
     } else if (isCharacterPin) {
-      const targetBtnHtml = isGM
-        ? '<button type="button" class="float-pill ' + (isTargetedByMe ? 'float-target-on' : '') + '" id="fp-target-btn" title="' +
-            (isTargetedByMe ? 'Remover mira deste alvo' : 'Marcar como alvo do próximo ataque do Mestre') + '">' +
-            TARGET_ICON_SVG + '<span>' + (isTargetedByMe ? 'Mirado' : 'Mirar') + '</span>' +
-          '</button>'
-        : '';
+      const targetBtnHtml =
+        '<button type="button" class="float-pill ' + (isTargetedByMe ? 'float-target-on' : '') + '" id="fp-target-btn" title="' +
+          (isTargetedByMe ? 'Remover mira deste alvo' : 'Marcar como alvo de ataques, magias ou curas') + '">' +
+          TARGET_ICON_SVG + '<span>' + (isTargetedByMe ? 'Mirado' : 'Mirar') + '</span>' +
+        '</button>';
 
                   const lightBtnHtml =
         lightItems.length > 0
