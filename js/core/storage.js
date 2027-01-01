@@ -78,8 +78,12 @@ export async function exportBundleJSON(projectData) {
     if (id && typeof id === 'string') mediaIds.add(id);
   };
 
-  for (const scene of projectData.scenes || []) {
+    for (const scene of projectData.scenes || []) {
     addId(scene.imageId);
+    for (const drop of scene.droppedLights || []) {
+      addId(drop?.imageId);
+      addId(drop?.itemSnapshot?.imageId);
+    }
     for (const pin of scene.pins || []) {
       addId(pin.imageId);
       addId(pin.dialogueImageId);
