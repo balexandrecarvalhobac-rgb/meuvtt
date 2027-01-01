@@ -4554,5 +4554,270 @@ body[data-net-role="guest"] .role-switch {
 .combat-move-reset:hover {
   background: rgba(255, 255, 255, 0.24);
 }
-/* FIM DO MODALS.CSS */
+/* =========================================================
+   DASHBOARD INICIAL (MESTRE / SALA CONVIDADA)
+   ========================================================= */
+.vtt-dashboard {
+  position: fixed;
+  inset: 0;
+  z-index: 750;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 20px 16px 32px;
+  overflow-y: auto;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(212, 166, 79, 0.14), transparent 44%),
+    radial-gradient(circle at 82% 88%, rgba(56, 189, 248, 0.14), transparent 46%),
+    rgba(9, 11, 16, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
 
+[data-theme="light"] .vtt-dashboard {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(37, 99, 235, 0.12), transparent 46%),
+    radial-gradient(circle at 82% 88%, rgba(14, 165, 233, 0.12), transparent 48%),
+    rgba(241, 245, 252, 0.96);
+}
+
+.vtt-dashboard.hidden {
+  display: none !important;
+}
+
+.dash-shell {
+  width: 100%;
+  max-width: 920px;
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.dash-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dash-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dash-brand strong {
+  display: block;
+  font-size: 16px;
+  color: var(--text-strong);
+  line-height: 1.15;
+}
+
+.dash-subtitle {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.dash-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash-hero {
+  text-align: center;
+  max-width: 620px;
+  margin: 0 auto;
+}
+
+.dash-hero h1 {
+  margin: 0 0 8px;
+  font-size: clamp(22px, 3.6vw, 30px);
+  font-weight: 800;
+  color: var(--text-strong);
+  letter-spacing: -0.02em;
+}
+
+.dash-hero p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.dash-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.dash-card.is-highlighted {
+  border-color: var(--accent-bright);
+  box-shadow: 0 18px 46px rgba(212, 166, 79, 0.16);
+}
+
+[data-theme="light"] .dash-card.is-highlighted {
+  box-shadow: 0 16px 38px rgba(37, 99, 235, 0.14);
+}
+
+.dash-card-badge {
+  width: fit-content;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.dash-card-badge.is-player {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+
+[data-theme="light"] .dash-card-badge.is-player {
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+}
+
+.dash-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.dash-card-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  border: 1px solid var(--border-subtle);
+}
+
+.dash-card-icon.is-player {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+[data-theme="light"] .dash-card-icon.is-player {
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563eb;
+}
+
+.dash-card-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  color: var(--text-strong);
+}
+
+.dash-card-head p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.dash-meta-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.dash-meta-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.dash-meta-box strong {
+  font-size: 14px;
+  color: var(--text-strong);
+}
+
+.dash-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dash-code-input {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 800;
+}
+
+.dash-status-banner {
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+}
+
+[data-theme="light"] .dash-status-banner {
+  color: #0369a1;
+}
+
+.dash-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.dash-cta-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 11px 14px;
+  font-size: 13.5px;
+}
+
+.dash-sub-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dash-sub-actions > button {
+  flex: 1 1 120px;
+  justify-content: center;
+}
+
+@media (max-width: 780px) {
+  .dash-grid {
+    grid-template-columns: 1fr;
+  }
+  .dash-card {
+    padding: 16px;
+  }
+}
+/* FIM DO MODALS.CSS */
