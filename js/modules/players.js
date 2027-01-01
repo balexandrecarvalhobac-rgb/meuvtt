@@ -60,6 +60,12 @@ import {
 } from './catalog.js';
 
 import { dropLightItemToScene } from './lighting.js';
+import {
+  openSpellCatalogModal,
+  castSpellFromData,
+  getCasterSpellStats,
+  getSpellById
+} from './spells.js';
 
 const FLAME_ICON_SVG =
   '<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -219,7 +225,8 @@ function ensurePlayerData(pin) {
   if (!pin.sprites) {
     pin.sprites = { front: null, back: null, left: null, right: null };
   }
-  if (!Array.isArray(pin.journal)) pin.journal = [];
+    if (!Array.isArray(pin.journal)) pin.journal = [];
+  if (!Array.isArray(pin.spells)) pin.spells = [];
 }
 
 function calcMod(score) {
@@ -501,6 +508,14 @@ export function mountDnd5eSheet({
         '<div class="dnd-card-title"><span>Perícias (clique na bolinha para alternar)</span></div>' +
         '<div id="sh-skills-list" class="dnd-check-list"></div>' +
       '</div>' +
+    '</div>' +
+
+        '<div class="dnd-card sp-grim-card">' +
+      '<div class="dnd-card-title dnd-title-spread">' +
+        '<span>Grimório &amp; Magias <em class="hint-text" id="sh-spell-stats"></em></span>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="sh-open-spell-cat">' + getUiIcon('plus', 12) + '<span>Catálogo de Magias</span></button>' +
+      '</div>' +
+      '<div id="sh-spells-list" class="sp-grim-list"></div>' +
     '</div>' +
 
     '<div class="dnd-columns-2">' +
@@ -1254,8 +1269,88 @@ export function mountDnd5eSheet({
     onPersist();
   };
 
+    const renderGrimoireSpells = () => {
+    const listBox = q('#sh-spells-list');
+    const statsEl = q('#sh-spell-stats');
+    if (!listBox) return;
+
+    const st = getCasterSpellStats(pin);
+    if (statsEl) {
+      statsEl.textContent = '• CD ' + st.saveDc + ' • Atq ' + fmtSigned(st.attackBonus) + ' (' + st.abilityShort + ')';
+    }
+
+    const spellIds = Array.isArray(pin.spells) ? pin.spells : [];
+    listBox.innerHTML = '';
+
+    if (!spellIds.length) {
+      listBox.innerHTML = '<p class="hint-text" style="margin:0;">Nenhuma magia no grimório. Clique em <strong>Catálogo de Magias</strong> acima para adicionar.</p>';
+      return;
+    }
+
+    const resolved = spellIds
+      .map((id) => getSpellById(id))
+      .filter(Boolean)
+      .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, 'pt-BR'));
+
+    resolved.forEach((sp) => {
+      const row = document.createElement('div');
+      row.className = 'macro-roll-wrap sp-grim-row';
+      const meta = [
+        sp.level === 0 ? 'Truque' : sp.level + 'º',
+        sp.save ? 'CD ' + st.saveDc + ' ' + sp.save : '',
+        sp.formula || sp.school
+      ].filter(Boolean).join(' • ');
+
+      row.innerHTML =
+        '<button type="button" class="macro-roll-btn sp-grim-cast">' +
+          '<strong><span></span></strong>' +
+          '<span class="macro-formula-lbl"></span>' +
+        '</button>' +
+        '<button type="button" class="mini-btn sp-grim-del" title="Remover do grimório">' + getUiIcon('close', 12) + '</button>';
+
+      row.querySelector('strong span').textContent = sp.name;
+      row.querySelector('.macro-formula-lbl').textContent = meta;
+      row.querySelector('.sp-grim-cast').onclick = () => {
+        castSpellFromData(sp, {
+          pin,
+          castLevel: sp.level,
+          advMode: sheetRollMode,
+          secret: getSecret()
+        });
+      };
+      row.querySelector('.sp-grim-del').onclick = () => {
+        pin.spells = (pin.spells || []).filter((id) => id !== sp.id);
+        renderGrimoireSpells();
+        onPersist({ spells: [...pin.spells] });
+      };
+      listBox.appendChild(row);
+    });
+  };
+
+  const openSpellBtn = q('#sh-open-spell-cat');
+  if (openSpellBtn) {
+    openSpellBtn.onclick = () => {
+      openSpellCatalogModal({
+        pin,
+        sceneId,
+        onAddSpell: (sp) => {
+          if (!Array.isArray(pin.spells)) pin.spells = [];
+          if (pin.spells.includes(sp.id)) {
+            showToast('"' + sp.name + '" já está no grimório.');
+            return;
+          }
+          pin.spells.push(sp.id);
+          renderGrimoireSpells();
+          onPersist({ spells: [...pin.spells] });
+          showToast('"' + sp.name + '" adicionada ao grimório!');
+        }
+      });
+    };
+  }
+
   syncAutoAc(true);
   renderAttackMacros();
+  renderGrimoireSpells();
 
   return {
     getRollMode() {
