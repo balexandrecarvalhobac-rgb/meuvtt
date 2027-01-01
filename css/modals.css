@@ -3937,4 +3937,183 @@ body[data-net-role="guest"] .role-switch {
 .dnd-ab-mod .dnd-auto-dis-tag {
   margin-left: 0;
 }
+/* =========================================================
+   CARD SUPERIOR DE ORDEM DE TURNOS (INICIATIVA + SETA)
+   ========================================================= */
+.combat-tracker-hud {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 430;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 120px);
+  pointer-events: none;
+}
+
+.combat-tracker-hud.hidden {
+  display: none !important;
+}
+
+.combat-row-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  max-width: 100%;
+  pointer-events: auto;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+
+.combat-round-pill {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.combat-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  max-width: min(680px, calc(100vw - 180px));
+}
+
+.combat-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.combat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--input-bg);
+  color: var(--text-strong);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.combat-chip:hover {
+  border-color: var(--border-strong);
+}
+
+.combat-chip.is-active {
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.16);
+  color: #fef08a;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.35);
+}
+
+[data-theme="light"] .combat-chip.is-active {
+  background: rgba(234, 179, 8, 0.2);
+  color: #854d0e;
+}
+
+.combat-chip-pos {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: var(--text-muted);
+}
+
+.combat-chip.is-active .combat-chip-pos {
+  color: #facc15;
+}
+
+.combat-chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--chip-color, #d4a64f);
+  flex-shrink: 0;
+}
+
+.combat-chip-name {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.combat-chip-init {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.55);
+  color: var(--accent-bright);
+}
+
+[data-theme="light"] .combat-chip-init {
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.combat-end-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.combat-end-btn:hover {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.combat-arrow-wrap {
+  display: flex;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.combat-next-arrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  color: var(--accent-bright);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+  transition: transform 0.12s ease, border-color 0.14s ease;
+}
+
+.combat-next-arrow:hover {
+  border-color: var(--accent-bright);
+  transform: translateY(1px);
+}
+
+@media (max-width: 640px) {
+  .combat-tracker-hud {
+    max-width: calc(100% - 16px);
+  }
+  .combat-strip {
+    max-width: calc(100vw - 110px);
+  }
+}
 /* FIM DO MODALS.CSS */
