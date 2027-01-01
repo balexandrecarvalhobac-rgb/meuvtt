@@ -4341,5 +4341,162 @@ body[data-net-role="guest"] .role-switch {
   gap: 5px;
   padding-top: 2px;
 }
-/* FIM DO MODALS.CSS */
+/* =========================================================
+   SUBABA RESISTÊNCIAS, FRAQUEZAS E IMUNIDADES (PIN NPC)
+   ========================================================= */
+.aff-summary-card,
+.aff-group-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 
+.aff-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.aff-sum-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.aff-sum-pill.is-resist {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+
+.aff-sum-pill.is-weak {
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+
+.aff-sum-pill.is-immune {
+  background: rgba(168, 85, 247, 0.18);
+  border: 1px solid rgba(168, 85, 247, 0.5);
+  color: #d8b4fe;
+}
+
+[data-theme="light"] .aff-sum-pill.is-resist { color: #0369a1; }
+[data-theme="light"] .aff-sum-pill.is-weak { color: #b91c1c; }
+[data-theme="light"] .aff-sum-pill.is-immune { color: #7e22ce; }
+
+.aff-rows-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.aff-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--rect-item-bg, var(--input-bg));
+  border: 1px solid var(--border-subtle);
+}
+
+.aff-row.is-marked {
+  border-color: var(--border-strong);
+}
+
+.aff-type-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+
+.aff-btn-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.aff-opt-btn {
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.aff-opt-btn.aff-normal.active {
+  border-color: var(--border-strong);
+  color: var(--text-strong);
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.aff-opt-btn.aff-resist.active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+
+.aff-opt-btn.aff-weak.active {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.aff-opt-btn.aff-immune.active {
+  border-color: #a855f7;
+  background: rgba(168, 85, 247, 0.22);
+  color: #d8b4fe;
+}
+
+[data-theme="light"] .aff-opt-btn.aff-resist.active { color: #0369a1; }
+[data-theme="light"] .aff-opt-btn.aff-weak.active { color: #b91c1c; }
+[data-theme="light"] .aff-opt-btn.aff-immune.active { color: #7e22ce; }
+
+.gm-dmg-auto-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 6px;
+  margin-bottom: 4px;
+  width: fit-content;
+}
+
+.gm-dmg-auto-pill.aff-tag-resist {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  color: #7dd3fc;
+}
+
+.gm-dmg-auto-pill.aff-tag-weak {
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.52);
+  color: #fca5a5;
+}
+
+.gm-dmg-auto-pill.aff-tag-immune {
+  background: rgba(168, 85, 247, 0.18);
+  border: 1px solid rgba(168, 85, 247, 0.52);
+  color: #d8b4fe;
+}
+
+.gm-dmg-auto-pill.aff-tag-normal {
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+[data-theme="light"] .gm-dmg-auto-pill.aff-tag-resist { color: #0369a1; }
+[data-theme="light"] .gm-dmg-auto-pill.aff-tag-weak { color: #b91c1c; }
+[data-theme="light"] .gm-dmg-auto-pill.aff-tag-immune { color: #7e22ce; }
+/* FIM DO MODALS.CSS */
