@@ -543,6 +543,8 @@ export function computeStrictDnd5eAc(pin) {
   const shieldVal = shieldItem ? Number(shieldItem.acBonus) || 2 : 0;
   const warnings = [];
   const notes = [];
+  const nonProfGearReasons = [];
+  let stealthDisadvArmor = null;
 
   // Verifica qual regra de Defesa Sem Armadura / Armadura Natural está ativa
   const unarmoredRule =
@@ -572,13 +574,16 @@ export function computeStrictDnd5eAc(pin) {
       formulaParts = [armorItem.name + ' ' + aBase, 'DES ' + fmtSigned(dexMod)];
     }
 
-    // Regras estritas de proficiência de armadura
+       // Regras estritas de proficiência de armadura
     if (hasStrictClass && !profInfo.set.has(aType)) {
+      nonProfGearReasons.push(
+        'Sem proficiência em ' + armorItem.name + ' (Armadura ' + (ARMOR_PROF_LABELS[aType] || aType) + ')'
+      );
       warnings.push(
         cls.name +
           ' sem proficiência em Armadura ' +
           (ARMOR_PROF_LABELS[aType] || aType) +
-          ': desvantagem em testes/ataques de FOR e DES e não pode conjurar magias.'
+          ': desvantagem automática em testes/salvaguardas/ataques de FOR e DES e não pode conjurar magias.'
       );
     }
 
@@ -605,7 +610,8 @@ export function computeStrictDnd5eAc(pin) {
     }
 
     if (detectStealthDisadv(armorItem)) {
-      notes.push(armorItem.name + ': Desvantagem em Furtividade.');
+      stealthDisadvArmor = armorItem.name;
+      notes.push(armorItem.name + ': Desvantagem automática em Furtividade.');
     }
   } else {
     // Personagem SEM armadura: avalia todas as fórmulas oficiais aplicáveis e usa a melhor válida (PHB p. 14)
@@ -657,11 +663,12 @@ export function computeStrictDnd5eAc(pin) {
     applyShield = best.usesShield;
   }
 
-  // Validação de proficiência de Escudo e regra de Druida
+    // Validação de proficiência de Escudo e regra de Druida
   if (shieldItem) {
     if (hasStrictClass && !profInfo.set.has('shield')) {
+      nonProfGearReasons.push('Sem proficiência em ' + shieldItem.name + ' (Escudo)');
       warnings.push(
-        cls.name + ' sem proficiência em Escudo: desvantagem em FOR/DES e não pode conjurar magias.'
+        cls.name + ' sem proficiência em Escudo: desvantagem automática em FOR/DES e não pode conjurar magias.'
       );
     }
     if (cls?.noMetalArmor && detectIsMetalArmorOrShield(shieldItem)) {
@@ -701,6 +708,8 @@ export function computeStrictDnd5eAc(pin) {
     bonusSources,
     hasArmorOrBonus: Boolean(armorItem || shieldItem || otherBonusAc !== 0 || miscBonus !== 0 || unarmoredRule),
     proficiencies: profInfo,
+    nonProfGearReasons,
+    stealthDisadvArmor,
     warnings,
     notes,
     classObj: cls,
@@ -709,4 +718,104 @@ export function computeStrictDnd5eAc(pin) {
     subUnlocked
   };
 }
+
+const SMALL_RACE_IDS = new Set([
+  'halfling_lightfoot',
+  'halfling_stout',
+  'gnome_forest',
+  'gnome_rock'
+]);
+
+/**
+ * Rastreia automaticamente Vantagens, Desvantagens e Lembretes oficiais do D&D 5e (2014)
+ * para qualquer teste (Atributo, Salvaguarda, Perícia, Iniciativa ou Ataque).
+ */
+export function getRollRuleModifiers(pin, ctx = {}) {
+  const {
+    kind = 'ability', // 'ability' | 'save' | 'skill' | 'initiative' | 'attack'
+    ability = null,   // 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
+    skillKey = null,
+    item = null,
+    manualMode = 'normal' // 'normal' | 'adv' | 'dis'
+  } = ctx;
+
+  const acData = computeStrictDnd5eAc(pin);
+  const raceId = pin?.sheet?.raceId || '';
+  const advReasons = [];
+  const disReasons = [];
+  const autoDisReasons = [];
+  const situationalHints = [];
+
+  if (manualMode === 'adv') advReasons.push('Vantagem marcada na ficha');
+  if (manualMode === 'dis') disReasons.push('Desvantagem marcada na ficha');
+
+  // 1. Regra PHB p. 144: Armadura ou Escudo sem proficiência -> Desvantagem em FOR e DES
+  const isStrOrDex = ability === 'str' || ability === 'dex' || kind === 'initiative';
+  if (isStrOrDex && acData.nonProfGearReasons.length > 0) {
+    acData.nonProfGearReasons.forEach((r) => {
+      autoDisReasons.push(r);
+      disReasons.push(r);
+    });
+  }
+
+  // 2. Regra PHB p. 144: Armadura com penalidade em Furtividade (mesmo com proficiência)
+  if (kind === 'skill' && skillKey === 'stealth' && acData.stealthDisadvArmor) {
+    const r = 'Armadura ' + acData.stealthDisadvArmor + ' impõe desvantagem em Furtividade';
+    autoDisReasons.push(r);
+    disReasons.push(r);
+  }
+
+  // 3. Regra PHB p. 147: Criatura Pequena/Miúda atacando com arma Pesada
+  if (kind === 'attack' && item) {
+    const isSmall = SMALL_RACE_IDS.has(raceId) || pin?.sizeKey === 'small' || pin?.sizeKey === 'tiny';
+    const isHeavyWeapon = normalizeText(item.props).includes('pesada');
+    if (isSmall && isHeavyWeapon) {
+      const r = 'Criatura Pequena usando arma Pesada (' + item.name + ')';
+      autoDisReasons.push(r);
+      disReasons.push(r);
+    }
+  }
+
+  // 4. Lembretes situacionais oficiais de Raça (para o jogador saber quando ativar Vantagem)
+  if (kind === 'save') {
+    if ((raceId === 'dwarf_hill' || raceId === 'dwarf_mountain') && ability === 'con') {
+      situationalHints.push('Lembrete (Anão): role com Vantagem se o teste for contra veneno.');
+    }
+    if (raceId === 'halfling_stout' && ability === 'con') {
+      situationalHints.push('Lembrete (Halfling Robusto): role com Vantagem se o teste for contra veneno.');
+    }
+    if ((raceId === 'halfling_lightfoot' || raceId === 'halfling_stout') && ability === 'wis') {
+      situationalHints.push('Lembrete (Halfling - Bravura): role com Vantagem se for contra ficar amedrontado.');
+    }
+    if ((raceId === 'elf_high' || raceId === 'elf_wood' || raceId === 'elf_drow' || raceId === 'half_elf') && ability === 'wis') {
+      situationalHints.push('Lembrete (Ancestral Feérico): role com Vantagem se for contra ficar enfeitiçado.');
+    }
+    if ((raceId === 'gnome_forest' || raceId === 'gnome_rock') && (ability === 'int' || ability === 'wis' || ability === 'cha')) {
+      situationalHints.push('Lembrete (Esperteza Gnômica): role com Vantagem se for salvaguarda contra magia.');
+    }
+  }
+
+  // 5. Regra PHB p. 173: Vantagem + Desvantagem sempre se anulam (rolagem Normal)
+  let effectiveMode = 'normal';
+  let cancelled = false;
+  if (advReasons.length > 0 && disReasons.length > 0) {
+    effectiveMode = 'normal';
+    cancelled = true;
+  } else if (disReasons.length > 0) {
+    effectiveMode = 'dis';
+  } else if (advReasons.length > 0) {
+    effectiveMode = 'adv';
+  }
+
+  return {
+    effectiveMode,
+    cancelled,
+    hasAutoDis: autoDisReasons.length > 0,
+    autoDisReasons,
+    disReasons,
+    advReasons,
+    situationalHints
+  };
+}
 // FIM DO DND5E.JS
+
