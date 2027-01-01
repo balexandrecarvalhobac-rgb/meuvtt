@@ -261,39 +261,44 @@ export function mountDnd5eSheet({
     : 'Características, Talentos & Traços';
 
   container.innerHTML =
-    '<div class="dnd-header-grid">' +
+        '<div class="dnd-header-grid dnd-header-compact">' +
       '<label class="field">' +
-        '<span>Classe (D&D 5e 2014)</span>' +
+        '<span>Classe</span>' +
         '<select class="modal-select" id="sh-class-select">' + classOptionsHtml + '</select>' +
-        '<input class="modal-input dnd-custom-inline hidden" id="sh-class-custom" type="text" placeholder="Nome da classe personalizada" />' +
+        '<input class="modal-input dnd-custom-inline hidden" id="sh-class-custom" type="text" placeholder="Classe personalizada" />' +
       '</label>' +
       '<label class="field">' +
-        '<span id="sh-subclass-label">Subclasse (Livro Principal)</span>' +
+        '<span id="sh-subclass-label">Subclasse</span>' +
         '<select class="modal-select" id="sh-subclass-select"></select>' +
-        '<input class="modal-input dnd-custom-inline hidden" id="sh-subclass-custom" type="text" placeholder="Nome da subclasse personalizada" />' +
+        '<input class="modal-input dnd-custom-inline hidden" id="sh-subclass-custom" type="text" placeholder="Subclasse personalizada" />' +
       '</label>' +
       '<label class="field">' +
-        '<span>Raça (D&D 5e 2014)</span>' +
+        '<span>Raça</span>' +
         '<select class="modal-select" id="sh-race-select">' + raceOptionsHtml + '</select>' +
-        '<input class="modal-input dnd-custom-inline hidden" id="sh-race-custom" type="text" placeholder="Nome da raça personalizada" />' +
+        '<input class="modal-input dnd-custom-inline hidden" id="sh-race-custom" type="text" placeholder="Raça personalizada" />' +
       '</label>' +
       '<label class="field">' +
-        '<span>' + (isNpc ? 'Nível / ND' : 'Nível') + '</span>' +
+        '<span>' + (isNpc ? 'Nv / ND' : 'Nível') + '</span>' +
         '<input class="modal-input" id="sh-level" type="number" min="1" max="20" />' +
       '</label>' +
-      '<label class="field">' +
-        '<span>Antecedente</span>' +
-        '<input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Soldado, Acólito, Criminoso" />' +
-      '</label>' +
-      '<label class="field">' +
-        '<span>Tendência</span>' +
-        '<input class="modal-input" id="sh-align" type="text" placeholder="Ex.: Neutro e Bom" />' +
-      '</label>' +
-      '<label class="field">' +
-        '<span>XP</span>' +
-        '<input class="modal-input" id="sh-xp" type="number" min="0" />' +
-      '</label>' +
     '</div>' +
+    '<details class="dnd-extra-details">' +
+      '<summary>Antecedente, Tendência &amp; XP</summary>' +
+      '<div class="dnd-extra-grid">' +
+        '<label class="field">' +
+          '<span>Antecedente</span>' +
+          '<input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Soldado, Acólito" />' +
+        '</label>' +
+        '<label class="field">' +
+          '<span>Tendência</span>' +
+          '<input class="modal-input" id="sh-align" type="text" placeholder="Ex.: Neutro e Bom" />' +
+        '</label>' +
+        '<label class="field">' +
+          '<span>XP</span>' +
+          '<input class="modal-input" id="sh-xp" type="number" min="0" />' +
+        '</label>' +
+      '</div>' +
+    '</details>' +
 
     '<div class="dnd-vitals-strip">' +
       '<div class="dnd-stat-box">' +
@@ -1111,20 +1116,19 @@ export function mountInventoryAndBody({
 }) {
   ensurePlayerData(pin);
 
-  const coinsHtml = [
-    ['cp', 'PC (Cobre)'],
-    ['sp', 'PP (Prata)'],
-    ['ep', 'PE (Electro)'],
-    ['gp', 'PO (Ouro)'],
-    ['pp', 'PL (Platina)']
+    const coinsHtml = [
+    ['cp', 'PC', 'Peças de Cobre'],
+    ['sp', 'PP', 'Peças de Prata'],
+    ['ep', 'PE', 'Peças de Electro'],
+    ['gp', 'PO', 'Peças de Ouro'],
+    ['pp', 'PL', 'Peças de Platina']
   ]
     .map(
-      ([k, lbl]) =>
-        '<label class="field"><span>' +
-        lbl +
-        '</span><input class="modal-input bag-coin-input" data-coin="' +
-        k +
-        '" type="number" min="0" /></label>'
+      ([k, lbl, title]) =>
+        '<label class="bag-coin-chip" title="' + title + '">' +
+          '<span>' + lbl + '</span>' +
+          '<input class="modal-input bag-coin-input" data-coin="' + k + '" type="number" min="0" />' +
+        '</label>'
     )
     .join('');
 
@@ -1149,8 +1153,8 @@ export function mountInventoryAndBody({
       '<div id="body-ac-bar" class="body-ac-bar"></div>' +
     '</div>' +
 
-    '<div class="dnd-card">' +
-      '<div class="dnd-card-title">' + getUiIcon('coins', 14) + '<span>Moedas</span></div>' +
+    '<div class="dnd-card bag-coins-bar">' +
+      '<span class="bag-coins-label">' + getUiIcon('coins', 13) + '<span>Moedas</span></span>' +
       '<div class="bag-coins-grid">' + coinsHtml + '</div>' +
     '</div>' +
 
