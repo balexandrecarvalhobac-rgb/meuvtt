@@ -708,6 +708,9 @@ export function triggerEquippedItemAttack(pin, item, opts = {}) {
 // ESFERAS DE ARMAS EQUIPADAS AO REDOR DO TOKEN NO MAPA
 // ========================================================
 const orbImageCache = new Map();
+window.addEventListener('vtt:media-arrived', (e) => {
+if (e.detail?.id) orbImageCache.delete(e.detail.id);
+});
 let renderedWeaponOrbs = [];
 let hoveredOrbKey = null;
 let pulsedOrbKey = null;
