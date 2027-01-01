@@ -8500,4 +8500,319 @@ body[data-role="gm"] .topbar .player-only {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+/* =========================================================
+   CHAT & CARDS DE DADO COMPACTOS
+   ========================================================= */
+#chat-drawer .chat-panel-header {
+  padding: 6px 8px !important;
+  min-height: 36px;
+}
+
+#chat-drawer .chat-panel-title {
+  font-size: 12.5px !important;
+  gap: 5px !important;
+}
+
+#chat-drawer .chat-filter-bar {
+  padding: 4px 8px !important;
+  gap: 4px !important;
+}
+
+#chat-drawer .chat-filter-btn {
+  padding: 3px 6px !important;
+  font-size: 10.5px !important;
+  height: 24px;
+}
+
+#chat-drawer .chat-feed-list {
+  padding: 6px 7px !important;
+  gap: 5px !important;
+}
+
+/* Cards de mensagem e rolagem bem menores */
+#chat-drawer .chat-entry {
+  padding: 5px 7px !important;
+  border-radius: 8px !important;
+  gap: 3px !important;
+}
+
+#chat-drawer .chat-entry-head {
+  gap: 5px !important;
+  margin-bottom: 1px !important;
+}
+
+#chat-drawer .chat-speaker-dot {
+  width: 7px !important;
+  height: 7px !important;
+}
+
+#chat-drawer .chat-speaker-name {
+  font-size: 11px !important;
+}
+
+#chat-drawer .chat-entry-time {
+  font-size: 9.5px !important;
+}
+
+#chat-drawer .chat-msg-text {
+  font-size: 11.5px !important;
+  line-height: 1.3 !important;
+  margin: 0 !important;
+}
+
+#chat-drawer .chat-roll-body {
+  gap: 3px !important;
+}
+
+#chat-drawer .chat-roll-label {
+  font-size: 11px !important;
+  line-height: 1.25 !important;
+}
+
+#chat-drawer .chat-roll-legacy {
+  font-size: 11px !important;
+}
+
+#chat-drawer .chat-roll-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px !important;
+  padding: 3px 5px !important;
+  min-height: 26px !important;
+  border-radius: 6px !important;
+}
+
+#chat-drawer .chat-roll-breakdown {
+  gap: 3px !important;
+  font-size: 10.5px !important;
+  line-height: 1.2 !important;
+}
+
+#chat-drawer .roll-term-group {
+  gap: 2px !important;
+}
+
+#chat-drawer .roll-term-tag {
+  font-size: 9.5px !important;
+}
+
+#chat-drawer .roll-die-chip,
+#chat-drawer .roll-mod-chip {
+  min-width: 18px !important;
+  height: 18px !important;
+  padding: 0 4px !important;
+  font-size: 10.5px !important;
+  line-height: 18px !important;
+  border-radius: 4px !important;
+}
+
+#chat-drawer .chat-roll-total {
+  min-width: 30px !important;
+  height: 26px !important;
+  padding: 0 7px !important;
+  font-size: 14px !important;
+  line-height: 26px !important;
+  border-radius: 6px !important;
+  flex-shrink: 0;
+}
+
+#chat-drawer .chat-roll-callout {
+  padding: 2px 6px !important;
+  font-size: 9.5px !important;
+  border-radius: 5px !important;
+}
+
+#chat-drawer .chat-target-verdict {
+  padding: 2px 6px !important;
+  font-size: 10.5px !important;
+  border-radius: 5px !important;
+}
+
+#chat-drawer .chat-damage-row {
+  padding: 3px 6px !important;
+  gap: 4px !important;
+  border-radius: 6px !important;
+  font-size: 10.5px !important;
+}
+
+#chat-drawer .chat-dmg-tag {
+  font-size: 10px !important;
+  gap: 3px !important;
+}
+
+#chat-drawer .chat-dmg-total {
+  font-size: 13px !important;
+}
+
+#chat-drawer .chat-dmg-type,
+#chat-drawer .chat-dmg-crit-tag,
+#chat-drawer .chat-dmg-rejected-tag {
+  font-size: 9.5px !important;
+}
+
+/* Botões de aprovação, teste de resistência e cura mais compactos */
+#chat-drawer .chat-dmg-status-row {
+  gap: 4px !important;
+  margin-top: 2px !important;
+}
+
+#chat-drawer .chat-gm-approve-bar {
+  gap: 3px !important;
+}
+
+#chat-drawer .chat-ap-btn {
+  height: 22px !important;
+  padding: 0 6px !important;
+  font-size: 10px !important;
+  border-radius: 5px !important;
+}
+
+#chat-drawer .chat-dmg-status-pill {
+  font-size: 10px !important;
+  padding: 2px 6px !important;
+}
+
+#chat-drawer .dmg-manual-row {
+  margin-top: 2px !important;
+  gap: 4px !important;
+}
+
+#chat-drawer .dmg-manual-input {
+  width: 54px !important;
+  height: 22px !important;
+  font-size: 10.5px !important;
+}
+
+/* Descrição da magia recolhível */
+#chat-drawer .chat-spell-desc {
+  margin-top: 2px !important;
+  padding: 3px 6px !important;
+  border-radius: 6px !important;
+}
+
+#chat-drawer .chat-spell-desc summary {
+  cursor: pointer;
+  font-size: 10px !important;
+  list-style-position: inside;
+  user-select: none;
+}
+
+#chat-drawer .chat-spell-desc p {
+  margin-top: 3px !important;
+  font-size: 10.5px !important;
+  line-height: 1.3 !important;
+}
+
+#chat-drawer .chat-save-box,
+#chat-drawer .chat-heal-box {
+  margin-top: 3px !important;
+  padding: 4px 6px !important;
+  gap: 4px !important;
+  border-radius: 6px !important;
+}
+
+#chat-drawer .chat-save-prompt-head {
+  font-size: 10.5px !important;
+}
+
+#chat-drawer .chat-save-roll-btn {
+  height: 24px !important;
+  font-size: 11px !important;
+}
+
+#chat-drawer .chat-save-result {
+  padding: 3px 5px !important;
+  font-size: 10.5px !important;
+  gap: 4px !important;
+}
+
+/* Bandeja de dados 3D enxuta */
+#chat-drawer .dice-tray-header {
+  padding: 5px 8px !important;
+  font-size: 11px !important;
+}
+
+#chat-drawer .dice-tray-body {
+  padding: 5px 8px 6px !important;
+  gap: 5px !important;
+}
+
+#chat-drawer .dice-3d-stage.is-empty {
+  display: none !important;
+}
+
+#chat-drawer .dice-3d-stage {
+  min-height: 44px !important;
+  padding: 3px 4px !important;
+  gap: 6px !important;
+}
+
+#chat-drawer .die3d-wrap {
+  transform: scale(0.74);
+  margin: -5px -4px;
+}
+
+#chat-drawer .dice-controls-row {
+  gap: 6px !important;
+}
+
+#chat-drawer .dice-ctrl-lbl {
+  font-size: 10px !important;
+}
+
+#chat-drawer .dice-step-box .mini-btn {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+#chat-drawer .dice-step-box input {
+  width: 34px !important;
+  height: 22px !important;
+  font-size: 11px !important;
+}
+
+#chat-drawer .dice-adv-row {
+  gap: 3px !important;
+}
+
+#chat-drawer .dice-adv-btn {
+  height: 22px !important;
+  padding: 0 5px !important;
+  font-size: 10.5px !important;
+}
+
+#chat-drawer .chat-secret-row {
+  font-size: 10.5px !important;
+  padding: 1px 0 !important;
+}
+
+#chat-drawer .dice-grid-8 {
+  gap: 4px !important;
+}
+
+#chat-drawer .dice-pick-btn {
+  height: 25px !important;
+  padding: 0 !important;
+  font-size: 11px !important;
+  border-radius: 6px !important;
+}
+
+/* Input de chat compacto */
+#chat-drawer .chat-input-form {
+  padding: 6px 8px !important;
+  gap: 5px !important;
+}
+
+#chat-drawer #chat-text-input {
+  height: 30px !important;
+  font-size: 11.5px !important;
+  padding: 3px 8px !important;
+}
+
+#chat-drawer .chat-send-btn {
+  height: 30px !important;
+  width: 32px !important;
+  padding: 0 !important;
+}
 /* FIM DO MODALS.CSS */
