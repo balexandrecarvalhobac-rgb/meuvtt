@@ -1,13 +1,16 @@
 /**
  * Sistema de Ordem de Turno com Iniciativa Automática,
- * Card Superior em Linha e Seta de Avanço de Turno para o Mestre.
+ * Card Superior em Linha, Seta de Avanço de Turno e Remoção da Barra Antiga Duplicada.
  */
 
 import {
   state,
+  subscribe,
   getActiveScene,
   togglePinCombat,
   getPinCombatIndex,
+  nextCombatTurn,
+  clearCombat,
   setSelectedPin
 } from '../core/state.js';
 import { getUiIcon } from './icons.js';
@@ -17,175 +20,99 @@ import { getRollRuleModifiers } from './dnd5e.js';
 
 let boundBoard = null;
 
-function getCombatArray() {
-  if (!state.combat || typeof state.combat !== 'object') return null;
-  for (const key of ['order', 'pinIds', 'list', 'participants', 'entries', 'pins', 'queue']) {
-    if (Array.isArray(state.combat[key])) return state.combat[key];
-  }
-  return null;
-}
-
-function getEntryPinId(entry) {
-  if (typeof entry === 'string') return entry;
-  return entry?.pinId || entry?.id || null;
-}
-
-function getInitMap() {
-  if (!state.combat || typeof state.combat !== 'object') return {};
-  if (!state.combat.initiatives || typeof state.combat.initiatives !== 'object') {
-    state.combat.initiatives = {};
-  }
-  return state.combat.initiatives;
-}
-
 function calcDexMod(pin) {
   const score = Number(pin?.sheet?.abilities?.dex ?? 10);
   return Math.floor(((Number.isFinite(score) ? score : 10) - 10) / 2);
 }
 
+/**
+ * Oculta qualquer barra de combate antiga duplicada na tela, mantendo apenas o card novo.
+ */
+function hideLegacyCombatBars() {
+  const candidates = document.querySelectorAll(
+    '[id*="combat" i], [id*="turn" i], [class*="combat-bar" i], [class*="combat-hud" i], [class*="turn-bar" i]'
+  );
+  candidates.forEach((el) => {
+    if (!el || el.id === 'combat-tracker-hud' || el.closest('#combat-tracker-hud')) return;
+    if (el.id === 'gm-pin-float-bar' || el.closest('#gm-pin-float-bar')) return;
+    if (el.id === 'sidebar' || el.closest('#sidebar')) return;
+    if (el.id === 'modal-root' || el.closest('#modal-root')) return;
+    if (el.tagName === 'BUTTON' || el.tagName === 'SPAN' || el.tagName === 'INPUT') return;
+    el.style.display = 'none';
+  });
+}
+
 function getOrderedCombatants(scene) {
-  if (!scene || !Array.isArray(scene.pins)) return [];
-  const arr = getCombatArray();
-  const initMap = getInitMap();
-
-  if (arr && arr.length > 0) {
-    const list = [];
-    arr.forEach((entry, idx) => {
-      const pid = getEntryPinId(entry);
-      const pin = scene.pins.find((p) => p.id === pid);
-      if (pin) {
-        list.push({
-          pin,
-          index: idx,
-          initiative: initMap[pin.id] ?? null
-        });
-      }
-    });
-    return list;
-  }
-
-  const indexed = [];
-  scene.pins.forEach((pin) => {
-    const pos = getPinCombatIndex(scene.id, pin.id);
-    if (pos > 0) {
-      indexed.push({
+  if (!scene || !Array.isArray(scene.pins) || !Array.isArray(state.combat?.order)) return [];
+  const list = [];
+  state.combat.order.forEach((entry, idx) => {
+    if (entry.sceneId !== scene.id) return;
+    const pin = scene.pins.find((p) => p.id === entry.pinId);
+    if (pin) {
+      list.push({
         pin,
-        index: pos - 1,
-        initiative: initMap[pin.id] ?? null
+        index: idx,
+        initiative: entry.initiative ?? null
       });
     }
   });
-  indexed.sort((a, b) => a.index - b.index);
-  return indexed;
-}
-
-function sortCombatOrderByInitiative(scene, keepActivePinId = null) {
-  const arr = getCombatArray();
-  if (!arr || !scene) return;
-  const initMap = getInitMap();
-
-  if (arr.length > 1) {
-    arr.sort((a, b) => {
-      const idA = getEntryPinId(a);
-      const idB = getEntryPinId(b);
-      const initA = initMap[idA] ?? -999;
-      const initB = initMap[idB] ?? -999;
-      if (initB !== initA) return initB - initA;
-
-      const pinA = scene.pins.find((p) => p.id === idA);
-      const pinB = scene.pins.find((p) => p.id === idB);
-      const dexA = Number(pinA?.sheet?.abilities?.dex ?? 10);
-      const dexB = Number(pinB?.sheet?.abilities?.dex ?? 10);
-      return dexB - dexA;
-    });
-  }
-
-  // Antes do Mestre clicar em "Próximo", a estrela sempre fica no #1 da iniciativa (índice 0)
-  const hasAdvancedManually = Boolean(state.combat?.hasAdvancedTurn);
-  if (hasAdvancedManually && keepActivePinId) {
-    const newIdx = arr.findIndex((e) => getEntryPinId(e) === keepActivePinId);
-    state.combat.turnIndex = newIdx >= 0 ? newIdx : 0;
-  } else {
-    state.combat.turnIndex = 0;
-  }
+  return list;
 }
 
 /**
- * Adiciona ou remove o pin do combate.
- * Ao adicionar, rola Iniciativa automaticamente no Chat 3D e ordena do maior para o menor.
+ * Rola iniciativa ANTES de inserir em state.combat.order para já ordenar e mover a estrela para o #1.
  */
 export function togglePinInCombatWithInitiative(sceneId, pin, board) {
   if (!pin) return false;
-  const scene = getActiveScene();
-  const arrBefore = getCombatArray();
-  const prevTurnIdx = Number(state.combat?.turnIndex) || 0;
-  const prevActiveId =
-    arrBefore && arrBefore.length > 0 ? getEntryPinId(arrBefore[prevTurnIdx]) : null;
+  const alreadyIn = getPinCombatIndex(sceneId, pin.id) > 0;
 
-  const added = togglePinCombat(sceneId, pin.id);
-  const initMap = getInitMap();
-
-  if (added) {
-    const dexMod = calcDexMod(pin);
-    const initMisc = Number(pin.sheet?.initMisc) || 0;
-    const bonus = dexMod + initMisc;
-    const isNpcSecret =
-      state.role === 'gm' && pin.type === 'npc' && pin.roleTag !== 'player' && Boolean(pin.hidden);
-
-    let advMode = 'normal';
-    let label = 'Iniciativa (Combate)';
-    try {
-      const mods = getRollRuleModifiers(pin, { kind: 'initiative', ability: 'dex' });
-      if (mods.hasAutoDis) {
-        advMode = 'dis';
-        label += ' — ' + mods.autoDisReasons.join(' + ');
-      }
-    } catch {
-      // ignora se ficha ainda não estiver inicializada
-    }
-
-    const rolled = rollD20ToChat({
-      speaker: pin.name || 'Criatura',
-      color: pin.color || '#d4a64f',
-      label,
-      bonus,
-      advMode,
-      secret: isNpcSecret
-    });
-
-    const totalInit =
-      rolled && Number.isFinite(rolled.total)
-        ? rolled.total
-        : 1 + Math.floor(Math.random() * 20) + bonus;
-
-    initMap[pin.id] = totalInit;
-
-    if (!state.combat.round || state.combat.round < 1) {
-      state.combat.round = 1;
-    }
-
-    const hadOthers = Boolean(prevActiveId);
-    sortCombatOrderByInitiative(scene, hadOthers ? prevActiveId : null);
-
-    showToast((pin.name || 'Personagem') + ' entrou no combate • Iniciativa ' + totalInit + '!');
-  } else {
-    delete initMap[pin.id];
-    const arrAfter = getCombatArray();
-    if (arrAfter && arrAfter.length > 0) {
-      if ((state.combat.turnIndex || 0) >= arrAfter.length) {
-        state.combat.turnIndex = 0;
-      }
-    } else if (state.combat) {
-      state.combat.turnIndex = 0;
-      state.combat.round = 1;
-      state.combat.hasAdvancedTurn = false;
-    }
+  if (alreadyIn) {
+    togglePinCombat(sceneId, pin.id);
     showToast((pin.name || 'Personagem') + ' saiu do combate.');
+    renderCombatTrackerHud(board || boundBoard);
+    if (board || boundBoard) (board || boundBoard).requestRender();
+    return false;
   }
 
+  const dexScore = Number(pin?.sheet?.abilities?.dex ?? 10);
+  const dexMod = calcDexMod(pin);
+  const initMisc = Number(pin?.sheet?.initMisc) || 0;
+  const bonus = dexMod + initMisc;
+  const isNpcSecret =
+    state.role === 'gm' && pin.type === 'npc' && pin.roleTag !== 'player' && Boolean(pin.hidden);
+
+  let advMode = 'normal';
+  let label = 'Iniciativa (Combate)';
+  try {
+    const mods = getRollRuleModifiers(pin, { kind: 'initiative', ability: 'dex' });
+    if (mods.hasAutoDis) {
+      advMode = 'dis';
+      label += ' — ' + mods.autoDisReasons.join(' + ');
+    }
+  } catch {
+    // ignora se a ficha ainda não foi inicializada
+  }
+
+  const rolled = rollD20ToChat({
+    speaker: pin.name || 'Criatura',
+    color: pin.color || '#d4a64f',
+    label,
+    bonus,
+    advMode,
+    secret: isNpcSecret
+  });
+
+  const parsedTotal = Number(rolled?.total);
+  const totalInit = Number.isFinite(parsedTotal)
+    ? parsedTotal
+    : 1 + Math.floor(Math.random() * 20) + bonus;
+
+  togglePinCombat(sceneId, pin.id, totalInit, dexScore);
+
+  showToast((pin.name || 'Personagem') + ' entrou no combate • Iniciativa ' + totalInit + '!');
   renderCombatTrackerHud(board || boundBoard);
   if (board || boundBoard) (board || boundBoard).requestRender();
-  return added;
+  return true;
 }
 
 /**
@@ -193,17 +120,14 @@ export function togglePinInCombatWithInitiative(sceneId, pin, board) {
  */
 export function advanceCombatTurn(board) {
   const scene = getActiveScene();
-  const list = getOrderedCombatants(scene);
-  if (!list.length || !state.combat) return;
+  const listBefore = getOrderedCombatants(scene);
+  if (!listBefore.length) return;
 
-  const nextIdx = ((Number(state.combat.turnIndex) || 0) + 1) % list.length;
-  state.combat.turnIndex = nextIdx;
-  state.combat.hasAdvancedTurn = true;
-  if (nextIdx === 0) {
-    state.combat.round = (Number(state.combat.round) || 1) + 1;
-  }
+  nextCombatTurn();
 
-  const current = list[nextIdx]?.pin;
+  const listAfter = getOrderedCombatants(scene);
+  const activeEntry = state.combat.order[state.combat.turnIndex];
+  const current = listAfter.find((c) => c.pin.id === activeEntry?.pinId)?.pin;
   if (current) {
     setSelectedPin(current.id);
     showToast('★ Vez de ' + (current.name || 'Personagem') + ' (Rodada ' + (state.combat.round || 1) + ')');
@@ -211,23 +135,6 @@ export function advanceCombatTurn(board) {
 
   renderCombatTrackerHud(board || boundBoard);
   if (board || boundBoard) (board || boundBoard).requestRender();
-}
-
-function clearAllCombat(board) {
-  const scene = getActiveScene();
-  const list = getOrderedCombatants(scene);
-  list.forEach(({ pin }) => {
-    togglePinCombat(scene.id, pin.id);
-  });
-  if (state.combat) {
-    state.combat.turnIndex = 0;
-    state.combat.round = 1;
-    state.combat.initiatives = {};
-    state.combat.hasAdvancedTurn = false;
-  }
-  renderCombatTrackerHud(board || boundBoard);
-  if (board || boundBoard) (board || boundBoard).requestRender();
-  showToast('Combate encerrado.');
 }
 
 function getOrCreateCombatHud() {
@@ -243,9 +150,11 @@ function getOrCreateCombatHud() {
 }
 
 /**
- * Renderiza o card superior em linha com a ordem do 1º ao último e a seta embaixo para o Mestre.
+ * Renderiza o card superior em linha (1º ao último pela iniciativa) e a seta embaixo para o Mestre.
  */
 export function renderCombatTrackerHud(board) {
+  hideLegacyCombatBars();
+
   const hud = getOrCreateCombatHud();
   const scene = getActiveScene();
   const list = getOrderedCombatants(scene);
@@ -261,8 +170,8 @@ export function renderCombatTrackerHud(board) {
     return;
   }
 
-  const activeIdx = Math.max(0, Math.min(list.length - 1, Number(state.combat?.turnIndex) || 0));
-  const activePinId = list[activeIdx]?.pin?.id || null;
+  const activeEntry = state.combat.order[state.combat.turnIndex] || state.combat.order[0];
+  const activePinId = activeEntry?.pinId || null;
   const roundNum = Math.max(1, Number(state.combat?.round) || 1);
 
   hud.classList.remove('hidden');
@@ -321,17 +230,34 @@ export function renderCombatTrackerHud(board) {
   if (endBtn) {
     endBtn.onclick = (e) => {
       e.stopPropagation();
-      clearAllCombat(board || boundBoard);
+      clearCombat();
+      renderCombatTrackerHud(board || boundBoard);
+      if (board || boundBoard) (board || boundBoard).requestRender();
+      showToast('Combate encerrado.');
     };
   }
 }
 
 export function initCombatTracker(board) {
   boundBoard = board;
+  hideLegacyCombatBars();
   renderCombatTrackerHud(board);
 
   if (window.__vttCombatTrackerBound) return;
   window.__vttCombatTrackerBound = true;
+
+  subscribe((_st, reason) => {
+    if (
+      reason === 'combat' ||
+      reason === 'activeScene' ||
+      reason === 'hydrate' ||
+      reason === 'pins' ||
+      reason === 'role'
+    ) {
+      renderCombatTrackerHud(boundBoard);
+      if (boundBoard) boundBoard.requestRender();
+    }
+  });
 
   const refresh = () => renderCombatTrackerHud(boundBoard);
   window.addEventListener('vtt:remote-sync', refresh);
