@@ -1,6 +1,7 @@
 /**
  * Motor de Iluminação, Escuridão (Normal / Escuro Total / Breu),
- * Áreas Parciais (Retângulo & Polígono) e Visão no Escuro D&D 5e (2014).
+ * Áreas Parciais, Equipamentos Soltos no Chão, Paredes/Portas/Janelas,
+ * Raycasting 2D (sombras e feixes) e Visão no Escuro D&D 5e (2014).
  */
 
 import {
@@ -34,6 +35,17 @@ import {
 } from './catalog.js';
 import { resolvePinDarkvision } from './players.js';
 import { showToast, showModalConfirm } from './ui.js';
+
+const OFFSCREEN_SCALE = 0.75;
+const FACING_ANGLES_DEG = { right: 0, front: 90, left: 180, back: 270 };
+
+let offCanvas = null;
+let offCtx = null;
+let gmPreviewAsPlayer = false;
+let drawSession = null; // { tool: 'rect'|'poly', sceneId, board, pointerId, startWorld, curWorld, points: [] }
+let wallSession = null; // { tool: 'wall'|'door'|'window'|'erase', sceneId, board, pointerId, anchorWorld, startWorld, curWorld, rawClickWorld, snapPoint, hitWallId, hoverWallId }
+let wallSnapEnabled = true;
+let escBound = false;
 
 const droppedLightImgCache = new Map();
 window.addEventListener('vtt:media-arrived', (e) => {
@@ -72,17 +84,6 @@ function getCachedDropImage(mediaId, onReady) {
     .catch(() => droppedLightImgCache.set(mediaId, { status: 'error', img: null }));
   return null;
 }
-
-const OFFSCREEN_SCALE = 0.75;
-const FACING_ANGLES_DEG = { right: 0, front: 90, left: 180, back: 270 };
-
-let offCanvas = null;
-let offCtx = null;
-let gmPreviewAsPlayer = false;
-let drawSession = null; // { tool: 'rect'|'poly', sceneId, board, pointerId, startWorld, curWorld, points: [] }
-let wallSession = null; // { tool: 'wall'|'door'|'window'|'erase', sceneId, board, pointerId, anchorWorld, startWorld, curWorld, snapPoint, hitWallId, hoverWallId }
-let wallSnapEnabled = true;
-let escBound = false;
 
 function ensureOffscreen(viewW, viewH) {
   const tw = Math.max(1, Math.round(viewW * OFFSCREEN_SCALE));
@@ -284,6 +285,7 @@ export function collectSceneLightSources(scene, effectiveRole) {
 
   return sources;
 }
+
 function getDarkvisionViewerPins(scene, effectiveRole) {
   const chars = (scene?.pins || []).filter((p) => p.type === 'player' || p.type === 'npc');
   if (!chars.length) return [];
@@ -292,15 +294,12 @@ function getDarkvisionViewerPins(scene, effectiveRole) {
     return chars.filter((p) => p.type === 'player' || p.roleTag === 'player');
   }
 
-  // Jogador real: enxerga apenas a PRÓPRIA Visão no Escuro
   if (state.role !== 'gm') {
     if (!state.activePlayerPinId) return [];
     const own = chars.find((p) => p.id === state.activePlayerPinId);
     return own ? [own] : [];
   }
 
-  // Mestre no modo "Pré-visualizar visão do jogador":
-  // Se tiver um token selecionado, pré-visualiza a visão dele; senão usa os personagens jogadores
   if (state.selectedPinId) {
     const sel = chars.find((p) => p.id === state.selectedPinId);
     if (sel) return [sel];
@@ -342,7 +341,7 @@ export function hasAnimatedLights(scene) {
 }
 
 // ========================================================
-// VISIBILIDADE NO BREU (BLOQUEIA CLIQUES CEGOS DO JOGADOR)
+// VISIBILIDADE NO ESCURO / PAREDES (BLOQUEIA CLIQUES CEGOS)
 // ========================================================
 function isPointInsideLightSource(wx, wy, src, cell) {
   const dx = wx - src.x;
@@ -380,7 +379,6 @@ export function isPointVisibleToPlayer(worldX, worldY, scene, excludeWallId = nu
     }
   }
 
-  // No Escuro Total a Visão no Escuro funciona (respeitando paredes); no Breu é bloqueada
   if (lighting.mode !== 'pitch') {
     const dvs = collectDarkvisionSources(scene, 'player');
     for (const dv of dvs) {
@@ -435,10 +433,6 @@ function traceLitAreasPath(ctx, lights, dvs, cell) {
   }
 }
 
-/**
- * Oculta o grid e o destaque do cursor dentro de áreas escuras para jogadores,
- * revelando-os apenas em áreas claras, sob luz acesa ou dentro da Visão no Escuro.
- */
 export function drawPlayerAwareGrid(ctx, scene, drawFn) {
   if (!scene || typeof drawFn !== 'function') return;
   const lighting = normalizeSceneLighting(scene.lighting);
@@ -469,7 +463,6 @@ export function drawPlayerAwareGrid(ctx, scene, drawFn) {
     return;
   }
 
-  // 1. Parte clara (fora das zonas escuras)
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, scene.width, scene.height);
@@ -478,7 +471,6 @@ export function drawPlayerAwareGrid(ctx, scene, drawFn) {
   drawFn();
   ctx.restore();
 
-  // 2. Dentro das zonas escuras, apenas onde há luz acesa ou Visão no Escuro
   if (hasAnyLit) {
     ctx.save();
     ctx.beginPath();
@@ -504,7 +496,6 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     (lighting.scope === 'full' || lighting.zones.length > 0);
 
   const lights = hasDarkness ? collectSceneLightSources(scene, effectiveRole) : [];
-  // No Escuro Total a Visão no Escuro funciona; no Breu ela é bloqueada
   const dvs =
     hasDarkness && lighting.mode !== 'pitch'
       ? collectDarkvisionSources(scene, effectiveRole)
@@ -530,19 +521,16 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
       OFFSCREEN_SCALE * board.camera.y
     );
 
-    // Restringe a escuridão aos limites do mapa (com folga de 2px contra borda clara)
     octx.beginPath();
     octx.rect(-2, -2, scene.width + 4, scene.height + 4);
     octx.clip();
 
-    // Se for Mapa Parcial, aplica a escuridão SOMENTE dentro das zonas desenhadas
     if (lighting.scope === 'partial') {
       octx.beginPath();
       for (const z of lighting.zones) traceZonePath(octx, z);
       octx.clip();
     }
 
-    // Densidade da escuridão: 100% opaca para o jogador (nada vaza fora da luz)
     let darkFill;
     if (lighting.mode === 'pitch') {
       darkFill = isGmView ? 'rgba(2, 4, 12, 0.56)' : 'rgba(0, 0, 0, 1)';
@@ -553,10 +541,9 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     octx.fillStyle = darkFill;
     octx.fillRect(-2, -2, scene.width + 4, scene.height + 4);
 
-    // Recortes de Visão no Escuro e Fontes de Luz (recortados por paredes)
     octx.globalCompositeOperation = 'destination-out';
 
-    // 1A. Visão no Escuro (funciona no Escuro Total, revelando em penumbra acinzentada)
+    // 1A. Visão no Escuro
     const dvCut = isGmView ? 0.65 : 0.74;
     for (const dv of dvs) {
       const visPoly =
@@ -619,7 +606,6 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
       }
 
       if (src.shape === 'cone') {
-        // Pequeno halo aos pés do portador da lanterna
         const selfR = cell * 0.55;
         cutRadialLight(octx, src.x, src.y, selfR, 0.4, 0.9, 0.4);
         octx.beginPath();
@@ -661,7 +647,6 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
 
     octx.restore();
 
-    // Aplica a camada de escuridão recortada sobre o canvas principal
     ctx.save();
     ctx.drawImage(off, 0, 0, board.viewW, board.viewH);
     ctx.restore();
@@ -683,14 +668,12 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
   ctx.translate(board.camera.x, board.camera.y);
   ctx.scale(board.camera.zoom, board.camera.zoom);
 
-  // Recorta os brilhos aos limites do mapa
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, scene.width, scene.height);
   ctx.clip();
 
   if (hasDarkness) {
-    // 2A. Tom levemente acinzentado/azulado da Visão no Escuro na visão do Jogador
     if (!isGmView && dvs.length > 0) {
       for (const dv of dvs) {
         const visPoly =
@@ -714,7 +697,6 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
       }
     }
 
-    // 2B. Brilho quente/colorido sutil nas fontes de luz física (recortado por paredes)
     for (const src of lights) {
       if (src.brightPx <= 0 && src.totalPx <= 0) continue;
       const glowR = src.brightPx > 0 ? src.brightPx : src.totalPx * 0.7;
@@ -746,7 +728,6 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
       ctx.restore();
     }
 
-    // 2C. Anéis/feixes discretos de alcance para o Mestre enxergar os limites de luz
     if (isGmView) {
       const invZ = 1 / Math.max(0.25, board.camera.zoom);
       for (const src of lights) {
@@ -777,7 +758,7 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     }
   }
 
-  // 2D. Contorno das Áreas Parciais (apenas para o Mestre)
+  // Contorno das Áreas Parciais (Mestre)
   if (isGmView && lighting.scope === 'partial' && lighting.zones.length > 0) {
     const invZ = 1 / Math.max(0.25, board.camera.zoom);
     lighting.zones.forEach((z, idx) => {
@@ -802,7 +783,7 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     });
   }
 
-  // 2E. Prévia ao vivo enquanto o Mestre desenha um Retângulo ou Polígono
+  // Prévia ao vivo de Retângulo / Polígono (Área Parcial)
   if (drawSession && drawSession.sceneId === scene.id) {
     const invZ = 1 / Math.max(0.25, board.camera.zoom);
     ctx.save();
@@ -846,14 +827,14 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     ctx.restore();
   }
 
-  // 2F. Paredes, Portas, Janelas e prévia ao vivo (Mestre)
+  // Paredes, Portas, Janelas e prévia ao vivo (Mestre)
   if (isGmView) {
     drawGmWallsOverlay(ctx, board, scene, lighting);
   }
 
   ctx.restore(); // fim clip scene
 
-  // 2G. Ícones interativos de Portas e Janelas (Mestre vê todos; Jogador vê apenas os alcançados pela luz)
+  // Ícones interativos de Portas e Janelas
   if (hasOpenings) {
     drawInteractiveOpenings(ctx, board, scene, lighting, isGmView);
   }
@@ -879,8 +860,10 @@ function getOrCreateDrawBanner() {
 function updateDrawBanner() {
   const banner = getOrCreateDrawBanner();
   if (!drawSession) {
-    banner.classList.add('hidden');
-    banner.innerHTML = '';
+    if (!wallSession) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+    }
     return;
   }
 
@@ -927,9 +910,9 @@ function updateDrawBanner() {
 export function cancelLightingDrawing() {
   const b = drawSession?.board;
   drawSession = null;
-  if (b?.canvas) b.canvas.classList.remove('placing-pin');
+  if (b?.canvas && !wallSession) b.canvas.classList.remove('placing-pin');
   const banner = document.getElementById('light-draw-banner');
-  if (banner) {
+  if (banner && !wallSession) {
     banner.classList.add('hidden');
     banner.innerHTML = '';
   }
@@ -968,37 +951,6 @@ function finishPolygonZone() {
   finalizeNewZone({ type: 'poly', points: pts }, b);
 }
 
-export function startLightingZoneDrawing(tool, board) {
-  const scene = getActiveScene();
-  if (!scene || !board || state.role !== 'gm') return;
-
-  if (drawSession && drawSession.tool === tool) {
-    cancelLightingDrawing();
-    return;
-  }
-
-  // Garante modo Mapa Parcial ativo ao começar a desenhar
-  if (normalizeSceneLighting(scene.lighting).scope !== 'partial') {
-    updateActiveLighting({ scope: 'partial' });
-  }
-
-    cancelWallDrawing();
-  board.setPlacementMode(null);
-  drawSession = {
-    tool: tool === 'poly' ? 'poly' : 'rect',
-    sceneId: scene.id,
-    board,
-    pointerId: null,
-    startWorld: null,
-    curWorld: null,
-    points: []
-  };
-  board.canvas.classList.add('placing-pin');
-  updateDrawBanner();
-  board.requestRender();
-  ensureLightingKeysBound();
-}
-
 function ensureLightingKeysBound() {
   if (escBound) return;
   escBound = true;
@@ -1025,6 +977,36 @@ function ensureLightingKeysBound() {
   });
 }
 
+export function startLightingZoneDrawing(tool, board) {
+  const scene = getActiveScene();
+  if (!scene || !board || state.role !== 'gm') return;
+
+  if (drawSession && drawSession.tool === tool) {
+    cancelLightingDrawing();
+    return;
+  }
+
+  if (normalizeSceneLighting(scene.lighting).scope !== 'partial') {
+    updateActiveLighting({ scope: 'partial' });
+  }
+
+  cancelWallDrawing();
+  board.setPlacementMode(null);
+  drawSession = {
+    tool: tool === 'poly' ? 'poly' : 'rect',
+    sceneId: scene.id,
+    board,
+    pointerId: null,
+    startWorld: null,
+    curWorld: null,
+    points: []
+  };
+  board.canvas.classList.add('placing-pin');
+  updateDrawBanner();
+  board.requestRender();
+  ensureLightingKeysBound();
+}
+
 export function handleLightingPointerDown(e, worldPos, board) {
   if (handleWallPointerDown(e, worldPos, board)) return true;
   if (!drawSession) return false;
@@ -1049,7 +1031,6 @@ export function handleLightingPointerDown(e, worldPos, board) {
   }
 
   if (drawSession.tool === 'poly') {
-    // Se clicar perto do 1º ponto tendo 3+ pontos, fecha o polígono automaticamente
     if (drawSession.points.length >= 3) {
       const first = drawSession.points[0];
       const screenDist =
@@ -1185,7 +1166,7 @@ export function syncLightingSidebar(board) {
   const scene = getActiveScene();
   if (!scene) return;
 
-    if (drawSession && (drawSession.sceneId !== scene.id || state.role !== 'gm')) {
+  if (drawSession && (drawSession.sceneId !== scene.id || state.role !== 'gm')) {
     cancelLightingDrawing();
   }
   if (wallSession && (wallSession.sceneId !== scene.id || state.role !== 'gm')) {
@@ -1249,7 +1230,7 @@ export function syncLightingSidebar(board) {
   const statusEl = document.getElementById('light-active-sources-hint');
   if (statusEl) {
     const activeLights = collectSceneLightSources(scene, 'gm');
-        statusEl.textContent =
+    statusEl.textContent =
       activeLights.length > 0
         ? `${activeLights.length} fonte${activeLights.length === 1 ? '' : 's'} de luz acesa${activeLights.length === 1 ? '' : 's'} neste mapa.`
         : 'Nenhuma tocha ou lanterna acesa neste mapa.';
@@ -1257,6 +1238,7 @@ export function syncLightingSidebar(board) {
 
   syncWallSidebarUI(lighting);
 }
+
 // ========================================================
 // EQUIPAMENTOS DE LUZ SOLTOS NO CENÁRIO (DESENHO, SOLTAR E PEGAR)
 // ========================================================
@@ -1289,13 +1271,11 @@ export function drawDroppedLights(ctx, scene, _zoom, role, timeMs = 0, onImageRe
 
     ctx.save();
 
-    // Sombra no solo
     ctx.beginPath();
     ctx.ellipse(cx, cy + r * 0.85, r * 0.85, r * 0.34, 0, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     ctx.fill();
 
-    // Aura de chama quando acesa no chão
     if (isLit) {
       const flick = cfg?.flicker ? 1 + Math.sin(t * 8.5 + cx * 0.03) * 0.09 : 1;
       const haloR = r * 1.95 * flick;
@@ -1325,7 +1305,6 @@ export function drawDroppedLights(ctx, scene, _zoom, role, timeMs = 0, onImageRe
       ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
       ctx.restore();
     } else {
-      // Medalhão de chama compacto quando o item não tem imagem .png
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = isLit ? 'rgba(30, 22, 10, 0.92)' : 'rgba(15, 20, 30, 0.88)';
@@ -1334,7 +1313,6 @@ export function drawDroppedLights(ctx, scene, _zoom, role, timeMs = 0, onImageRe
       ctx.strokeStyle = isLit ? color : '#64748b';
       ctx.stroke();
 
-      // Desenho vetorial simples da chama
       ctx.save();
       ctx.translate(cx, cy);
       ctx.beginPath();
@@ -1346,7 +1324,6 @@ export function drawDroppedLights(ctx, scene, _zoom, role, timeMs = 0, onImageRe
       ctx.restore();
     }
 
-    // Nome discreto abaixo do item
     if (drop.name) {
       const fs = Math.max(8, cell * 0.13);
       ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`;
@@ -1375,9 +1352,6 @@ export function drawDroppedLights(ctx, scene, _zoom, role, timeMs = 0, onImageRe
   }
 }
 
-/**
- * Solta no chão do cenário um equipamento de luz segurado por um personagem/NPC.
- */
 export function dropLightItemToScene({ pin, sceneId, item, board = null }) {
   const scene = getSceneById(sceneId);
   if (!scene || !pin || !item) return null;
@@ -1408,7 +1382,6 @@ export function dropLightItemToScene({ pin, sceneId, item, board = null }) {
   snapshot.slotType = 'hand';
   snapshot.hands = snapshot.hands || 1;
 
-  // Remove 1 unidade da mão/mochila
   unequipItemFromBody(pin, item.id);
   const qty = Math.max(1, Number(item.qty) || 1);
   if (qty > 1) {
@@ -1451,9 +1424,6 @@ export function dropLightItemToScene({ pin, sceneId, item, board = null }) {
   return created;
 }
 
-/**
- * Modal rápido ao clicar em uma fonte de luz solta no chão do mapa.
- */
 export function openDroppedLightModal({ drop, sceneId, board = null }) {
   const scene = getSceneById(sceneId);
   const root = document.getElementById('modal-root');
@@ -1469,6 +1439,12 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
     chars.find((p) => p.id === state.selectedPinId) ||
     chars[0] ||
     null;
+
+  const close = () => {
+    root.classList.add('hidden');
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = '';
+  };
 
   const render = () => {
     const live = getSceneById(sceneId)?.droppedLights?.find((d) => d.id === drop.id);
@@ -1670,14 +1646,9 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
     };
   };
 
-  const close = () => {
-    root.classList.add('hidden');
-    root.setAttribute('aria-hidden', 'true');
-    root.innerHTML = '';
-  };
-
   render();
 }
+
 // ========================================================
 // PAREDES, PORTAS E JANELAS — DESENHO, IMÃ, AUTO-CORTE E COLISÃO
 // ========================================================
@@ -1905,6 +1876,7 @@ export function startWallDrawing(tool, board) {
     anchorWorld: null,
     startWorld: null,
     curWorld: null,
+    rawClickWorld: null,
     snapPoint: null,
     hitWallId: null,
     hoverWallId: null
@@ -2124,7 +2096,6 @@ function drawGmWallsOverlay(ctx, board, scene, lighting) {
     ctx.lineTo(w.x2, w.y2);
     ctx.stroke();
 
-    // Pontos dos vértices
     ctx.setLineDash([]);
     ctx.shadowBlur = 0;
     const dotR = Math.max(2.6, 3.4 * invZ);
@@ -2138,8 +2109,9 @@ function drawGmWallsOverlay(ctx, board, scene, lighting) {
       ctx.stroke();
     }
 
-        ctx.restore();
-  // Prévia ao vivo durante o desenho
+    ctx.restore();
+  }
+
   if (wallSession && wallSession.sceneId === scene.id) {
     const tool = wallSession.tool;
     const prevCol =
@@ -2213,10 +2185,6 @@ function findFirstBlockingHit(ax, ay, bx, by, blockers) {
   return hitWall ? { t: minT, wall: hitWall } : null;
 }
 
-/**
- * Impede tokens de jogadores de atravessarem paredes ou portas/janelas fechadas,
- * deslizando suavemente ao longo da parede quando arrastados na diagonal.
- */
 export function constrainMovementByWalls(scene, fromX, fromY, toX, toY) {
   if (state.role === 'gm' || !scene) {
     return { x: toX, y: toY, blocked: false };
@@ -2238,7 +2206,6 @@ export function constrainMovementByWalls(scene, fromX, fromY, toX, toY) {
   const hit = findFirstBlockingHit(fromX, fromY, toX, toY, blockers);
 
   if (!hit) {
-    // Evita encostar exatamente sobre a linha da parede (previne vazamento no frame seguinte)
     for (const w of blockers) {
       const dTo = pointToSegmentInfo(toX, toY, w.x1, w.y1, w.x2, w.y2).dist;
       if (dTo < pad) {
@@ -2255,7 +2222,6 @@ export function constrainMovementByWalls(scene, fromX, fromY, toX, toY) {
   const stopX = fromX + dx * safeT;
   const stopY = fromY + dy * safeT;
 
-  // Tenta deslizar ao longo da tangente da parede atingida
   const wx = hit.wall.x2 - hit.wall.x1;
   const wy = hit.wall.y2 - hit.wall.y1;
   const wLen = Math.hypot(wx, wy);
@@ -2350,6 +2316,7 @@ function syncWallSidebarUI(lighting) {
   const btnClear = document.getElementById('btn-light-clear-walls');
   if (btnClear) btnClear.classList.toggle('hidden', (lighting.walls || []).length === 0);
 }
+
 // ========================================================
 // RAYCASTING 2D (SOMBRAS EM PAREDES & FEIXES EM PORTAS/JANELAS)
 // ========================================================
@@ -2448,10 +2415,8 @@ function computeVisibilityPolygon(ox, oy, radius, blockers) {
     localSegs.push(w);
   }
 
-  // Sem paredes perto desta luz -> não precisa de recorte
   if (localSegs.length === 0) return null;
 
-  // Moldura fechada ao redor do alcance da luz
   const boxSegs = [
     { x1: minX, y1: minY, x2: maxX, y2: minY },
     { x1: maxX, y1: minY, x2: maxX, y2: maxY },
@@ -2474,7 +2439,6 @@ function computeVisibilityPolygon(ox, oy, radius, blockers) {
     pushPt(allSegs[i].x2, allSegs[i].y2);
   }
 
-  // Inclui cruzamentos de paredes entre si e com a moldura para evitar falhas de polígono
   for (let i = 0; i < localSegs.length; i++) {
     for (let j = i + 1; j < allSegs.length; j++) {
       const cross = getSegmentCrossingPoint(localSegs[i], allSegs[j]);
@@ -2616,7 +2580,6 @@ function drawInteractiveOpenings(ctx, board, scene, lighting, isGmView) {
     ctx.strokeStyle = isLocked ? '#ef4444' : accent;
     ctx.stroke();
 
-    // Ícone vetorial interno (Porta ou Janela)
     const s = badgeR * 0.52;
     ctx.strokeStyle = '#f8fafc';
     ctx.fillStyle = '#f8fafc';
@@ -2626,7 +2589,6 @@ function drawInteractiveOpenings(ctx, board, scene, lighting, isGmView) {
 
     if (isDoor) {
       if (isOpen) {
-        // Batente aberto + folha inclinada
         ctx.beginPath();
         ctx.moveTo(mx - s * 0.85, my + s);
         ctx.lineTo(mx - s * 0.85, my - s);
@@ -2640,14 +2602,12 @@ function drawInteractiveOpenings(ctx, board, scene, lighting, isGmView) {
         ctx.lineTo(mx - s * 0.85, my + s);
         ctx.stroke();
       } else {
-        // Porta fechada com maçaneta
         ctx.strokeRect(mx - s * 0.72, my - s, s * 1.44, s * 2);
         ctx.beginPath();
         ctx.arc(mx + s * 0.35, my + s * 0.05, Math.max(1, s * 0.17), 0, Math.PI * 2);
         ctx.fill();
       }
     } else {
-      // Janela (4 vidros; quando aberta, sem cruz central para indicar passagem de luz)
       ctx.strokeRect(mx - s * 0.9, my - s * 0.8, s * 1.8, s * 1.6);
       if (!isOpen) {
         ctx.beginPath();
@@ -2657,7 +2617,6 @@ function drawInteractiveOpenings(ctx, board, scene, lighting, isGmView) {
         ctx.lineTo(mx + s * 0.9, my);
         ctx.stroke();
       } else {
-        // Raios sutis de luz passando pela janela aberta
         ctx.strokeStyle = '#7dd3fc';
         ctx.beginPath();
         ctx.moveTo(mx - s * 0.42, my - s * 0.35);
@@ -2668,7 +2627,6 @@ function drawInteractiveOpenings(ctx, board, scene, lighting, isGmView) {
       }
     }
 
-    // Mini selo de cadeado quando trancada
     if (isLocked) {
       const lr = badgeR * 0.44;
       const lx = mx + badgeR * 0.72;
@@ -2721,7 +2679,6 @@ export function handleLightingOpeningClick(opening, scene, board, shiftKey = fal
   if (!opening || !scene) return;
   const lbl = opening.type === 'door' ? 'Porta' : 'Janela';
 
-  // Jogador: 1 clique abre/fecha direto (se não estiver trancada)
   if (state.role !== 'gm') {
     if (opening.locked) {
       showToast(lbl + ' está trancada pelo Mestre.', 'error');
@@ -2734,7 +2691,6 @@ export function handleLightingOpeningClick(opening, scene, board, shiftKey = fal
     return;
   }
 
-  // Mestre com Shift+clique: alterna rápido sem abrir menu
   if (shiftKey) {
     const nextOpen = !opening.open;
     updateActiveLightingWall(opening.id, {
@@ -2752,6 +2708,12 @@ export function handleLightingOpeningClick(opening, scene, board, shiftKey = fal
 function openWallOpeningModal({ opening, sceneId, board }) {
   const root = document.getElementById('modal-root');
   if (!root) return;
+
+  const close = () => {
+    root.classList.add('hidden');
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = '';
+  };
 
   const render = () => {
     const scene = getSceneById(sceneId);
@@ -2821,12 +2783,6 @@ function openWallOpeningModal({ opening, sceneId, board }) {
       if (board) board.requestRender();
       showToast(lbl + ' removida.');
     };
-  };
-
-  const close = () => {
-    root.classList.add('hidden');
-    root.setAttribute('aria-hidden', 'true');
-    root.innerHTML = '';
   };
 
   render();
