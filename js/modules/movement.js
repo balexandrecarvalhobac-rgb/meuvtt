@@ -1,11 +1,18 @@
 /**
  * Medidor e Rastro de Deslocamento em Tempo Real para Pins (Jogadores, NPCs e Inimigos).
- * - Rastro Azul dentro do Deslocamento configurado na Ficha 5e (ex.: 9m, 7,5m, 10,5m).
- * - Rastro Vermelho a partir do ponto exato em que ultrapassa o limite.
- * - Suporta grade plana e isométrica + pontos de curva com a tecla Espaço durante o arraste.
+ * - Fora de combate: mede o movimento livre (Azul até o deslocamento base, Laranja na Disparada, Vermelho além).
+ * - Em combate: acumula quantos metros o pin já andou naquele turno; se esgotou o movimento base,
+ *   o próximo movimento já começa direto no Laranja (e após a Disparada, direto no Vermelho).
+ * - Zera automaticamente quando o turno avança ou o combate termina.
  */
 
-import { state, getActiveScene } from '../core/state.js';
+import {
+  state,
+  getActiveScene,
+  getPinCombatIndex,
+  getPinTurnMovement,
+  addPinTurnMovement
+} from '../core/state.js';
 import { hitTestNpcPin } from './npcs.js';
 import { computeStrictDnd5eAc } from './dnd5e.js';
 
@@ -14,8 +21,8 @@ let pointerDown = false;
 let candidatePinId = null;
 let downWorld = null;
 let startSnapshots = new Map(); // pinId -> { x, y }
-let activeTrail = null;         // { sceneId, pinId, points: [{x, y}], pinRef }
-let fadeTrail = null;           // { sceneId, points, maxSpeed, speedNote, endedAt, duration }
+let activeTrail = null;         // { sceneId, pinId, points: [{x, y}], pinRef, priorMeters, inCombat }
+let fadeTrail = null;           // { sceneId, points, speedInfo, priorMeters, inCombat, endedAt, duration }
 let fadeRafId = null;
 
 function isMovableCharPin(pin) {
@@ -71,7 +78,7 @@ export function getPinSpeedInfo(pin) {
   };
 }
 
-function formatMeters(m) {
+export function formatMeters(m) {
   const rounded = Math.round(m * 10) / 10;
   const fixed = Math.abs(rounded - Math.round(rounded)) < 0.05
     ? String(Math.round(rounded))
@@ -86,14 +93,15 @@ function getSegmentMeters(a, b, cell, isIso) {
 }
 
 /**
- * Divide o trajeto em trecho Azul (<= maxSpeed) e trecho Vermelho (> maxSpeed),
- * gerando também os pontos de marcação a cada 1,5m (1 quadrado).
+ * Divide o trajeto em Azul (<= maxSpeed), Laranja (Disparada <= 2x maxSpeed) e Vermelho (> 2x maxSpeed),
+ * partindo de priorMeters (o que o personagem já gastou no turno atual em combate).
  */
-function computeTrailGeometry(points, maxSpeed, scene) {
+function computeTrailGeometry(points, maxSpeed, scene, priorMeters = 0) {
   const cell = Math.max(24, Number(scene?.grid?.size || scene?.grid?.cellSize || 70));
   const gridType = scene?.grid?.type || 'square-flat';
   const isIso = gridType === 'square-iso' || gridType === 'hex-iso';
   const dashLimit = maxSpeed * 2;
+  const startOffset = Math.max(0, Number(priorMeters) || 0);
 
   const blueSegs = [];
   const orangeSegs = [];
@@ -101,8 +109,9 @@ function computeTrailGeometry(points, maxSpeed, scene) {
   const ticks = [];
   let splitDashPoint = null;
   let splitOverPoint = null;
-  let totalMeters = 0;
-  let nextTick = 1.5;
+  let totalMeters = startOffset;
+  let dragMeters = 0;
+  let nextTickDrag = 1.5;
 
   const pushSubSeg = (p1, p2, d1, d2) => {
     const midD = (d1 + d2) / 2;
@@ -119,14 +128,17 @@ function computeTrailGeometry(points, maxSpeed, scene) {
 
     const accBefore = totalMeters;
     const accAfter = totalMeters + segM;
+    const dragBefore = dragMeters;
+    const dragAfter = dragMeters + segM;
 
-    // Marcações a cada 1,5m (1 quadrado D&D)
-    while (nextTick <= accAfter - 0.05) {
-      const tTick = (nextTick - accBefore) / segM;
+    // Marcações a cada 1,5m (1 quadrado D&D) ao longo do arraste atual, coloridas pelo acumulado do turno
+    while (nextTickDrag <= dragAfter - 0.05) {
+      const tTick = (nextTickDrag - dragBefore) / segM;
+      const cumAtTick = startOffset + nextTickDrag;
       const zone =
-        nextTick > dashLimit + 0.01
+        cumAtTick > dashLimit + 0.01
           ? 'red'
-          : nextTick > maxSpeed + 0.01
+          : cumAtTick > maxSpeed + 0.01
           ? 'orange'
           : 'blue';
       ticks.push({
@@ -134,18 +146,18 @@ function computeTrailGeometry(points, maxSpeed, scene) {
         y: a.y + (b.y - a.y) * tTick,
         zone
       });
-      nextTick += 1.5;
+      nextTickDrag += 1.5;
     }
 
     // Divide o segmento nos pontos exatos de maxSpeed (Disparada) e dashLimit (Além)
     const cuts = [{ d: accBefore, pt: a }];
-    if (accBefore < maxSpeed && accAfter > maxSpeed) {
+    if (accBefore < maxSpeed - 0.01 && accAfter > maxSpeed + 0.01) {
       const t1 = (maxSpeed - accBefore) / segM;
       const p1 = { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1 };
       splitDashPoint = p1;
       cuts.push({ d: maxSpeed, pt: p1 });
     }
-    if (accBefore < dashLimit && accAfter > dashLimit) {
+    if (accBefore < dashLimit - 0.01 && accAfter > dashLimit + 0.01) {
       const t2 = (dashLimit - accBefore) / segM;
       const p2 = { x: a.x + (b.x - a.x) * t2, y: a.y + (b.y - a.y) * t2 };
       splitOverPoint = p2;
@@ -158,6 +170,7 @@ function computeTrailGeometry(points, maxSpeed, scene) {
     }
 
     totalMeters = accAfter;
+    dragMeters = dragAfter;
   }
 
   return {
@@ -168,15 +181,17 @@ function computeTrailGeometry(points, maxSpeed, scene) {
     splitDashPoint,
     splitOverPoint,
     dashLimit,
+    priorMeters: startOffset,
+    dragMeters,
     totalMeters,
     squares: totalMeters / 1.5,
     cell
   };
 }
+
 function resolveActiveTrail(scene) {
   if (!pointerDown || !scene || !Array.isArray(scene.pins)) return null;
 
-  // Se já estamos rastreando um pin, só atualiza a ponta atual dele
   if (activeTrail && activeTrail.sceneId === scene.id) {
     const livePin = scene.pins.find((p) => p.id === activeTrail.pinId);
     if (!livePin) {
@@ -187,7 +202,6 @@ function resolveActiveTrail(scene) {
     return activeTrail;
   }
 
-  // Descobre qual pin começou a ser arrastado (comparando posição atual com o snapshot do pointerdown)
   const checkPin = (pin) => {
     if (!isMovableCharPin(pin)) return false;
     const snap = startSnapshots.get(pin.id);
@@ -202,7 +216,6 @@ function resolveActiveTrail(scene) {
   }
 
   if (!movedPin) {
-    // Fallback caso o clique tenha sido na borda do token: prioriza selecionado e ignora aliados seguindo
     const nonFollowers = scene.pins.filter((p) => isMovableCharPin(p) && !p.recruited && checkPin(p));
     if (nonFollowers.length === 1) {
       movedPin = nonFollowers[0];
@@ -216,10 +229,15 @@ function resolveActiveTrail(scene) {
   if (!movedPin) return null;
 
   const snap = startSnapshots.get(movedPin.id);
+  const inCombat = getPinCombatIndex(scene.id, movedPin.id) > 0;
+  const priorMeters = inCombat ? getPinTurnMovement(scene.id, movedPin.id) : 0;
+
   activeTrail = {
     sceneId: scene.id,
     pinId: movedPin.id,
     pinRef: movedPin,
+    inCombat,
+    priorMeters,
     points: [{ x: snap.x, y: snap.y }]
   };
   return activeTrail;
@@ -230,13 +248,14 @@ function getRenderPayload(scene) {
   if (active && active.pinRef) {
     const pts = [...active.points, { x: active.pinRef.x, y: active.pinRef.y }];
     const speedInfo = getPinSpeedInfo(active.pinRef);
-    const geom = computeTrailGeometry(pts, speedInfo.effective, scene);
-    if (geom.totalMeters < 0.15) return null;
+    const geom = computeTrailGeometry(pts, speedInfo.effective, scene, active.priorMeters);
+    if (geom.dragMeters < 0.15) return null;
     return {
       points: pts,
       speedInfo,
       geom,
       alpha: 1,
+      inCombat: active.inCombat,
       pin: active.pinRef
     };
   }
@@ -248,13 +267,19 @@ function getRenderPayload(scene) {
       return null;
     }
     const alpha = Math.max(0, 1 - elapsed / fadeTrail.duration);
-    const geom = computeTrailGeometry(fadeTrail.points, fadeTrail.speedInfo.effective, scene);
-    if (geom.totalMeters < 0.15) return null;
+    const geom = computeTrailGeometry(
+      fadeTrail.points,
+      fadeTrail.speedInfo.effective,
+      scene,
+      fadeTrail.priorMeters
+    );
+    if (geom.dragMeters < 0.15) return null;
     return {
       points: fadeTrail.points,
       speedInfo: fadeTrail.speedInfo,
       geom,
       alpha,
+      inCombat: fadeTrail.inCombat,
       pin: null
     };
   }
@@ -268,7 +293,6 @@ function strokeSegments(ctx, segs, strokeColor, glowColor, lineW, dash) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Halo luminoso externo
   ctx.beginPath();
   segs.forEach(([a, b]) => {
     ctx.moveTo(a.x, a.y);
@@ -278,7 +302,6 @@ function strokeSegments(ctx, segs, strokeColor, glowColor, lineW, dash) {
   ctx.lineWidth = lineW * 2.2;
   ctx.stroke();
 
-  // Linha principal tracejada
   ctx.beginPath();
   segs.forEach(([a, b]) => {
     ctx.moveTo(a.x, a.y);
@@ -307,25 +330,36 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
   const dash = [Math.max(7, 10 / safeZoom), Math.max(5, 7 / safeZoom)];
   const startPt = points[0];
 
+  // Cor do ponto de origem reflete a faixa em que este movimento já começa (Azul, Laranja ou Vermelho)
+  const startsRed = geom.priorMeters >= geom.dashLimit - 0.01;
+  const startsOrange = !startsRed && geom.priorMeters >= speedInfo.effective - 0.01;
+  const originFill = startsRed
+    ? 'rgba(239, 68, 68, 0.24)'
+    : startsOrange
+    ? 'rgba(245, 158, 11, 0.24)'
+    : 'rgba(56, 189, 248, 0.22)';
+  const originStroke = startsRed ? '#ef4444' : startsOrange ? '#f59e0b' : '#38bdf8';
+  const originCore = startsRed ? '#fecaca' : startsOrange ? '#fef3c7' : '#e0f2fe';
+
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  // 1. Círculo de origem (onde o personagem começou a andar)
+  // 1. Círculo de origem
   const originR = Math.max(7, Math.min(16, geom.cell * 0.17));
   ctx.beginPath();
   ctx.arc(startPt.x, startPt.y, originR, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+  ctx.fillStyle = originFill;
   ctx.fill();
   ctx.lineWidth = Math.max(1.6, 2.2 / safeZoom);
-  ctx.strokeStyle = '#38bdf8';
+  ctx.strokeStyle = originStroke;
   ctx.stroke();
 
   ctx.beginPath();
   ctx.arc(startPt.x, startPt.y, Math.max(2.5, originR * 0.34), 0, Math.PI * 2);
-  ctx.fillStyle = '#e0f2fe';
+  ctx.fillStyle = originCore;
   ctx.fill();
 
-    // 2. Trecho Azul (deslocamento normal)
+  // 2. Trecho Azul (deslocamento normal restante)
   strokeSegments(
     ctx,
     geom.blueSegs,
@@ -374,7 +408,7 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
     ctx.fillStyle = '#f8fafc';
     ctx.fill();
     ctx.lineWidth = Math.max(1.4, 2 / safeZoom);
-    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeStyle = originStroke;
     ctx.stroke();
   }
 
@@ -429,13 +463,13 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
 }
 
 /**
- * Desenha a etiqueta flutuante com a distância percorrida ACIMA dos tokens para leitura limpa.
+ * Desenha a etiqueta flutuante com a distância percorrida ACIMA dos tokens.
  */
 export function drawPinMovementBadge(ctx, scene, zoom) {
   const data = getRenderPayload(scene);
   if (!data) return;
 
-  const { points, speedInfo, geom, alpha } = data;
+  const { points, speedInfo, geom, alpha, inCombat } = data;
   const safeZoom = Math.max(0.25, Number(zoom) || 1);
   const endPt = points[points.length - 1];
   const isBeyondDash = geom.totalMeters > geom.dashLimit + 0.05;
@@ -466,11 +500,14 @@ export function drawPinMovementBadge(ctx, scene, zoom) {
     mainText = formatMeters(geom.totalMeters) + ' / ' + formatMeters(speedInfo.effective);
   }
 
-  const subText =
-    quadTxt +
-    ' quad.' +
-    stateNote +
-    (speedInfo.penalty > 0 ? ' • −' + speedInfo.penalty + 'm FOR' : '');
+  const subParts = [];
+  if (inCombat && geom.priorMeters > 0.05) {
+    subParts.push('+' + formatMeters(geom.dragMeters) + ' agora');
+  }
+  subParts.push(quadTxt + ' quad.' + (inCombat ? ' no turno' : ''));
+  if (stateNote) subParts.push(stateNote.replace(/^ • /, ''));
+  if (speedInfo.penalty > 0) subParts.push('−' + speedInfo.penalty + 'm FOR');
+  const subText = subParts.join(' • ');
 
   const fsMain = Math.max(10.5, 13 / safeZoom);
   const fsSub = Math.max(8.5, 10 / safeZoom);
@@ -618,14 +655,31 @@ export function bindPinMovementRuler(canvas, requestRender) {
     if (activeTrail && activeTrail.pinRef && scene && activeTrail.sceneId === scene.id) {
       const pts = [...activeTrail.points, { x: activeTrail.pinRef.x, y: activeTrail.pinRef.y }];
       const speedInfo = getPinSpeedInfo(activeTrail.pinRef);
-      const geom = computeTrailGeometry(pts, speedInfo.effective, scene);
-      if (geom.totalMeters >= 0.3) {
+      const geom = computeTrailGeometry(pts, speedInfo.effective, scene, activeTrail.priorMeters);
+
+      if (geom.dragMeters >= 0.3) {
+        // Só acumula deslocamento no turno quando o pin está em combate
+        if (activeTrail.inCombat) {
+          addPinTurnMovement(scene.id, activeTrail.pinId, geom.dragMeters);
+          window.dispatchEvent(
+            new CustomEvent('vtt:turn-move-added', {
+              detail: {
+                sceneId: scene.id,
+                pinId: activeTrail.pinId,
+                meters: geom.dragMeters
+              }
+            })
+          );
+        }
+
         fadeTrail = {
           sceneId: scene.id,
           points: pts,
           speedInfo,
+          priorMeters: activeTrail.priorMeters,
+          inCombat: activeTrail.inCombat,
           endedAt: performance.now(),
-          duration: 700
+          duration: 750
         };
         startFadeLoop();
       }
