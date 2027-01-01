@@ -33,7 +33,8 @@ import {
   isPointVisibleToPlayer,
   handleLightingPointerDown,
   handleLightingPointerMove,
-  handleLightingPointerUp
+  handleLightingPointerUp,
+  constrainMovementByWalls
 } from './lighting.js';
 export class BoardEngine {
   constructor(canvas, { onCameraChange, onCellHover, onPinClick, onPinMoved, onPlacePin } = {}) {
@@ -234,8 +235,11 @@ export class BoardEngine {
           const scene = getActiveScene();
           if (scene) {
             const world = this.screenToWorld(pos.x, pos.y);
-            const nextX = Math.max(0, Math.min(scene.width, world.x));
-            const nextY = Math.max(0, Math.min(scene.height, world.y));
+            const rawX = Math.max(0, Math.min(scene.width, world.x));
+            const rawY = Math.max(0, Math.min(scene.height, world.y));
+            const moved = constrainMovementByWalls(scene, pin.x, pin.y, rawX, rawY);
+            const nextX = moved.x;
+            const nextY = moved.y;
             if (pin.type === 'npc' || pin.type === 'player') {
               updatePinFacing(pin, nextX - pin.x, nextY - pin.y);
               if (pin.type === 'player' || pin.roleTag === 'player') state.lastMovedPlayerId = pin.id;
