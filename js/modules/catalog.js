@@ -651,12 +651,15 @@ export function triggerEquippedItemAttack(pin, item, opts = {}) {
   const slotTag = loc ? ' [' + loc + ']' : ' [Equipado]';
   let label = item.name + slotTag;
 
+    const isSecret = Boolean(opts.secret);
+
   if (stats.isPureEffect && stats.damageFormula) {
     const res = rollFormulaToChat({
       speaker: pin.name || 'Personagem',
       color: pin.color || '#2563eb',
       label: label + (item.damageType ? ' (' + item.damageType + ')' : ''),
-      formula: stats.damageFormula
+      formula: stats.damageFormula,
+      secret: isSecret
     });
     if (!res) showToast('Fórmula de dado inválida neste item.', 'error');
     return;
@@ -692,7 +695,7 @@ export function triggerEquippedItemAttack(pin, item, opts = {}) {
       formula: finalAttackFormula,
       damage: stats.damageFormula || item.damageType || ''
     },
-    { color: pin.color || '#2563eb' }
+    { color: pin.color || '#2563eb', secret: isSecret }
   );
 }
 
@@ -1248,8 +1251,8 @@ export function openCatalogModal({
   };
 
   const scene = getActiveScene();
-  const scenePlayers = (scene?.pins || []).filter(
-    (p) => p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player')
+    const scenePlayers = (scene?.pins || []).filter(
+    (p) => p.type === 'player' || p.type === 'npc'
   );
   let targetPin = pin || (scenePlayers.length === 1 ? scenePlayers[0] : null);
 
