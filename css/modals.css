@@ -6898,4 +6898,92 @@ body[data-role="gm"] .topbar .player-only {
 [data-theme="light"] .light-wall-tools .btn[data-wall-tool="erase"].is-drawing {
   color: #b91c1c !important;
 }
+/* =========================================================
+   POP-UP FLUTUANTE COMPACTO DE PORTA / JANELA (LIVRE NO MAPA)
+   ========================================================= */
+.wall-opening-popover {
+  position: fixed;
+  z-index: 460;
+  width: max-content;
+  min-width: 192px;
+  max-width: calc(100vw - 16px);
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wall-opening-popover.hidden {
+  display: none !important;
+}
+
+.wo-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wo-pop-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.wo-pop-status {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--input-bg);
+  color: var(--text-muted);
+}
+
+.wo-pop-status.is-open {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+
+.wo-pop-status.is-locked {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+}
+
+[data-theme="light"] .wo-pop-status.is-open {
+  color: #047857;
+}
+
+[data-theme="light"] .wo-pop-status.is-locked {
+  color: #b91c1c;
+}
+
+.wo-pop-x {
+  width: 20px !important;
+  height: 20px !important;
+  font-size: 10px !important;
+  padding: 0 !important;
+}
+
+.wo-pop-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wo-pop-actions .btn {
+  padding: 4px 8px !important;
+  font-size: 11px !important;
+  height: 26px;
+}
+
+.wo-pop-del {
+  width: 26px !important;
+  height: 26px !important;
+  padding: 0 !important;
+  color: #f87171 !important;
+}
 /* FIM DO MODALS.CSS */
