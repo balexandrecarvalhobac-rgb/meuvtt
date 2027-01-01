@@ -7,12 +7,14 @@
 import {
   state,
   getActiveScene,
+  getSceneById,
   getCombatTarget,
   applyDamageToPin
 } from '../core/state.js';
 import { getUiIcon } from './icons.js';
 import { showToast } from './ui.js';
 import { rollDiceOnBoard3D, preloadDice3D } from './dice3d.js';
+import { resolveTargetDamageAffinity } from './dnd5e.js';
 
 const TRAY_DICE = [2, 3, 4, 6, 8, 10, 12, 20];
 const MAX_HISTORY = 120;
@@ -503,7 +505,25 @@ function dismissGmDamageCard(entryId) {
 function formatAppliedModeLabel(mode) {
   if (mode === 'half') return 'Resistência ½';
   if (mode === 'double') return 'Fraqueza 2×';
+  if (mode === 'immune') return 'Imunidade 0';
   return 'Normal';
+}
+
+function enrichAttackAffinityForGm(entry) {
+  if (state.role !== 'gm') return;
+  const ar = entry?.attackResolution;
+  if (!ar || !ar.hit || !(ar.damageAmount > 0) || ar.status !== 'pending') return;
+
+  const scene = getSceneById(ar.sceneId) || getActiveScene();
+  const targetPin = scene?.pins?.find((p) => p.id === ar.targetPinId);
+  if (!targetPin) return;
+
+  const res = resolveTargetDamageAffinity(targetPin, ar.damageType || '', ar.damageAmount);
+  ar.autoResolved = Boolean(res.autoResolved);
+  ar.autoAffinity = res.affinity || 'normal';
+  ar.autoAffinityLabel = res.label || '';
+  ar.suggestedMode = res.mode || 'full';
+  ar.suggestedDamage = res.finalDamage;
 }
 
 function resolveAttackDamage(entryId, decision) {
@@ -524,7 +544,9 @@ function resolveAttackDamage(entryId, decision) {
   } else {
     const base = Math.max(0, Number(ar.damageAmount) || 0);
     const finalDmg =
-      decision === 'half'
+      decision === 'immune'
+        ? 0
+        : decision === 'half'
         ? Math.floor(base / 2)
         : decision === 'double'
         ? base * 2
@@ -556,7 +578,9 @@ function resolveAttackDamage(entryId, decision) {
     const tempTxt = out.absorbed > 0 ? ' (' + out.absorbed + ' absorvido por HP Temp.)' : '';
     const modeTxt = decision === 'full' ? '' : ' [' + formatAppliedModeLabel(decision) + ']';
     showToast(
-      'Dano aplicado em ' + ar.targetName + ': −' + finalDmg + ' PV' + modeTxt + tempTxt
+      finalDmg === 0
+        ? ar.targetName + ' é imune — 0 de dano aplicado!'
+        : 'Dano aplicado em ' + ar.targetName + ': −' + finalDmg + ' PV' + modeTxt + tempTxt
     );
   }
 
@@ -588,6 +612,27 @@ function showGmDamageApprovalCard(entry) {
   const dbl = base * 2;
   const dmgTypeTxt = ar.damageType ? ' ' + ar.damageType : '';
 
+  const isAuto = Boolean(ar.autoResolved);
+  const sugDmg = Number.isFinite(Number(ar.suggestedDamage)) ? Number(ar.suggestedDamage) : base;
+  const sugMode = ar.suggestedMode || 'full';
+
+  const autoPillHtml =
+    isAuto && ar.autoAffinityLabel
+      ? '<div class="gm-dmg-auto-pill aff-tag-' + (ar.autoAffinity || 'normal') + '">' +
+          ar.autoAffinityLabel +
+        '</div>'
+      : '';
+
+  const actionsHtml = isAuto
+    ? '<button type="button" class="btn btn-primary btn-sm" data-dec="' + sugMode + '">' +
+        (sugDmg === 0 ? 'Aceitar (0 PV)' : 'Aceitar (−' + sugDmg + ')') +
+      '</button>' +
+      '<button type="button" class="btn btn-danger-ghost btn-sm" data-dec="decline" title="Não aplicar automaticamente (ajuste manual)">Recusar</button>'
+    : '<button type="button" class="btn btn-primary btn-sm" data-dec="full">Aceitar (−' + base + ')</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" data-dec="half" title="Resistência (metade)">½ (−' + half + ')</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" data-dec="double" title="Fraqueza (dobro)">2× (−' + dbl + ')</button>' +
+      '<button type="button" class="btn btn-danger-ghost btn-sm" data-dec="decline" title="Não aplicar automaticamente (ajuste manual)">Recusar</button>';
+
   const card = document.createElement('div');
   card.className = 'gm-dmg-card glass' + (ar.isCrit ? ' is-crit' : '');
   card.dataset.entryId = entry.id;
@@ -598,15 +643,16 @@ function showGmDamageApprovalCard(entry) {
     '</div>' +
     '<div class="gm-dmg-summary"></div>' +
     '<div class="gm-dmg-meta"></div>' +
-    '<div class="gm-dmg-actions">' +
-      '<button type="button" class="btn btn-primary btn-sm" data-dec="full">Aceitar (−' + base + ')</button>' +
-      '<button type="button" class="btn btn-secondary btn-sm" data-dec="half" title="Resistência (metade)">½ (−' + half + ')</button>' +
-      '<button type="button" class="btn btn-secondary btn-sm" data-dec="double" title="Fraqueza (dobro)">2× (−' + dbl + ')</button>' +
-      '<button type="button" class="btn btn-danger-ghost btn-sm" data-dec="decline" title="Não aplicar automaticamente (ajuste manual)">Recusar</button>' +
-    '</div>';
+    autoPillHtml +
+    '<div class="gm-dmg-actions">' + actionsHtml + '</div>';
 
   card.querySelector('.gm-dmg-summary').textContent =
-    (entry.speaker || 'Atacante') + ' acertou ' + ar.targetName + ' • ' + base + dmgTypeTxt;
+    (entry.speaker || 'Atacante') +
+    ' acertou ' +
+    ar.targetName +
+    ' • ' +
+    (isAuto && sugDmg !== base ? base + ' → ' + sugDmg : base) +
+    dmgTypeTxt;
   card.querySelector('.gm-dmg-meta').textContent =
     'Ataque ' + (entry.total ?? 0) + ' vs CA ' + ar.targetAc + (ar.isCrit ? ' (20 Natural)' : '');
 
@@ -819,18 +865,33 @@ function renderChatFeed() {
           const statusRow = document.createElement('div');
           statusRow.className = 'chat-dmg-status-row';
 
-          if (ar.status === 'pending') {
+                    if (ar.status === 'pending') {
             if (isGM) {
               const base = Math.max(0, Number(ar.damageAmount) || 0);
               const half = Math.floor(base / 2);
               const dbl = base * 2;
-              statusRow.innerHTML =
-                '<div class="chat-gm-approve-bar">' +
-                  '<button type="button" class="chat-ap-btn is-accept" data-dec="full">Aceitar (−' + base + ')</button>' +
+              const isAuto = Boolean(ar.autoResolved);
+              const sugDmg = Number.isFinite(Number(ar.suggestedDamage)) ? Number(ar.suggestedDamage) : base;
+              const sugMode = ar.suggestedMode || 'full';
+
+              const autoTagHtml =
+                isAuto && ar.autoAffinityLabel
+                  ? '<div class="gm-dmg-auto-pill aff-tag-' + (ar.autoAffinity || 'normal') + '">' +
+                      ar.autoAffinityLabel +
+                    '</div>'
+                  : '';
+
+              const btnsHtml = isAuto
+                ? '<button type="button" class="chat-ap-btn is-accept" data-dec="' + sugMode + '">' +
+                    (sugDmg === 0 ? 'Aceitar (0 PV)' : 'Aceitar (−' + sugDmg + ')') +
+                  '</button>' +
+                  '<button type="button" class="chat-ap-btn is-decline" data-dec="decline">Recusar</button>'
+                : '<button type="button" class="chat-ap-btn is-accept" data-dec="full">Aceitar (−' + base + ')</button>' +
                   '<button type="button" class="chat-ap-btn" data-dec="half" title="Resistência (½)">½ (−' + half + ')</button>' +
                   '<button type="button" class="chat-ap-btn" data-dec="double" title="Fraqueza (2×)">2× (−' + dbl + ')</button>' +
-                  '<button type="button" class="chat-ap-btn is-decline" data-dec="decline">Recusar</button>' +
-                '</div>';
+                  '<button type="button" class="chat-ap-btn is-decline" data-dec="decline">Recusar</button>';
+
+              statusRow.innerHTML = autoTagHtml + '<div class="chat-gm-approve-bar">' + btnsHtml + '</div>';
               statusRow.querySelectorAll('button[data-dec]').forEach((btn) => {
                 btn.onclick = () => resolveAttackDamage(entry.id, btn.dataset.dec);
               });
@@ -889,9 +950,13 @@ function appendEntry(entry, { broadcast = true, animate3d = false } = {}) {
     syncUnreadBadge();
   }
 
+    // Calcula automaticamente Resistência / Fraqueza / Imunidade apenas no navegador do Mestre
+  if (state.role === 'gm' && entry.attackResolution?.hit && entry.attackResolution.status === 'pending') {
+    enrichAttackAffinityForGm(entry);
+  }
+
   renderChatFeed();
 
-  // Dispara o aviso não-bloqueante para o Mestre aprovar o dano se o ataque acertou
   if (state.role === 'gm' && entry.attackResolution?.hit && entry.attackResolution.status === 'pending') {
     showGmDamageApprovalCard(entry);
   }
@@ -915,9 +980,24 @@ function appendEntry(entry, { broadcast = true, animate3d = false } = {}) {
   }
 
   if (broadcast && !entry.secret) {
+    // Anti-spoiler: nunca envia dados de resistência/fraqueza no pacote de chat
+    const outbound = entry.attackResolution
+      ? {
+          ...entry,
+          attackResolution: {
+            ...entry.attackResolution,
+            autoResolved: false,
+            autoAffinity: 'normal',
+            autoAffinityLabel: '',
+            suggestedMode: 'full',
+            suggestedDamage: entry.attackResolution.damageAmount
+          }
+        }
+      : entry;
+
     window.dispatchEvent(
       new CustomEvent('vtt:chat-send', {
-        detail: { kind: entry.kind, entry }
+        detail: { kind: entry.kind, entry: outbound }
       })
     );
   }
