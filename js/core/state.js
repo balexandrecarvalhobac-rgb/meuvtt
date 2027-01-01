@@ -39,8 +39,8 @@ export const state = {
   activeSceneId: null,
   selectedPinId: null,
   lastMovedPlayerId: null,
-    activePlayerPinId: null,
-    combat: { order: [], turnIndex: 0, round: 1, started: false },
+  activePlayerPinId: null,
+  combat: { order: [], turnIndex: 0, round: 1, started: false, turnMovement: {} },
   targets: {},
   inventory: [],
   customCatalog: [],
@@ -88,9 +88,13 @@ export function hydrateProject(data) {
           order: Array.isArray(data.combat.order) ? data.combat.order : [],
           turnIndex: Number(data.combat.turnIndex) || 0,
           round: Math.max(1, Number(data.combat.round) || 1),
-          started: Boolean(data.combat.started)
+          started: Boolean(data.combat.started),
+          turnMovement:
+            data.combat.turnMovement && typeof data.combat.turnMovement === 'object'
+              ? { ...data.combat.turnMovement }
+              : {}
         }
-      : { order: [], turnIndex: 0, round: 1, started: false };
+      : { order: [], turnIndex: 0, round: 1, started: false, turnMovement: {} };
     state.inventory = Array.isArray(data.inventory) ? data.inventory : [];
     state.customCatalog = Array.isArray(data.customCatalog) ? data.customCatalog : [];
     state.catalogImages =
@@ -462,8 +466,9 @@ export function nextCombatTurn() {
   if (nextIdx === 0) {
     state.combat.round = Math.max(1, Number(state.combat.round) || 1) + 1;
   }
-  // Limpa todas as miras ao passar o turno
+  // Limpa todas as miras e zera o deslocamento gasto ao passar o turno
   state.targets = {};
+  state.combat.turnMovement = {};
   notify('combat');
 }
 
@@ -472,6 +477,7 @@ export function clearCombat() {
   state.combat.turnIndex = 0;
   state.combat.round = 1;
   state.combat.started = false;
+  state.combat.turnMovement = {};
   state.targets = {};
   notify('combat');
 }
@@ -700,4 +706,39 @@ export function applyDamageToPin(sceneId, pinId, rawDamage) {
     maxHp: Math.max(1, Number(pin.maxHp) || 1),
     ac: Number(pin.ac ?? 10)
   };
+}
+export function getPinTurnMovement(sceneId, pinId) {
+  if (!sceneId || !pinId) return 0;
+  if (getPinCombatIndex(sceneId, pinId) <= 0) return 0;
+  const map = state.combat?.turnMovement;
+  if (!map || typeof map !== 'object') return 0;
+  const val = Number(map[pinId]);
+  return Number.isFinite(val) && val > 0 ? val : 0;
+}
+
+export function addPinTurnMovement(sceneId, pinId, meters) {
+  if (!sceneId || !pinId) return 0;
+  if (getPinCombatIndex(sceneId, pinId) <= 0) return 0;
+  const add = Number(meters);
+  if (!Number.isFinite(add) || add <= 0) return getPinTurnMovement(sceneId, pinId);
+  if (!state.combat.turnMovement || typeof state.combat.turnMovement !== 'object') {
+    state.combat.turnMovement = {};
+  }
+  const prev = Number(state.combat.turnMovement[pinId]) || 0;
+  const next = Math.round((prev + add) * 100) / 100;
+  state.combat.turnMovement[pinId] = next;
+  notify('combat');
+  return next;
+}
+
+export function resetPinTurnMovement(pinId = null) {
+  if (!state.combat.turnMovement || typeof state.combat.turnMovement !== 'object') {
+    state.combat.turnMovement = {};
+  }
+  if (pinId) {
+    delete state.combat.turnMovement[pinId];
+  } else {
+    state.combat.turnMovement = {};
+  }
+  notify('combat');
 }
