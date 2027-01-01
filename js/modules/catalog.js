@@ -13,7 +13,7 @@ import {
 import { getUiIcon } from './icons.js';
 import { showToast, showModalConfirm } from './ui.js';
 import { rollMacroToChat, rollFormulaToChat } from './chat.js';
-import { computeStrictDnd5eAc } from './dnd5e.js';
+import { computeStrictDnd5eAc, getRollRuleModifiers } from './dnd5e.js';
 
 export const BODY_SLOTS = [
   { key: 'head',      label: 'Cabeça',       area: 'head',      accepts: ['head'] },
@@ -563,21 +563,26 @@ export function computeItemAttackStats(item, pin) {
     };
   }
 
-  let usedMod = strMod;
+    let usedMod = strMod;
+  let usedAbility = 'str';
   let abTag = 'FOR';
   if (abKey === 'dex') {
     usedMod = dexMod;
+    usedAbility = 'dex';
     abTag = 'DES';
   } else if (abKey === 'finesse') {
     if (dexMod > strMod) {
       usedMod = dexMod;
+      usedAbility = 'dex';
       abTag = 'DES';
     } else {
       usedMod = strMod;
+      usedAbility = 'str';
       abTag = 'FOR';
     }
   } else if (abKey === 'int' || abKey === 'wis' || abKey === 'cha' || abKey === 'con') {
     usedMod = calcMod(ab[abKey] ?? 10);
+    usedAbility = abKey;
     abTag = abKey.toUpperCase();
   }
 
@@ -600,8 +605,9 @@ export function computeItemAttackStats(item, pin) {
     ? damageFormula + (item.damageType ? ' ' + item.damageType : '')
     : item.damageType || '';
 
-  return {
+    return {
     isPureEffect: false,
+    usedAbility,
     abTag,
     toHit,
     attackFormula,
@@ -621,11 +627,11 @@ export function computeEquippedAc(pin) {
 /**
  * Dispara o ataque (ou uso com dados) de um item equipado direto no Chat & Dados 3D.
  */
-export function triggerEquippedItemAttack(pin, item) {
+export function triggerEquippedItemAttack(pin, item, opts = {}) {
   const stats = computeItemAttackStats(item, pin);
   const loc = getItemEquippedLocationLabel(pin, item.id);
   const slotTag = loc ? ' [' + loc + ']' : ' [Equipado]';
-  const label = item.name + slotTag;
+  let label = item.name + slotTag;
 
   if (stats.isPureEffect && stats.damageFormula) {
     const res = rollFormulaToChat({
@@ -638,17 +644,39 @@ export function triggerEquippedItemAttack(pin, item) {
     return;
   }
 
+  const mods = getRollRuleModifiers(pin, {
+    kind: 'attack',
+    ability: stats.usedAbility,
+    item,
+    manualMode: opts.manualMode || 'normal'
+  });
+
+  let finalAttackFormula = stats.attackFormula;
+  if (mods.effectiveMode === 'dis') {
+    finalAttackFormula = finalAttackFormula.replace(/^1d20/i, '2d20kl1');
+    const reasonTxt = mods.disReasons.join(' + ');
+    label += ' • Desvantagem (' + reasonTxt + ')';
+    if (mods.hasAutoDis) {
+      showToast('Ataque rolado com Desvantagem: ' + mods.autoDisReasons.join(' + '));
+    }
+  } else if (mods.effectiveMode === 'adv') {
+    finalAttackFormula = finalAttackFormula.replace(/^1d20/i, '2d20kh1');
+    label += ' • Vantagem';
+  } else if (mods.cancelled) {
+    label += ' • Normal (Vantagem anulou Desvantagem)';
+    showToast('Vantagem e Desvantagem se anularam (' + mods.disReasons.join(' + ') + ') → Rolagem Normal.');
+  }
+
   rollMacroToChat(
     pin.name || 'Personagem',
     {
       name: label,
-      formula: stats.attackFormula,
+      formula: finalAttackFormula,
       damage: stats.damageFormula || item.damageType || ''
     },
     { color: pin.color || '#2563eb' }
   );
 }
-
 // ========================================================
 // POP-UP FLUTUANTE ARRASTÁVEL DO CATÁLOGO DE ARMAS E ITENS
 // ========================================================
