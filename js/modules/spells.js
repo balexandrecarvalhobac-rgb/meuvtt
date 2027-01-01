@@ -49,7 +49,9 @@ const CLASS_SPELL_ABILITY = {
   Fe: 'cha',
   Ma: 'int',
   Pa: 'cha',
-  Pt: 'wis'
+  Pt: 'wis',
+  EK: 'int',
+  AT: 'int'
 };
 
 const AB_SHORT = { str: 'FOR', dex: 'DES', con: 'CON', int: 'INT', wis: 'SAB', cha: 'CAR' };
@@ -151,7 +153,6 @@ export function getSpellById(id) {
 
 export function detectSpellClassCode(pin) {
   const raw = normStr(pin?.sheet?.classId || pin?.sheet?.className || '');
-  if (!raw) return '';
   if (raw.includes('bardo') || raw.includes('bard')) return 'Ba';
   if (raw.includes('bruxo') || raw.includes('warlock')) return 'Br';
   if (raw.includes('clerigo') || raw.includes('cleric')) return 'Cl';
@@ -160,9 +161,12 @@ export function detectSpellClassCode(pin) {
   if (raw.includes('mago') || raw.includes('wizard')) return 'Ma';
   if (raw.includes('paladino') || raw.includes('paladin')) return 'Pa';
   if (raw.includes('patrulheiro') || raw.includes('ranger')) return 'Pt';
+
+  const sub = normStr(pin?.sheet?.subclassId || pin?.sheet?.subclassName || '');
+  if (sub.includes('cavaleiro arcano') || sub.includes('eldritch')) return 'EK';
+  if (sub.includes('trapaceiro arcano') || sub.includes('arcane trickster')) return 'AT';
   return '';
 }
-
 export function getCasterSpellStats(pin) {
   if (!pin) {
     return {
@@ -1148,4 +1152,755 @@ export function openSpellCatalogModal({
   document.getElementById('spcat-close-btn').onclick = close;
   document.getElementById('spcat-close-top').onclick = close;
 }
+// ========================================================
+// TABELAS OFICIAIS D&D 5e (2014) E SUBABA GRIMÓRIO (CARDÁPIO)
+// ========================================================
+const FULL_CASTER_SLOTS = [
+  [2, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 1
+  [3, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 2
+  [4, 2, 0, 0, 0, 0, 0, 0, 0], // Nv 3
+  [4, 3, 0, 0, 0, 0, 0, 0, 0], // Nv 4
+  [4, 3, 2, 0, 0, 0, 0, 0, 0], // Nv 5
+  [4, 3, 3, 0, 0, 0, 0, 0, 0], // Nv 6
+  [4, 3, 3, 1, 0, 0, 0, 0, 0], // Nv 7
+  [4, 3, 3, 2, 0, 0, 0, 0, 0], // Nv 8
+  [4, 3, 3, 3, 1, 0, 0, 0, 0], // Nv 9
+  [4, 3, 3, 3, 2, 0, 0, 0, 0], // Nv 10
+  [4, 3, 3, 3, 2, 1, 0, 0, 0], // Nv 11
+  [4, 3, 3, 3, 2, 1, 0, 0, 0], // Nv 12
+  [4, 3, 3, 3, 2, 1, 1, 0, 0], // Nv 13
+  [4, 3, 3, 3, 2, 1, 1, 0, 0], // Nv 14
+  [4, 3, 3, 3, 2, 1, 1, 1, 0], // Nv 15
+  [4, 3, 3, 3, 2, 1, 1, 1, 0], // Nv 16
+  [4, 3, 3, 3, 2, 1, 1, 1, 1], // Nv 17
+  [4, 3, 3, 3, 3, 1, 1, 1, 1], // Nv 18
+  [4, 3, 3, 3, 3, 2, 1, 1, 1], // Nv 19
+  [4, 3, 3, 3, 3, 2, 2, 1, 1]  // Nv 20
+];
+
+const HALF_CASTER_SLOTS = [
+  [0, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 1
+  [2, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 2
+  [3, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 3
+  [3, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 4
+  [4, 2, 0, 0, 0, 0, 0, 0, 0], // Nv 5
+  [4, 2, 0, 0, 0, 0, 0, 0, 0], // Nv 6
+  [4, 3, 0, 0, 0, 0, 0, 0, 0], // Nv 7
+  [4, 3, 0, 0, 0, 0, 0, 0, 0], // Nv 8
+  [4, 3, 2, 0, 0, 0, 0, 0, 0], // Nv 9
+  [4, 3, 2, 0, 0, 0, 0, 0, 0], // Nv 10
+  [4, 3, 3, 0, 0, 0, 0, 0, 0], // Nv 11
+  [4, 3, 3, 0, 0, 0, 0, 0, 0], // Nv 12
+  [4, 3, 3, 1, 0, 0, 0, 0, 0], // Nv 13
+  [4, 3, 3, 1, 0, 0, 0, 0, 0], // Nv 14
+  [4, 3, 3, 2, 0, 0, 0, 0, 0], // Nv 15
+  [4, 3, 3, 2, 0, 0, 0, 0, 0], // Nv 16
+  [4, 3, 3, 3, 1, 0, 0, 0, 0], // Nv 17
+  [4, 3, 3, 3, 1, 0, 0, 0, 0], // Nv 18
+  [4, 3, 3, 3, 2, 0, 0, 0, 0], // Nv 19
+  [4, 3, 3, 3, 2, 0, 0, 0, 0]  // Nv 20
+];
+
+const THIRD_CASTER_SLOTS = [
+  [0, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 1
+  [0, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 2
+  [2, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 3
+  [3, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 4
+  [3, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 5
+  [3, 0, 0, 0, 0, 0, 0, 0, 0], // Nv 6
+  [4, 2, 0, 0, 0, 0, 0, 0, 0], // Nv 7
+  [4, 2, 0, 0, 0, 0, 0, 0, 0], // Nv 8
+  [4, 2, 0, 0, 0, 0, 0, 0, 0], // Nv 9
+  [4, 3, 0, 0, 0, 0, 0, 0, 0], // Nv 10
+  [4, 3, 0, 0, 0, 0, 0, 0, 0], // Nv 11
+  [4, 3, 0, 0, 0, 0, 0, 0, 0], // Nv 12
+  [4, 3, 2, 0, 0, 0, 0, 0, 0], // Nv 13
+  [4, 3, 2, 0, 0, 0, 0, 0, 0], // Nv 14
+  [4, 3, 2, 0, 0, 0, 0, 0, 0], // Nv 15
+  [4, 3, 3, 0, 0, 0, 0, 0, 0], // Nv 16
+  [4, 3, 3, 0, 0, 0, 0, 0, 0], // Nv 17
+  [4, 3, 3, 0, 0, 0, 0, 0, 0], // Nv 18
+  [4, 3, 3, 1, 0, 0, 0, 0, 0], // Nv 19
+  [4, 3, 3, 1, 0, 0, 0, 0, 0]  // Nv 20
+];
+
+const WARLOCK_PACT_SLOTS = [1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4];
+const WARLOCK_PACT_LEVEL = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5];
+
+const KNOWN_SPELLS_TABLE = {
+  Ba: [4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15, 16, 18, 19, 19, 20, 22, 22, 22],
+  Br: [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15],
+  Fe: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13, 14, 14, 15, 15, 15, 15],
+  Pt: [0, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11],
+  EK: [0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 13],
+  AT: [0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 13]
+};
+
+const CANTRIPS_TABLE = {
+  Ba: [2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
+  Br: [2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
+  Cl: [3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+  Dr: [2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
+  Fe: [4, 4, 4, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+  Ma: [3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+  Pa: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  Pt: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  EK: [0, 0, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
+  AT: [0, 0, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+};
+
+const CASTER_LABELS = {
+  Ba: 'Bardo',
+  Br: 'Bruxo',
+  Cl: 'Clérigo',
+  Dr: 'Druida',
+  Fe: 'Feiticeiro',
+  Ma: 'Mago',
+  Pa: 'Paladino',
+  Pt: 'Patrulheiro',
+  EK: 'Cavaleiro Arcano',
+  AT: 'Trapaceiro Arcano'
+};
+
+export function createDefaultSpellbook() {
+  return {
+    mode: 'auto', // 'auto' | 'manual'
+    manualEnabled: false,
+    manualMaxSlots: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 },
+    usedSlots: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 },
+    pactUsed: 0
+  };
+}
+
+export function ensureSpellbookData(pin) {
+  if (!pin) return createDefaultSpellbook();
+  if (!Array.isArray(pin.spells)) pin.spells = [];
+  const def = createDefaultSpellbook();
+  if (!pin.spellbook || typeof pin.spellbook !== 'object') {
+    pin.spellbook = def;
+  } else {
+    pin.spellbook = {
+      ...def,
+      ...pin.spellbook,
+      mode: pin.spellbook.mode === 'manual' ? 'manual' : 'auto',
+      manualEnabled: Boolean(pin.spellbook.manualEnabled),
+      manualMaxSlots: { ...def.manualMaxSlots, ...(pin.spellbook.manualMaxSlots || {}) },
+      usedSlots: { ...def.usedSlots, ...(pin.spellbook.usedSlots || {}) },
+      pactUsed: Math.max(0, Number(pin.spellbook.pactUsed) || 0)
+    };
+  }
+  return pin.spellbook;
+}
+
+export function isPinSpellcaster(pin) {
+  if (!pin) return false;
+  if (pin.spellbook?.manualEnabled) return true;
+  return Boolean(detectSpellClassCode(pin));
+}
+
+export function getPinSpellProgression(pin) {
+  const sb = ensureSpellbookData(pin);
+  const stats = getCasterSpellStats(pin);
+  const code = stats.classCode || '';
+  const lv = stats.level;
+  const idx = Math.max(0, Math.min(19, lv - 1));
+  const isManual = sb.mode === 'manual';
+
+  let maxSlots = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 };
+  let isPactMagic = false;
+  let pactMax = 0;
+  let pactLevel = 0;
+  let cantripsLimit = 0;
+  let spellsLimit = 0;
+  let spellsLimitLabel = 'Magias';
+  let wizardBookCount = 0;
+  let minSpellLevel = 1;
+  let spellListCode = code === 'EK' || code === 'AT' ? 'Ma' : (SPELL_CLASS_MAP[code] ? code : 'all');
+
+  if (code) {
+    cantripsLimit = CANTRIPS_TABLE[code]?.[idx] ?? 0;
+    if (['Ba', 'Cl', 'Dr', 'Fe', 'Ma'].includes(code)) {
+      const row = FULL_CASTER_SLOTS[idx];
+      for (let c = 1; c <= 9; c++) maxSlots[c] = row[c - 1];
+    } else if (['Pa', 'Pt'].includes(code)) {
+      minSpellLevel = 2;
+      const row = HALF_CASTER_SLOTS[idx];
+      for (let c = 1; c <= 9; c++) maxSlots[c] = row[c - 1];
+    } else if (['EK', 'AT'].includes(code)) {
+      minSpellLevel = 3;
+      const row = THIRD_CASTER_SLOTS[idx];
+      for (let c = 1; c <= 9; c++) maxSlots[c] = row[c - 1];
+    } else if (code === 'Br') {
+      isPactMagic = true;
+      pactMax = WARLOCK_PACT_SLOTS[idx];
+      pactLevel = WARLOCK_PACT_LEVEL[idx];
+      if (lv >= 11) maxSlots[6] = 1;
+      if (lv >= 13) maxSlots[7] = 1;
+      if (lv >= 15) maxSlots[8] = 1;
+      if (lv >= 17) maxSlots[9] = 1;
+    }
+
+    if (KNOWN_SPELLS_TABLE[code]) {
+      spellsLimit = KNOWN_SPELLS_TABLE[code][idx];
+      spellsLimitLabel = 'Conhecidas';
+    } else if (code === 'Cl' || code === 'Dr') {
+      spellsLimit = Math.max(1, lv + stats.mod);
+      spellsLimitLabel = 'Preparadas';
+    } else if (code === 'Ma') {
+      spellsLimit = Math.max(1, lv + stats.mod);
+      spellsLimitLabel = 'Preparadas';
+      wizardBookCount = 6 + (lv - 1) * 2;
+    } else if (code === 'Pa') {
+      spellsLimit = lv < 2 ? 0 : Math.max(1, Math.floor(lv / 2) + stats.mod);
+      spellsLimitLabel = 'Preparadas';
+    }
+  }
+
+  if (isManual) {
+    isPactMagic = false;
+    pactMax = 0;
+    pactLevel = 0;
+    for (let c = 1; c <= 9; c++) {
+      maxSlots[c] = Math.max(0, Math.min(9, Number(sb.manualMaxSlots[c]) || 0));
+    }
+  }
+
+  let highestUnlockedCircle = 0;
+  if (isPactMagic) {
+    highestUnlockedCircle = pactLevel;
+    for (let c = 6; c <= 9; c++) {
+      if (maxSlots[c] > 0) highestUnlockedCircle = c;
+    }
+  } else {
+    for (let c = 1; c <= 9; c++) {
+      if (maxSlots[c] > 0) highestUnlockedCircle = c;
+    }
+  }
+
+  return {
+    code,
+    classLabel: CASTER_LABELS[code] || pin?.sheet?.className || 'Conjurador',
+    spellListCode,
+    stats,
+    isManual,
+    isPactMagic,
+    pactMax,
+    pactLevel,
+    maxSlots,
+    highestUnlockedCircle,
+    cantripsLimit,
+    spellsLimit,
+    spellsLimitLabel,
+    wizardBookCount,
+    minSpellLevel
+  };
+}
+
+/**
+ * Monta a subaba dedicada de Grimório (Cardápio de Magias vinculado aos espaços por círculo).
+ */
+export function mountGrimoireTab({
+  container,
+  pin,
+  sceneId,
+  board = null,
+  getRollMode = () => 'normal',
+  getSecret = () => false,
+  onPersist
+}) {
+  if (!container || !pin) return { refresh() {} };
+  ensureSpellbookData(pin);
+
+  const selectedUpcast = new Map();
+
+  const saveGrimoire = () => {
+    onPersist?.({
+      spells: [...(pin.spells || [])],
+      spellbook: {
+        ...pin.spellbook,
+        manualMaxSlots: { ...pin.spellbook.manualMaxSlots },
+        usedSlots: { ...pin.spellbook.usedSlots }
+      }
+    });
+  };
+
+  const render = () => {
+    const sb = ensureSpellbookData(pin);
+    const prog = getPinSpellProgression(pin);
+    const st = prog.stats;
+
+    const mySpells = (pin.spells || []).map((id) => getSpellById(id)).filter(Boolean);
+    const cantripCount = mySpells.filter((s) => s.level === 0).length;
+    const leveledCount = mySpells.filter((s) => s.level > 0).length;
+
+    const getRemainingForCircle = (circle) => {
+      if (circle === 0) return Infinity;
+      if (prog.isPactMagic && circle <= prog.pactLevel) {
+        return Math.max(0, prog.pactMax - Math.min(prog.pactMax, sb.pactUsed || 0));
+      }
+      const max = prog.maxSlots[circle] || 0;
+      const used = Math.min(max, Math.max(0, Number(sb.usedSlots[circle]) || 0));
+      return Math.max(0, max - used);
+    };
+
+    const getMaxForCircle = (circle) => {
+      if (circle === 0) return Infinity;
+      if (prog.isPactMagic && circle <= prog.pactLevel) return prog.pactMax;
+      return prog.maxSlots[circle] || 0;
+    };
+
+    const spendCircleSlot = (circle) => {
+      if (circle === 0) return true;
+      if (prog.isPactMagic && circle <= prog.pactLevel) {
+        if ((sb.pactUsed || 0) >= prog.pactMax) return false;
+        sb.pactUsed = (sb.pactUsed || 0) + 1;
+        return true;
+      }
+      const max = prog.maxSlots[circle] || 0;
+      const used = Math.max(0, Number(sb.usedSlots[circle]) || 0);
+      if (used >= max) return false;
+      sb.usedSlots[circle] = used + 1;
+      return true;
+    };
+
+    // Resumo oficial de limites
+    const limitsParts = [];
+    if (prog.cantripsLimit > 0 || cantripCount > 0) {
+      limitsParts.push(
+        'Truques: ' + cantripCount + (prog.cantripsLimit > 0 && !prog.isManual ? '/' + prog.cantripsLimit : '')
+      );
+    }
+    if (prog.spellsLimit > 0 && !prog.isManual) {
+      limitsParts.push(
+        prog.spellsLimitLabel + ': ' + leveledCount + '/' + prog.spellsLimit +
+        (prog.wizardBookCount > 0 ? ' (Livro: ' + prog.wizardBookCount + ')' : '')
+      );
+    } else {
+      limitsParts.push('Magias: ' + leveledCount);
+    }
+
+    // Barra especial de Magia de Pacto do Bruxo
+    let pactBarHtml = '';
+    if (prog.isPactMagic && prog.pactMax > 0) {
+      const pactUsed = Math.min(prog.pactMax, Math.max(0, sb.pactUsed || 0));
+      const pactRem = prog.pactMax - pactUsed;
+      const orbs = [];
+      for (let i = 0; i < prog.pactMax; i++) {
+        const isAvailable = i < pactRem;
+        orbs.push(
+          '<button type="button" class="grim-slot-orb is-pact' + (isAvailable ? ' is-avail' : ' is-spent') + '" data-pact-orb="' + i + '" title="' +
+            (isAvailable ? 'Espaço de Pacto disponível (clique para marcar gasto)' : 'Espaço de Pacto gasto (clique para recuperar)') +
+          '"></button>'
+        );
+      }
+      pactBarHtml =
+        '<div class="grim-pact-bar' + (pactRem === 0 ? ' is-empty' : '') + '">' +
+          '<div class="grim-pact-info">' +
+            '<strong>Magia de Pacto • ' + prog.pactLevel + 'º Círculo</strong>' +
+            '<span class="hint-text">Todas as magias de 1º a ' + prog.pactLevel + 'º círculo usam estes espaços (recupera em Descanso Curto).</span>' +
+          '</div>' +
+          '<div class="grim-orbs-wrap">' +
+            orbs.join('') +
+            '<span class="grim-slot-num">' + pactRem + '/' + prog.pactMax + '</span>' +
+          '</div>' +
+        '</div>';
+    }
+
+    // Quais círculos mostrar no cardápio
+    const circlesToShow = [];
+    if (prog.isManual || prog.cantripsLimit > 0 || cantripCount > 0) {
+      circlesToShow.push(0);
+    }
+    for (let c = 1; c <= 9; c++) {
+      const hasSpellsHere = mySpells.some((s) => s.level === c);
+      const unlocked = prog.isManual
+        ? true
+        : prog.isPactMagic
+        ? c <= prog.pactLevel || (prog.maxSlots[c] || 0) > 0
+        : (prog.maxSlots[c] || 0) > 0;
+      if (unlocked || hasSpellsHere) {
+        circlesToShow.push(c);
+      }
+    }
+
+    const levelLockNotice =
+      !prog.isManual && prog.highestUnlockedCircle === 0 && prog.code
+        ? '<div class="grim-info-banner">' +
+            '<strong>' + escHtml(prog.classLabel) + ' (Nv ' + st.level + ')</strong> libera espaços de magia oficialmente a partir do <strong>Nível ' + prog.minSpellLevel + '</strong>. ' +
+            'Você pode subir o nível na Ficha ou clicar em <strong>Auto (Livro)</strong> para configurar espaços manualmente.' +
+          '</div>'
+        : '';
+
+    const sectionsHtml = circlesToShow
+      .map((c) => {
+        const circleSpells = mySpells
+          .filter((s) => s.level === c)
+          .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+
+        const isCantrip = c === 0;
+        const isPactTier = prog.isPactMagic && c >= 1 && c <= prog.pactLevel;
+        const isArcanum = prog.isPactMagic && c >= 6;
+        const max = getMaxForCircle(c);
+        const rem = getRemainingForCircle(c);
+        const isBlockedCircle = !isCantrip && rem <= 0;
+
+        let slotTrackerHtml = '';
+        if (isCantrip) {
+          slotTrackerHtml = '<span class="grim-cantrip-inf">∞ À vontade</span>';
+        } else if (isPactTier) {
+          slotTrackerHtml =
+            '<span class="grim-pact-chip' + (rem === 0 ? ' is-spent' : '') + '">' +
+              (rem > 0 ? 'Usa Pacto (' + rem + '/' + max + ' • ' + prog.pactLevel + 'º)' : 'Pacto Esgotado (0/' + max + ')') +
+            '</span>';
+        } else if (prog.isManual) {
+          const orbs = [];
+          for (let i = 0; i < max; i++) {
+            const avail = i < rem;
+            orbs.push(
+              '<button type="button" class="grim-slot-orb' + (avail ? ' is-avail' : ' is-spent') + '" data-orb-circle="' + c + '" data-orb-idx="' + i + '" title="' +
+                (avail ? 'Disponível' : 'Gasto') +
+              '"></button>'
+            );
+          }
+          slotTrackerHtml =
+            '<div class="grim-manual-slot-ctrl">' +
+              '<button type="button" class="mini-btn grim-man-dec" data-man-c="' + c + '" title="Diminuir espaços">−</button>' +
+              '<span class="grim-slot-num">' + rem + '/' + max + '</span>' +
+              '<button type="button" class="mini-btn grim-man-inc" data-man-c="' + c + '" title="Aumentar espaços">+</button>' +
+              '<div class="grim-orbs-wrap">' + orbs.join('') + '</div>' +
+            '</div>';
+        } else if (max > 0) {
+          const orbs = [];
+          for (let i = 0; i < max; i++) {
+            const avail = i < rem;
+            orbs.push(
+              '<button type="button" class="grim-slot-orb' + (avail ? ' is-avail' : ' is-spent') + '" data-orb-circle="' + c + '" data-orb-idx="' + i + '" title="' +
+                (avail ? 'Espaço disponível (clique para marcar gasto)' : 'Espaço gasto (clique para recuperar)') +
+              '"></button>'
+            );
+          }
+          slotTrackerHtml =
+            '<div class="grim-orbs-wrap">' +
+              orbs.join('') +
+              '<span class="grim-slot-num">' + rem + '/' + max + '</span>' +
+            '</div>';
+        } else {
+          slotTrackerHtml = '<span class="grim-locked-chip">Bloqueado neste nível</span>';
+        }
+
+        const cardsHtml = circleSpells.length
+          ? '<div class="grim-menu-grid">' +
+              circleSpells
+                .map((sp) => {
+                  // Opções de círculo disponíveis para conjurar esta magia
+                  let castOptions = [];
+                  if (isCantrip) {
+                    castOptions = [0];
+                  } else if (isPactTier) {
+                    castOptions = [prog.pactLevel];
+                  } else {
+                    for (let lv = c; lv <= 9; lv++) {
+                      if (lv === c || (prog.maxSlots[lv] || 0) > 0) {
+                        castOptions.push(lv);
+                      }
+                    }
+                  }
+
+                  let chosenLvl = selectedUpcast.get(sp.id);
+                  if (chosenLvl === undefined || !castOptions.includes(chosenLvl)) {
+                    // Se o círculo base zerou mas existe círculo superior livre e a magia pode subir, mantém no base para mostrar bloqueio explícito (jogador escolhe se quer gastar superior)
+                    chosenLvl = isPactTier ? prog.pactLevel : c;
+                  }
+
+                  const chosenRem = getRemainingForCircle(chosenLvl);
+                  const canCastNow = isCantrip || chosenRem > 0;
+                  const { formula } = computeScaledSpellFormula(sp, chosenLvl, st);
+
+                  const metaBadge =
+                    sp.action === 'atk'
+                      ? 'Atq ' + fmtSigned(st.attackBonus) + (formula ? ' • ' + formula : '')
+                      : sp.action === 'save'
+                      ? 'CD ' + st.saveDc + ' ' + (sp.save || '') + (formula ? ' • ' + formula : '')
+                      : sp.action === 'heal'
+                      ? 'Cura ' + (formula || 'Total')
+                      : sp.action === 'auto'
+                      ? (formula || 'Auto')
+                      : sp.duration;
+
+                  const upSelectHtml =
+                    !isCantrip && !isPactTier && castOptions.length > 1
+                      ? '<select class="grim-upcast-sel" data-grim-up="' + escHtml(sp.id) + '" title="Escolher círculo do espaço">' +
+                          castOptions
+                            .map((lv) => {
+                              const rLv = getRemainingForCircle(lv);
+                              return (
+                                '<option value="' + lv + '"' + (lv === chosenLvl ? ' selected' : '') + '>' +
+                                  lv + 'º (' + rLv + ')' +
+                                '</option>'
+                              );
+                            })
+                            .join('') +
+                        '</select>'
+                      : '';
+
+                  return (
+                    '<div class="grim-spell-card' + (canCastNow ? '' : ' is-locked') + '">' +
+                      '<button type="button" class="grim-spell-trigger" data-grim-cast="' + escHtml(sp.id) + '" data-grim-lvl="' + chosenLvl + '"' +
+                        (canCastNow ? '' : ' disabled') +
+                        ' title="' + (canCastNow ? 'Clique para conjurar ' + escHtml(sp.name) : 'Sem espaços disponíveis no ' + chosenLvl + 'º círculo') + '">' +
+                        '<div class="grim-spell-head">' +
+                          '<strong class="grim-spell-title">' + escHtml(sp.name) + '</strong>' +
+                          (sp.concentration ? '<span class="spcat-flag-pill" title="Concentração">C</span>' : '') +
+                          (sp.ritual ? '<span class="spcat-flag-pill is-ritual" title="Ritual">R</span>' : '') +
+                        '</div>' +
+                        '<span class="grim-spell-meta">' + escHtml(metaBadge) + '</span>' +
+                        '<span class="grim-spell-foot">' +
+                          (canCastNow
+                            ? escHtml(sp.castingTime + ' • ' + sp.range)
+                            : '🔒 Sem espaços no ' + chosenLvl + 'º círculo') +
+                        '</span>' +
+                      '</button>' +
+                      '<div class="grim-spell-side">' +
+                        upSelectHtml +
+                        '<button type="button" class="mini-btn grim-spell-rem" data-grim-del="' + escHtml(sp.id) + '" title="Remover do grimório">' +
+                          getUiIcon('close', 11) +
+                        '</button>' +
+                      '</div>' +
+                    '</div>'
+                  );
+                })
+                .join('') +
+            '</div>'
+          : '<p class="hint-text grim-empty-circle">Nenhuma magia adicionada neste círculo. Clique em <strong>+</strong> para escolher no Catálogo.</p>';
+
+        return (
+          '<div class="dnd-card grim-circle-card' + (isBlockedCircle ? ' is-exhausted' : '') + '">' +
+            '<div class="grim-circle-head">' +
+              '<div class="grim-circle-title-wrap">' +
+                '<strong>' + (isCantrip ? 'Truques' : c + 'º Círculo' + (isArcanum ? ' (Arcana Mística)' : '')) + '</strong>' +
+                (isBlockedCircle && max > 0 ? '<span class="grim-lock-badge">Bloqueado</span>' : '') +
+              '</div>' +
+              '<div class="grim-circle-right">' +
+                slotTrackerHtml +
+                '<button type="button" class="mini-btn grim-add-circle-btn" data-grim-add="' + c + '" title="Adicionar magia de ' + (isCantrip ? 'Truque' : c + 'º círculo') + '">' +
+                  getUiIcon('plus', 11) +
+                '</button>' +
+              '</div>' +
+            '</div>' +
+            cardsHtml +
+          '</div>'
+        );
+      })
+      .join('');
+
+    container.innerHTML =
+      '<div class="dnd-card grim-top-bar">' +
+        '<div class="grim-top-stats">' +
+          '<span class="mini-badge spcat-stats-pill">' + escHtml(prog.classLabel) + ' Nv ' + st.level + '</span>' +
+          '<span class="mini-badge">CD ' + st.saveDc + '</span>' +
+          '<span class="mini-badge">Atq ' + fmtSigned(st.attackBonus) + ' (' + st.abilityShort + ')</span>' +
+          '<span class="hint-text">' + escHtml(limitsParts.join(' • ')) + '</span>' +
+        '</div>' +
+        '<div class="grim-top-actions">' +
+          '<button type="button" class="dnd-auto-ac-pill' + (!prog.isManual ? ' is-auto' : '') + '" id="grim-mode-btn" title="Alternar entre progressão oficial do livro e espaços manuais">' +
+            (prog.isManual ? 'Manual' : 'Auto (Livro)') +
+          '</button>' +
+          (prog.isPactMagic
+            ? '<button type="button" class="btn btn-secondary btn-sm" id="grim-short-rest" title="Recupera os espaços de Pacto do Bruxo">Desc. Curto</button>'
+            : '') +
+          '<button type="button" class="btn btn-secondary btn-sm" id="grim-long-rest" title="Restaura todos os espaços de magia">Descanso Longo</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" id="grim-open-cat">' + getUiIcon('plus', 11) + '<span>Catálogo</span></button>' +
+        '</div>' +
+      '</div>' +
+      pactBarHtml +
+      levelLockNotice +
+      '<div class="grim-circles-stack">' + sectionsHtml + '</div>';
+
+    // Alternar Auto (Livro) <-> Manual
+    const modeBtn = container.querySelector('#grim-mode-btn');
+    if (modeBtn) {
+      modeBtn.onclick = () => {
+        if (sb.mode !== 'manual') {
+          // Copia os espaços oficiais atuais como ponto de partida do modo Manual
+          for (let c = 1; c <= 9; c++) {
+            sb.manualMaxSlots[c] = prog.isPactMagic && c === prog.pactLevel
+              ? prog.pactMax
+              : (prog.maxSlots[c] || 0);
+          }
+          sb.mode = 'manual';
+          showToast('Grimório em modo Manual: use − e + para definir espaços em cada círculo.');
+        } else {
+          sb.mode = 'auto';
+          showToast('Grimório em modo Automático (regras oficiais da classe).');
+        }
+        saveGrimoire();
+        render();
+      };
+    }
+
+    // Descanso Curto (Bruxo)
+    const shortRestBtn = container.querySelector('#grim-short-rest');
+    if (shortRestBtn) {
+      shortRestBtn.onclick = () => {
+        sb.pactUsed = 0;
+        saveGrimoire();
+        render();
+        showToast('Descanso Curto: espaços de Pacto restaurados!');
+      };
+    }
+
+    // Descanso Longo (todos os espaços)
+    const longRestBtn = container.querySelector('#grim-long-rest');
+    if (longRestBtn) {
+      longRestBtn.onclick = () => {
+        sb.pactUsed = 0;
+        for (let c = 1; c <= 9; c++) sb.usedSlots[c] = 0;
+        saveGrimoire();
+        render();
+        showToast('Descanso Longo: todos os espaços de magia restaurados!');
+      };
+    }
+
+    // Abrir Catálogo completo filtrado para a classe
+    const openCatBtn = container.querySelector('#grim-open-cat');
+    if (openCatBtn) {
+      openCatBtn.onclick = () => {
+        openSpellCatalogModal({
+          pin,
+          sceneId,
+          board,
+          initialLevelFilter: 'all',
+          initialClassFilter: prog.spellListCode || 'all',
+          onAddSpell: (sp) => {
+            if (!pin.spells.includes(sp.id)) {
+              pin.spells.push(sp.id);
+              saveGrimoire();
+              render();
+              showToast('"' + sp.name + '" adicionada ao grimório!');
+            } else {
+              showToast('"' + sp.name + '" já está no grimório.');
+            }
+          }
+        });
+      };
+    }
+
+    // Botão "+" de cada círculo (abre o Catálogo já filtrado naquele círculo e classe)
+    container.querySelectorAll('[data-grim-add]').forEach((btn) => {
+      btn.onclick = () => {
+        const circle = btn.dataset.grimAdd;
+        openSpellCatalogModal({
+          pin,
+          sceneId,
+          board,
+          initialLevelFilter: String(circle),
+          initialClassFilter: prog.spellListCode || 'all',
+          onAddSpell: (sp) => {
+            if (!pin.spells.includes(sp.id)) {
+              pin.spells.push(sp.id);
+              saveGrimoire();
+              render();
+              showToast('"' + sp.name + '" adicionada ao grimório!');
+            } else {
+              showToast('"' + sp.name + '" já está no grimório.');
+            }
+          }
+        });
+      };
+    });
+
+    // Ajuste manual de espaços (− / +)
+    container.querySelectorAll('.grim-man-dec').forEach((btn) => {
+      btn.onclick = () => {
+        const c = Number(btn.dataset.manC);
+        const next = Math.max(0, (Number(sb.manualMaxSlots[c]) || 0) - 1);
+        sb.manualMaxSlots[c] = next;
+        sb.usedSlots[c] = Math.min(next, Math.max(0, Number(sb.usedSlots[c]) || 0));
+        saveGrimoire();
+        render();
+      };
+    });
+    container.querySelectorAll('.grim-man-inc').forEach((btn) => {
+      btn.onclick = () => {
+        const c = Number(btn.dataset.manC);
+        sb.manualMaxSlots[c] = Math.min(9, (Number(sb.manualMaxSlots[c]) || 0) + 1);
+        saveGrimoire();
+        render();
+      };
+    });
+
+    // Clique manual nas bolinhas de espaço (para corrigir/ajustar rapidamente)
+    container.querySelectorAll('[data-pact-orb]').forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.pactOrb);
+        const rem = Math.max(0, prog.pactMax - (sb.pactUsed || 0));
+        const nextRem = idx < rem ? idx : idx + 1;
+        sb.pactUsed = Math.max(0, prog.pactMax - nextRem);
+        saveGrimoire();
+        render();
+      };
+    });
+    container.querySelectorAll('[data-orb-circle]').forEach((btn) => {
+      btn.onclick = () => {
+        const c = Number(btn.dataset.orbCircle);
+        const idx = Number(btn.dataset.orbIdx);
+        const max = prog.maxSlots[c] || 0;
+        const rem = Math.max(0, max - (Number(sb.usedSlots[c]) || 0));
+        const nextRem = idx < rem ? idx : idx + 1;
+        sb.usedSlots[c] = Math.max(0, max - nextRem);
+        saveGrimoire();
+        render();
+      };
+    });
+
+    // Seletor de círculo superior em cada magia do cardápio
+    container.querySelectorAll('[data-grim-up]').forEach((sel) => {
+      sel.onchange = () => {
+        selectedUpcast.set(sel.dataset.grimUp, Number(sel.value));
+        render();
+      };
+    });
+
+    // CONJURAR DIRETAMENTE PELO CARDÁPIO (gasta o espaço e bloqueia ao zerar)
+    container.querySelectorAll('[data-grim-cast]').forEach((btn) => {
+      btn.onclick = () => {
+        const sp = getSpellById(btn.dataset.grimCast);
+        if (!sp) return;
+        const castLvl = Number(btn.dataset.grimLvl) || 0;
+
+        if (castLvl > 0 && !spendCircleSlot(castLvl)) {
+          showToast('Sem espaços disponíveis no ' + castLvl + 'º círculo! Faça um Descanso Longo.', 'error');
+          render();
+          return;
+        }
+
+        if (castLvl > 0) {
+          saveGrimoire();
+          render();
+        }
+
+        castSpellFromData(sp, {
+          pin,
+          castLevel: castLvl,
+          advMode: getRollMode(),
+          secret: getSecret()
+        });
+      };
+    });
+
+    // Remover magia do grimório
+    container.querySelectorAll('[data-grim-del]').forEach((btn) => {
+      btn.onclick = () => {
+        const sid = btn.dataset.grimDel;
+        pin.spells = (pin.spells || []).filter((id) => id !== sid);
+        saveGrimoire();
+        render();
+      };
+    });
+  };
+
+  render();
+  return { refresh: render };
+}
 // FIM DO SPELLS.JS
+
