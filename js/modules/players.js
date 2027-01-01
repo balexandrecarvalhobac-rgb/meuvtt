@@ -61,10 +61,9 @@ import {
 
 import { dropLightItemToScene } from './lighting.js';
 import {
-  openSpellCatalogModal,
-  castSpellFromData,
-  getCasterSpellStats,
-  getSpellById
+  mountGrimoireTab,
+  isPinSpellcaster,
+  ensureSpellbookData
 } from './spells.js';
 
 const FLAME_ICON_SVG =
@@ -226,7 +225,7 @@ function ensurePlayerData(pin) {
     pin.sprites = { front: null, back: null, left: null, right: null };
   }
     if (!Array.isArray(pin.journal)) pin.journal = [];
-  if (!Array.isArray(pin.spells)) pin.spells = [];
+    ensureSpellbookData(pin);
 }
 
 function calcMod(score) {
@@ -362,8 +361,8 @@ export function mountDnd5eSheet({
         '<input class="modal-input" id="sh-level" type="number" min="1" max="20" />' +
       '</label>' +
     '</div>' +
-    '<details class="dnd-extra-details">' +
-      '<summary>Antecedente, Tendência &amp; XP</summary>' +
+        '<details class="dnd-extra-details">' +
+      '<summary>Antecedente, Tendência, XP &amp; Grimório</summary>' +
       '<div class="dnd-extra-grid">' +
         '<label class="field">' +
           '<span>Antecedente</span>' +
@@ -378,6 +377,10 @@ export function mountDnd5eSheet({
           '<input class="modal-input" id="sh-xp" type="number" min="0" />' +
         '</label>' +
       '</div>' +
+      '<label class="checkbox-row" style="margin-top:6px;" title="Libera a aba Grimório mesmo para classes não mágicas (ex.: talento mágico ou classe personalizada)">' +
+        '<input type="checkbox" id="sh-manual-grimoire" />' +
+        '<span>Habilitar subaba Grimório manualmente</span>' +
+      '</label>' +
     '</details>' +
 
     '<div class="dnd-vitals-strip">' +
@@ -509,16 +512,7 @@ export function mountDnd5eSheet({
         '<div id="sh-skills-list" class="dnd-check-list"></div>' +
       '</div>' +
     '</div>' +
-
-        '<div class="dnd-card sp-grim-card">' +
-      '<div class="dnd-card-title dnd-title-spread">' +
-        '<span>Grimório &amp; Magias <em class="hint-text" id="sh-spell-stats"></em></span>' +
-        '<button type="button" class="btn btn-primary btn-sm" id="sh-open-spell-cat">' + getUiIcon('plus', 12) + '<span>Catálogo de Magias</span></button>' +
-      '</div>' +
-      '<div id="sh-spells-list" class="sp-grim-list"></div>' +
-    '</div>' +
-
-    '<div class="dnd-columns-2">' +
+            '<div class="dnd-columns-2">' +
       '<label class="field">' +
         '<span>Idiomas & Proficiências</span>' +
         '<textarea class="modal-textarea" id="sh-proficiencies" rows="3" placeholder="Armas simples, armaduras leves, Comum, Élfico..."></textarea>' +
@@ -1269,101 +1263,19 @@ export function mountDnd5eSheet({
     onPersist();
   };
 
-    const renderGrimoireSpells = () => {
-    const listBox = q('#sh-spells-list');
-    const statsEl = q('#sh-spell-stats');
-    if (!listBox) return;
-
-    const st = getCasterSpellStats(pin);
-    if (statsEl) {
-      statsEl.textContent = '• CD ' + st.saveDc + ' • Atq ' + fmtSigned(st.attackBonus) + ' (' + st.abilityShort + ')';
-    }
-
-    const spellIds = Array.isArray(pin.spells) ? pin.spells : [];
-    listBox.innerHTML = '';
-
-    if (!spellIds.length) {
-      listBox.innerHTML = '<p class="hint-text" style="margin:0;">Nenhuma magia no grimório. Clique em <strong>Catálogo de Magias</strong> acima para adicionar.</p>';
-      return;
-    }
-
-    const resolved = spellIds
-      .map((id) => getSpellById(id))
-      .filter(Boolean)
-      .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, 'pt-BR'));
-
-        resolved.forEach((sp) => {
-      const row = document.createElement('div');
-      row.className = 'macro-roll-wrap sp-grim-row';
-      const canUpcast = sp.level > 0 && sp.level < 9 && Boolean(sp.scale && sp.scale.trim());
-      const meta = [
-        sp.level === 0 ? 'Truque' : sp.level + 'º',
-        sp.save ? 'CD ' + st.saveDc + ' ' + sp.save : '',
-        sp.formula || sp.school
-      ].filter(Boolean).join(' • ');
-
-      let upHtml = '';
-      if (canUpcast) {
-        const opts = [];
-        for (let lv = sp.level; lv <= 9; lv++) {
-          opts.push('<option value="' + lv + '">' + lv + 'º</option>');
-        }
-        upHtml = '<select class="spcat-upcast-sel sp-grim-lvl" title="Círculo para conjurar">' + opts.join('') + '</select>';
-      }
-
-      row.innerHTML =
-        '<button type="button" class="macro-roll-btn sp-grim-cast">' +
-          '<strong><span></span></strong>' +
-          '<span class="macro-formula-lbl"></span>' +
-        '</button>' +
-        upHtml +
-        '<button type="button" class="mini-btn sp-grim-del" title="Remover do grimório">' + getUiIcon('close', 12) + '</button>';
-
-      row.querySelector('strong span').textContent = sp.name;
-      row.querySelector('.macro-formula-lbl').textContent = meta;
-      row.querySelector('.sp-grim-cast').onclick = () => {
-        const lvlSel = row.querySelector('.sp-grim-lvl');
-        castSpellFromData(sp, {
-          pin,
-          castLevel: lvlSel ? Number(lvlSel.value) : sp.level,
-          advMode: sheetRollMode,
-          secret: getSecret()
-        });
-      };
-      row.querySelector('.sp-grim-del').onclick = () => {
-        pin.spells = (pin.spells || []).filter((id) => id !== sp.id);
-        renderGrimoireSpells();
-        onPersist({ spells: [...pin.spells] });
-      };
-      listBox.appendChild(row);
-    });
-  };
-
-  const openSpellBtn = q('#sh-open-spell-cat');
-  if (openSpellBtn) {
-    openSpellBtn.onclick = () => {
-      openSpellCatalogModal({
-        pin,
-        sceneId,
-        onAddSpell: (sp) => {
-          if (!Array.isArray(pin.spells)) pin.spells = [];
-          if (pin.spells.includes(sp.id)) {
-            showToast('"' + sp.name + '" já está no grimório.');
-            return;
-          }
-          pin.spells.push(sp.id);
-          renderGrimoireSpells();
-          onPersist({ spells: [...pin.spells] });
-          showToast('"' + sp.name + '" adicionada ao grimório!');
-        }
-      });
+      const manualGrimChk = q('#sh-manual-grimoire');
+  if (manualGrimChk) {
+    manualGrimChk.checked = Boolean(pin.spellbook?.manualEnabled);
+    manualGrimChk.onchange = () => {
+      ensureSpellbookData(pin);
+      pin.spellbook.manualEnabled = manualGrimChk.checked;
+      onHeaderRefresh?.();
+      onPersist({ spellbook: pin.spellbook });
     };
   }
 
   syncAutoAc(true);
   renderAttackMacros();
-  renderGrimoireSpells();
-
   return {
     getRollMode() {
       return sheetRollMode;
@@ -2206,8 +2118,9 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         '</div>' +
       '</div>' +
 
-      '<div class="modal-tabs modal-tabs-4" role="tablist">' +
+            '<div class="modal-tabs modal-tabs-auto" role="tablist">' +
         '<button type="button" class="modal-tab ' + (initialTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'grimoire' ? 'active' : '') + (isPinSpellcaster(pin) ? '' : ' hidden') + '" data-tab="grimoire" id="pl-tab-grimoire">' + getUiIcon('bookOpen', 14) + '<span>Grimório</span></button>' +
         '<button type="button" class="modal-tab ' + (initialTab === 'inventory' ? 'active' : '') + '" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
         '<button type="button" class="modal-tab ' + (initialTab === 'journal' ? 'active' : '') + '" data-tab="journal">' + getUiIcon('bookOpen', 14) + '<span>Diário</span></button>' +
         '<button type="button" class="modal-tab ' + (initialTab === 'profile' ? 'active' : '') + '" data-tab="profile">' + getUiIcon('user', 14) + '<span>Pin & Perfil</span></button>' +
@@ -2215,6 +2128,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
       '<div class="modal-scroll-body">' +
         '<div class="tab-pane ' + (initialTab === 'sheet' ? 'active' : '') + '" data-pane="sheet" id="pl-sheet-mount"></div>' +
+        '<div class="tab-pane ' + (initialTab === 'grimoire' ? 'active' : '') + '" data-pane="grimoire" id="pl-grim-mount"></div>' +
         '<div class="tab-pane ' + (initialTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="pl-inv-mount"></div>' +
 
         '<div class="tab-pane ' + (initialTab === 'journal' ? 'active' : '') + '" data-pane="journal">' +
@@ -2316,6 +2230,19 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     };
   });
 
+    let grimHandle = null;
+
+  const syncGrimoireTabVisibility = () => {
+    const tabBtn = document.getElementById('pl-tab-grimoire');
+    if (!tabBtn) return;
+    const show = isPinSpellcaster(pin);
+    tabBtn.classList.toggle('hidden', !show);
+    if (!show && tabBtn.classList.contains('active')) {
+      root.querySelector('[data-tab="sheet"]')?.click();
+    }
+    if (show) grimHandle?.refresh();
+  };
+
   const persistPlayer = (extra = {}, newMediaIds = []) => {
     updatePin(sceneId, pin.id, {
       sheet: pin.sheet,
@@ -2323,6 +2250,8 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       equipment: pin.equipment,
       journal: pin.journal,
       macros: pin.macros,
+      spells: pin.spells,
+      spellbook: pin.spellbook,
       ...extra
     });
     if (newMediaIds.length > 0) {
@@ -2351,6 +2280,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     document.getElementById('pl-hub-class-badge').textContent =
       cls + (sub ? ' (' + sub + ')' : '') + ' • Nv ' + (pin.sheet.level || 1);
     document.getElementById('pl-hub-size-badge').textContent = DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)';
+    syncGrimoireTabVisibility();
   };
   syncHeaderVisuals();
 
@@ -2360,9 +2290,24 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     pin,
     sceneId,
     isNpc: false,
-    onPersist: (extra) => persistPlayer(extra),
+    onPersist: (extra) => {
+      persistPlayer(extra);
+      grimHandle?.refresh();
+    },
     onHeaderRefresh: syncHeaderVisuals
   });
+
+  // 1.5. Subaba Grimório (Cardápio de Magias)
+  grimHandle = mountGrimoireTab({
+    container: document.getElementById('pl-grim-mount'),
+    pin,
+    sceneId,
+    board,
+    getRollMode: () => sheetHandle.getRollMode?.() || 'normal',
+    getSecret: () => false,
+    onPersist: (extra) => persistPlayer(extra)
+  });
+  syncGrimoireTabVisibility();
 
   // 2. Subaba Inventário & Corpo Humano
   const invHandle = mountInventoryAndBody({
@@ -2620,9 +2565,14 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     }
   };
 
+    const onSpellsUpdated = (ev) => {
+    if (ev.detail?.pinId === pin.id) grimHandle?.refresh();
+  };
+
   window.addEventListener('vtt:remote-sync', onStatsEvent);
   window.addEventListener('vtt:pin-stats-changed', onStatsEvent);
   window.addEventListener('vtt:bag-updated', onBagUpdated);
+  window.addEventListener('vtt:spells-updated', onSpellsUpdated);
   window.addEventListener('vtt:media-arrived', onMediaArrived);
 
   const close = setupPopupWindowBehavior({
@@ -2635,11 +2585,11 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       window.removeEventListener('vtt:remote-sync', onStatsEvent);
       window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
       window.removeEventListener('vtt:bag-updated', onBagUpdated);
+      window.removeEventListener('vtt:spells-updated', onSpellsUpdated);
       window.removeEventListener('vtt:media-arrived', onMediaArrived);
       tempUrls.forEach((u) => URL.revokeObjectURL(u));
     }
   });
-
   const switchBtn = document.getElementById('pf-btn-switch');
   if (switchBtn) {
     switchBtn.onclick = () => {
@@ -2717,14 +2667,16 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
           '</label>'
         : '') +
 
-            '<div class="modal-tabs" role="tablist" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));">' +
+                  '<div class="modal-tabs modal-tabs-auto" role="tablist">' +
         '<button type="button" class="modal-tab ' + (initialTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'grimoire' ? 'active' : '') + (isPinSpellcaster(pin) ? '' : ' hidden') + '" data-tab="grimoire" id="npc-sh-tab-grimoire">' + getUiIcon('bookOpen', 14) + '<span>Grimório</span></button>' +
         '<button type="button" class="modal-tab ' + (initialTab === 'inventory' ? 'active' : '') + '" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
         '<button type="button" class="modal-tab ' + (initialTab === 'affinities' ? 'active' : '') + '" data-tab="affinities">' + getUiIcon('shield', 14) + '<span>Resistências</span></button>' +
       '</div>' +
 
       '<div class="modal-scroll-body">' +
         '<div class="tab-pane ' + (initialTab === 'sheet' ? 'active' : '') + '" data-pane="sheet" id="npc-sheet-mount"></div>' +
+        '<div class="tab-pane ' + (initialTab === 'grimoire' ? 'active' : '') + '" data-pane="grimoire" id="npc-grim-mount"></div>' +
         '<div class="tab-pane ' + (initialTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="npc-inv-mount"></div>' +
         '<div class="tab-pane ' + (initialTab === 'affinities' ? 'active' : '') + '" data-pane="affinities" id="npc-aff-mount"></div>' +
       '</div>' +
@@ -2747,11 +2699,24 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
   });
 
   document.getElementById('npc-sh-name').textContent = pin.name || 'NPC';
+    let npcGrimHandle = null;
+  const syncNpcGrimVisibility = () => {
+    const tBtn = document.getElementById('npc-sh-tab-grimoire');
+    if (!tBtn) return;
+    const show = isPinSpellcaster(pin);
+    tBtn.classList.toggle('hidden', !show);
+    if (!show && tBtn.classList.contains('active')) {
+      root.querySelector('[data-tab="sheet"]')?.click();
+    }
+    if (show) npcGrimHandle?.refresh();
+  };
+
   const syncNpcHeader = () => {
     const cls = pin.sheet.className?.trim() || 'Sem classe';
     const sub = pin.sheet.subclassName?.trim();
     document.getElementById('npc-sh-class-badge').textContent =
       cls + (sub ? ' (' + sub + ')' : '') + ' • Nv ' + (pin.sheet.level || 1);
+    syncNpcGrimVisibility();
   };
   syncNpcHeader();
 
@@ -2768,6 +2733,8 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
       bag: pin.bag,
       equipment: pin.equipment,
       macros: pin.macros,
+      spells: pin.spells,
+      spellbook: pin.spellbook,
       ...extra
     });
     if (board) board.requestRender();
@@ -2780,9 +2747,23 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
     sceneId,
     isNpc: true,
     getSecret: () => npcSecretRoll && state.role === 'gm',
-    onPersist: (extra) => persistNpc(extra),
+    onPersist: (extra) => {
+      persistNpc(extra);
+      npcGrimHandle?.refresh();
+    },
     onHeaderRefresh: syncNpcHeader
   });
+
+  npcGrimHandle = mountGrimoireTab({
+    container: document.getElementById('npc-grim-mount'),
+    pin,
+    sceneId,
+    board,
+    getRollMode: () => sheetHandle.getRollMode?.() || 'normal',
+    getSecret: () => npcSecretRoll && state.role === 'gm',
+    onPersist: (extra) => persistNpc(extra)
+  });
+  syncNpcGrimVisibility();
 
   // 2. Subaba Inventário & Corpo Humano (idêntica aos jogadores)
     const invHandle = mountInventoryAndBody({
