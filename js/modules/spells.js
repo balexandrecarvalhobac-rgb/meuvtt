@@ -330,21 +330,143 @@ function postSpellCardToChat({ speaker, color, label, detailText, summary, secre
 /**
  * Executa a ação real de qualquer magia do catálogo ou grimório, integrada ao Chat 3D e alvos.
  */
+function findSceneIdForPin(pin, hintSceneId = null) {
+  if (hintSceneId) return hintSceneId;
+  if (!pin?.id) return null;
+  const active = getActiveScene();
+  if (active?.pins?.some((p) => p.id === pin.id)) return active.id;
+  const found = (state.scenes || []).find((s) => (s.pins || []).some((p) => p.id === pin.id));
+  return found?.id || null;
+}
+
+export function getPinCircleSlotStatus(pin, circle) {
+  const c = Number(circle) || 0;
+  if (!pin || c <= 0) return { tracked: false, max: Infinity, used: 0, remaining: Infinity, effectiveCircle: c };
+  if (!isPinSpellcaster(pin)) return { tracked: false, max: Infinity, used: 0, remaining: Infinity, effectiveCircle: c };
+
+  const sb = ensureSpellbookData(pin);
+  const prog = getPinSpellProgression(pin);
+
+  if (prog.isPactMagic && c <= prog.pactLevel) {
+    const max = prog.pactMax;
+    const used = Math.min(max, Math.max(0, Number(sb.pactUsed) || 0));
+    return {
+      tracked: true,
+      isPact: true,
+      max,
+      used,
+      remaining: Math.max(0, max - used),
+      effectiveCircle: prog.pactLevel
+    };
+  }
+
+  const max = Math.max(0, Number(prog.maxSlots[c]) || 0);
+  const used = Math.min(max, Math.max(0, Number(sb.usedSlots[c]) || 0));
+  return {
+    tracked: true,
+    isPact: false,
+    max,
+    used,
+    remaining: Math.max(0, max - used),
+    effectiveCircle: c
+  };
+}
+
+export function spendPinSpellSlot(pin, circle, sceneId = null) {
+  const st = getPinCircleSlotStatus(pin, circle);
+  if (!st.tracked) return { ok: true, spent: false, ...st };
+
+  if (st.max <= 0) {
+    return {
+      ok: false,
+      spent: false,
+      reason: 'O ' + circle + 'º círculo ainda não está liberado para ' + (pin.name || 'este personagem') + '.',
+      ...st
+    };
+  }
+
+  if (st.remaining <= 0) {
+    return {
+      ok: false,
+      spent: false,
+      reason: st.isPact
+        ? 'Espaços de Pacto esgotados (' + st.used + '/' + st.max + ' usados)! Faça Descanso Curto ou Longo.'
+        : 'Espaços do ' + circle + 'º círculo esgotados (' + st.used + '/' + st.max + ' usados)! Faça Descanso Longo ou use um círculo superior.',
+      ...st
+    };
+  }
+
+  const sb = ensureSpellbookData(pin);
+  let nextUsed;
+  if (st.isPact) {
+    sb.pactUsed = st.used + 1;
+    nextUsed = sb.pactUsed;
+  } else {
+    sb.usedSlots[circle] = st.used + 1;
+    nextUsed = sb.usedSlots[circle];
+  }
+
+  const clonedSb = {
+    ...sb,
+    manualMaxSlots: { ...sb.manualMaxSlots },
+    usedSlots: { ...sb.usedSlots }
+  };
+  pin.spellbook = clonedSb;
+
+  const sid = findSceneIdForPin(pin, sceneId);
+  if (sid) {
+    updatePin(sid, pin.id, { spellbook: clonedSb });
+  }
+  window.dispatchEvent(new CustomEvent('vtt:spells-updated', { detail: { sceneId: sid, pinId: pin.id } }));
+
+  return {
+    ok: true,
+    spent: true,
+    isPact: st.isPact,
+    effectiveCircle: st.effectiveCircle,
+    max: st.max,
+    used: nextUsed,
+    remaining: Math.max(0, st.max - nextUsed)
+  };
+}
+
 export function castSpellFromData(spell, {
   pin = null,
+  sceneId = null,
   castLevel = null,
   advMode = 'normal',
-  secret = false
+  secret = false,
+  spendSlot = true,
+  onSlotSpent = null
 } = {}) {
-  if (!spell) return;
+  if (!spell) return false;
   const stats = getCasterSpellStats(pin);
   const speaker = pin?.name || (state.role === 'gm' ? 'Mestre' : 'Conjurador');
   const color = pin?.color || '#a855f7';
   const baseLvl = Number(spell.level) || 0;
-  const usedLvl = baseLvl === 0 ? 0 : Math.max(baseLvl, Math.min(9, Number(castLevel) || baseLvl));
+  let usedLvl = baseLvl === 0 ? 0 : Math.max(baseLvl, Math.min(9, Number(castLevel) || baseLvl));
+
+  let slotRes = { ok: true, spent: false };
+  if (spendSlot && pin && usedLvl > 0 && isPinSpellcaster(pin)) {
+    slotRes = spendPinSpellSlot(pin, usedLvl, sceneId);
+    if (!slotRes.ok) {
+      showToast(slotRes.reason, 'error');
+      return false;
+    }
+    if (slotRes.effectiveCircle && slotRes.effectiveCircle > usedLvl) {
+      usedLvl = slotRes.effectiveCircle;
+    }
+    if (slotRes.spent) {
+      onSlotSpent?.(slotRes);
+    }
+  }
+
   const lvlTag = usedLvl === 0 ? 'Truque' : usedLvl + 'º Círculo';
   const upcastTag = baseLvl > 0 && usedLvl > baseLvl ? ' (↑' + usedLvl + 'º)' : '';
   const spellTitle = spell.name + upcastTag;
+  const slotToastSuffix = slotRes.spent
+    ? ' • ' + slotRes.effectiveCircle + 'º: ' + slotRes.used + '/' + slotRes.max + ' usado' + (slotRes.used === 1 ? '' : 's')
+    : '';
 
   const { formula, extraNote } = computeScaledSpellFormula(spell, usedLvl, stats);
   const target = getCombatTarget();
@@ -419,8 +541,8 @@ export function castSpellFromData(spell, {
         emitDescription(120);
       }
     }
-    showToast('Conjurou ' + spellTitle + '!');
-    return;
+    showToast('Conjurou ' + spellTitle + '!' + slotToastSuffix);
+    return true;
   }
 
   // 2. TESTE DE RESISTÊNCIA (save)
@@ -447,8 +569,8 @@ export function castSpellFromData(spell, {
         secret
       });
     }
-    showToast(spellTitle + ' — ' + (saveNote || 'Magia conjurada!'));
-    return;
+    showToast(spellTitle + (saveNote ? ' — ' + saveNote : '') + slotToastSuffix);
+    return true;
   }
 
   // 3. CURA (heal)
@@ -473,8 +595,8 @@ export function castSpellFromData(spell, {
         secret
       });
     }
-    showToast('Conjurou ' + spellTitle + '!');
-    return;
+    showToast('Conjurou ' + spellTitle + '!' + slotToastSuffix);
+    return true;
   }
 
   // 4. DANO AUTOMÁTICO / ROLAGEM ESPECIAL (auto)
@@ -503,8 +625,8 @@ export function castSpellFromData(spell, {
         secret
       });
     }
-    showToast('Conjurou ' + spellTitle + '!');
-    return;
+    showToast('Conjurou ' + spellTitle + '!' + slotToastSuffix);
+    return true;
   }
 
   // 5. UTILIDADE / BUFF / CONTROLE (util)
@@ -525,7 +647,8 @@ export function castSpellFromData(spell, {
     summary: spell.summary,
     secret
   });
-  showToast('Conjurou ' + spellTitle + '!');
+  showToast('Conjurou ' + spellTitle + '!' + slotToastSuffix);
+  return true;
 }
 
 function addSpellToPinGrimoire(pin, sceneId, spellId) {
@@ -977,7 +1100,28 @@ export function openSpellCatalogModal({
 
       card.querySelector('.spcat-summary').textContent = sp.summary;
 
-      const upSel = card.querySelector('.spcat-upcast-sel');
+            const upSel = card.querySelector('.spcat-upcast-sel');
+      const castBtn = card.querySelector('.spcat-cast-btn');
+
+      const syncCatalogCastBtnState = (lvl) => {
+        if (!castBtn) return;
+        const slotInfo = getPinCircleSlotStatus(activePin, lvl);
+        if (slotInfo.tracked && slotInfo.remaining <= 0) {
+          castBtn.disabled = true;
+          castBtn.title =
+            slotInfo.max <= 0
+              ? lvl + 'º círculo bloqueado neste nível'
+              : 'Sem espaços disponíveis (' + slotInfo.used + '/' + slotInfo.max + ' usados)';
+          castBtn.querySelector('span').textContent = slotInfo.max <= 0 ? 'Bloq.' : '0/' + slotInfo.max;
+        } else {
+          castBtn.disabled = false;
+          castBtn.title = 'Conjurar magia (rola no Chat 3D)';
+          castBtn.querySelector('span').textContent =
+            slotInfo.tracked ? 'Conjurar (' + slotInfo.remaining + '/' + slotInfo.max + ')' : 'Conjurar';
+        }
+      };
+      syncCatalogCastBtnState(chosenLevel);
+
       if (upSel) {
         upSel.onchange = (e) => {
           e.stopPropagation();
@@ -985,18 +1129,22 @@ export function openSpellCatalogModal({
           selectedCastLevels.set(sp.id, nextLvl);
           const actPill = card.querySelector('.spcat-act-pill');
           if (actPill) actPill.textContent = buildActionTag(sp, nextLvl);
+          syncCatalogCastBtnState(nextLvl);
         };
       }
 
-      card.querySelector('.spcat-cast-btn').onclick = (e) => {
+      castBtn.onclick = (e) => {
         e.stopPropagation();
         const castLvl = upSel ? Number(upSel.value) : sp.level;
-        castSpellFromData(sp, {
+        const ok = castSpellFromData(sp, {
           pin: getSelectedPin(),
+          sceneId: activeSceneId,
           castLevel: castLvl,
           advMode,
-          secret: isGM && secretCast
+          secret: isGM && secretCast,
+          spendSlot: true
         });
+        if (ok) renderList();
       };
 
       const addBtn = card.querySelector('.spcat-add-btn');
@@ -1861,6 +2009,22 @@ export function mountGrimoireTab({
       };
     });
 
+        // Atualiza rótulos dos contadores de espaço para exibir claramente "Usados: X/Y"
+    container.querySelectorAll('.grim-circle-card').forEach((cardEl) => {
+      const addBtn = cardEl.querySelector('[data-grim-add]');
+      const c = Number(addBtn?.dataset.grimAdd);
+      if (!c) return;
+      const st = getPinCircleSlotStatus(pin, c);
+      if (!st.tracked || st.max <= 0 || st.isPact) return;
+      const numEl = cardEl.querySelector('.grim-slot-num');
+      if (numEl) numEl.textContent = st.used + '/' + st.max + ' usados';
+    });
+    const pactNumEl = container.querySelector('.grim-pact-bar .grim-slot-num');
+    if (pactNumEl && prog.isPactMagic && prog.pactMax > 0) {
+      const pUsed = Math.min(prog.pactMax, Math.max(0, Number(sb.pactUsed) || 0));
+      pactNumEl.textContent = pUsed + '/' + prog.pactMax + ' usados';
+    }
+
     // CONJURAR DIRETAMENTE PELO CARDÁPIO (gasta o espaço e bloqueia ao zerar)
     container.querySelectorAll('[data-grim-cast]').forEach((btn) => {
       btn.onclick = () => {
@@ -1868,22 +2032,17 @@ export function mountGrimoireTab({
         if (!sp) return;
         const castLvl = Number(btn.dataset.grimLvl) || 0;
 
-        if (castLvl > 0 && !spendCircleSlot(castLvl)) {
-          showToast('Sem espaços disponíveis no ' + castLvl + 'º círculo! Faça um Descanso Longo.', 'error');
-          render();
-          return;
-        }
-
-        if (castLvl > 0) {
-          saveGrimoire();
-          render();
-        }
-
         castSpellFromData(sp, {
           pin,
+          sceneId,
           castLevel: castLvl,
           advMode: getRollMode(),
-          secret: getSecret()
+          secret: getSecret(),
+          spendSlot: true,
+          onSlotSpent: () => {
+            saveGrimoire();
+            render();
+          }
         });
       };
     });
@@ -1899,8 +2058,19 @@ export function mountGrimoireTab({
     });
   };
 
+  // Mantém o Grimório sincronizado automaticamente se a magia for conjurada pelo Catálogo
+  const onExternalSpellsUpdated = (ev) => {
+    if (!container.isConnected) {
+      window.removeEventListener('vtt:spells-updated', onExternalSpellsUpdated);
+      return;
+    }
+    if (ev.detail?.pinId === pin.id) {
+      render();
+    }
+  };
+  window.addEventListener('vtt:spells-updated', onExternalSpellsUpdated);
+
   render();
   return { refresh: render };
 }
 // FIM DO SPELLS.JS
-
