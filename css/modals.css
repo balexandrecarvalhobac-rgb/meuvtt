@@ -6986,4 +6986,288 @@ body[data-role="gm"] .topbar .player-only {
   padding: 0 !important;
   color: #f87171 !important;
 }
+/* =========================================================
+   CATÁLOGO DE MAGIAS D&D 5e (2014) & GRIMÓRIO
+   ========================================================= */
+.spell-catalog-popup .spcat-card {
+  width: min(680px, calc(100vw - 16px));
+}
+
+.spcat-head-icon {
+  color: #c084fc !important;
+}
+
+.spcat-caster-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px 3px;
+  flex-wrap: wrap;
+}
+
+.spcat-caster-bar .modal-select {
+  flex: 1 1 160px;
+  min-width: 0;
+  height: 26px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.spcat-stats-pill {
+  background: rgba(168, 85, 247, 0.16) !important;
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  color: #d8b4fe !important;
+  white-space: nowrap;
+}
+
+[data-theme="light"] .spcat-stats-pill {
+  color: #6b21a8 !important;
+}
+
+.spcat-adv-group {
+  display: inline-flex;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--input-bg);
+}
+
+.spcat-adv-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  width: 22px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.spcat-adv-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.spcat-sec-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.spcat-level-tabs {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 2px;
+  padding: 4px 8px 2px;
+}
+
+.spcat-level-tabs .modal-tab {
+  padding: 3px 2px;
+  font-size: 10px;
+  min-height: 24px;
+  justify-content: center;
+}
+
+.spcat-toolbar {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px;
+}
+
+.spcat-toolbar .modal-input,
+.spcat-toolbar .modal-select {
+  height: 28px;
+  padding: 3px 6px;
+  font-size: 11px;
+  min-width: 0;
+}
+
+.spcat-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spcat-item-card {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 5px !important;
+  padding: 6px 8px !important;
+}
+
+.spcat-item-card.is-expanded {
+  border-color: rgba(192, 132, 252, 0.55) !important;
+}
+
+.spcat-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spcat-card-info {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.spcat-lvl-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.2);
+  color: #d8b4fe;
+  flex-shrink: 0;
+}
+
+[data-theme="light"] .spcat-lvl-pill {
+  color: #6b21a8;
+}
+
+.spcat-flag-pill {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  flex-shrink: 0;
+}
+
+.spcat-flag-pill.is-ritual {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+
+.spcat-flag-pill.is-light {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fbbf24;
+}
+
+.spcat-act-pill.is-atk { color: #fca5a5 !important; }
+.spcat-act-pill.is-save { color: #fcd34d !important; }
+.spcat-act-pill.is-heal { color: #6ee7b7 !important; }
+.spcat-act-pill.is-auto { color: #c4b5fd !important; }
+
+[data-theme="light"] .spcat-act-pill.is-atk { color: #b91c1c !important; }
+[data-theme="light"] .spcat-act-pill.is-save { color: #92400e !important; }
+[data-theme="light"] .spcat-act-pill.is-heal { color: #047857 !important; }
+[data-theme="light"] .spcat-act-pill.is-auto { color: #6d28d9 !important; }
+
+.spcat-summary {
+  margin: 2px 0 0 !important;
+  white-space: normal !important;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.spcat-item-card.is-expanded .spcat-summary {
+  -webkit-line-clamp: unset;
+}
+
+.spcat-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.spcat-cast-btn {
+  padding: 3px 8px !important;
+  font-size: 11px !important;
+  height: 26px;
+  gap: 3px;
+}
+
+.spcat-add-btn.is-in-grim {
+  color: #34d399 !important;
+  border-color: rgba(16, 185, 129, 0.5) !important;
+}
+
+.spcat-details {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.spcat-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text-muted);
+}
+
+.spcat-detail-classes {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.spcat-upcast-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.spcat-upcast-sel {
+  width: auto !important;
+  height: 24px !important;
+  padding: 1px 6px !important;
+  font-size: 11px !important;
+}
+
+.spcr-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.spcr-grid .field > span {
+  font-size: 10px;
+}
+
+.spcr-grid .modal-input,
+.spcr-grid .modal-select {
+  height: 26px;
+  padding: 2px 5px;
+  font-size: 11px;
+}
+
+.sp-grim-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+@media (max-width: 600px) {
+  .spcat-level-tabs {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .spcat-toolbar {
+    grid-template-columns: 1fr 1fr;
+  }
+  .spcat-toolbar .modal-input {
+    grid-column: 1 / -1;
+  }
+  .spcr-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sp-grim-list {
+    grid-template-columns: 1fr;
+  }
+}
 /* FIM DO MODALS.CSS */
