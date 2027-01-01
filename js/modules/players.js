@@ -47,6 +47,9 @@ import {
   getItemEquippedLocationLabel,
   isItemEquipped,
   canItemAttack,
+    getPreferredSlotForItem,
+  getItemLightConfig,
+  formatLightLabel,
   equipItemToBodySlot,
   unequipBodySlot,
   unequipItemFromBody,
@@ -56,6 +59,10 @@ import {
   openCatalogModal
 } from './catalog.js';
 
+const FLAME_ICON_SVG =
+  '<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 2c.5 4-3 6.2-3 10a5 5 0 0 0 10 0c0-3.2-2.2-5.6-3.5-7-.2 1.6-1 2.7-2 3.2.2-2.1-.3-4.3-1.5-6.2z"/>' +
+  '</svg>';
 export const DND_ABILITIES = [
   { key: 'str', short: 'FOR', label: 'Força' },
   { key: 'dex', short: 'DES', label: 'Destreza' },
@@ -106,6 +113,7 @@ export function createDefaultDnd5eSheet() {
     initMisc: 0,
     autoAc: true,
     acMiscBonus: 0,
+    darkvision: { mode: 'auto', enabled: false, range: 18 },
     abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
     saves: { str: false, dex: false, con: false, int: false, wis: false, cha: false },
     skills: {},
@@ -113,6 +121,62 @@ export function createDefaultDnd5eSheet() {
     proficiencies: '',
     features: ''
   };
+}
+
+function normalizeRaceKey(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function getAutoDarkvisionFromRace(sheet) {
+  if (!sheet) return { enabled: false, range: 0, source: 'Sem raça' };
+  const raceObj = getRaceById(sheet.raceId);
+  const idNorm = normalizeRaceKey(sheet.raceId);
+  const nameNorm = normalizeRaceKey(sheet.race || raceObj?.name || '');
+  const traitsNorm = normalizeRaceKey(raceObj?.traits || '');
+  const sourceLabel = raceObj?.name || sheet.race || 'Raça';
+
+  // Drow / Elfo Negro tem Visão no Escuro Superior (36m / 120 pés)
+  if (nameNorm.includes('drow') || nameNorm.includes('elfo negro') || traitsNorm.includes('36m')) {
+    return { enabled: true, range: 36, source: sourceLabel };
+  }
+
+  // Detecta pelos traços oficiais cadastrados no dnd5e.js
+  if (traitsNorm.includes('visao no escuro')) {
+    const match = traitsNorm.match(/visao no escuro[^\d]*(\d+(?:[.,]\d+)?)\s*m/);
+    const parsed = match ? Number(match[1].replace(',', '.')) : 18;
+    return {
+      enabled: true,
+      range: Number.isFinite(parsed) && parsed > 0 ? parsed : 18,
+      source: sourceLabel
+    };
+  }
+
+  // Regras oficiais D&D 5e (2014): 18m (60 pés)
+  const races18m = [
+    'anao', 'dwarf', 'elfo', 'elf', 'gnomo', 'gnome',
+    'meio-elfo', 'half-elf', 'meio-orc', 'half-orc', 'tiefling', 'tiferino'
+  ];
+  if (races18m.some((k) => idNorm === k || nameNorm.includes(k))) {
+    return { enabled: true, range: 18, source: sourceLabel };
+  }
+
+  return { enabled: false, range: 0, source: nameNorm ? sourceLabel : 'Sem raça' };
+}
+
+export function resolvePinDarkvision(pin) {
+  const dv = pin?.sheet?.darkvision;
+  const mode = dv?.mode === 'manual' ? 'manual' : 'auto';
+  if (mode === 'manual') {
+    const enabled = Boolean(dv?.enabled);
+    const range = enabled ? Math.max(1.5, Number(dv?.range) || 18) : 0;
+    return { mode: 'manual', enabled, range, source: 'Manual' };
+  }
+  const auto = getAutoDarkvisionFromRace(pin?.sheet);
+  return { mode: 'auto', ...auto };
 }
 
 export function ensureDndSheetData(pin) {
@@ -123,6 +187,7 @@ export function ensureDndSheetData(pin) {
     pin.sheet = {
       ...def,
       ...pin.sheet,
+      darkvision: { ...def.darkvision, ...(pin.sheet.darkvision || {}) },
       abilities: { ...def.abilities, ...(pin.sheet.abilities || {}) },
       saves: { ...def.saves, ...(pin.sheet.saves || {}) },
       skills: { ...(pin.sheet.skills || {}) },
@@ -342,7 +407,24 @@ export function mountDnd5eSheet({
         '</label>' +
       '</div>' +
       '<div id="sh-ac-alerts" class="dnd-ac-alerts"></div>' +
-      '<div id="sh-race-trait-line" class="dnd-race-trait-line"></div>' +
+            '<div id="sh-race-trait-line" class="dnd-race-trait-line"></div>' +
+    '</div>' +
+
+    '<div class="dnd-dv-bar" id="sh-dv-bar">' +
+      '<div class="dnd-dv-head">' +
+        '<span class="dnd-dv-title">' + getUiIcon('eye', 12) + '<span>Visão no Escuro</span></span>' +
+        '<button type="button" class="dnd-auto-ac-pill" id="sh-dv-mode-toggle" title="Alternar entre detecção automática pela Raça ou controle Manual">Auto (Raça)</button>' +
+      '</div>' +
+      '<div class="dnd-dv-controls">' +
+        '<span class="hint-text dnd-dv-auto-status" id="sh-dv-auto-status"></span>' +
+        '<div class="dnd-dv-manual-row hidden" id="sh-dv-manual-row">' +
+          '<label class="dnd-dv-chk-lbl"><input type="checkbox" id="sh-dv-enabled" /><span>Ativa</span></label>' +
+          '<input class="modal-input dnd-dv-range" id="sh-dv-range" type="number" min="1.5" max="90" step="1.5" value="18" />' +
+          '<span class="hint-text">m</span>' +
+          '<button type="button" class="mini-btn dnd-dv-preset" data-dv="18" title="18m (60 pés — padrão)">18m</button>' +
+          '<button type="button" class="mini-btn dnd-dv-preset" data-dv="36" title="36m (120 pés — superior)">36m</button>' +
+        '</div>' +
+      '</div>' +
     '</div>' +
 
     '<div class="dnd-hp-panel">' +
@@ -695,6 +777,94 @@ export function mountDnd5eSheet({
     onPersist();
   };
 
+    const dvModeBtn = q('#sh-dv-mode-toggle');
+  const dvAutoStatus = q('#sh-dv-auto-status');
+  const dvManualRow = q('#sh-dv-manual-row');
+  const dvEnabledChk = q('#sh-dv-enabled');
+  const dvRangeInp = q('#sh-dv-range');
+
+  const syncDarkvisionUI = () => {
+    if (!pin.sheet.darkvision) {
+      pin.sheet.darkvision = { mode: 'auto', enabled: false, range: 18 };
+    }
+    const dv = pin.sheet.darkvision;
+    const isAuto = dv.mode !== 'manual';
+    const resolved = resolvePinDarkvision(pin);
+
+    if (dvModeBtn) {
+      dvModeBtn.textContent = isAuto ? 'Auto (Raça)' : 'Manual';
+      dvModeBtn.classList.toggle('is-auto', isAuto);
+    }
+    if (dvAutoStatus) {
+      dvAutoStatus.classList.toggle('hidden', !isAuto);
+      if (isAuto) {
+        const rangeTxt = String(resolved.range).replace('.', ',');
+        dvAutoStatus.textContent = resolved.enabled
+          ? 'Ativa • ' + rangeTxt + 'm (' + resolved.source + ')'
+          : 'Desativada (' + resolved.source + ')';
+        dvAutoStatus.classList.toggle('is-dv-on', resolved.enabled);
+      }
+    }
+    if (dvManualRow) {
+      dvManualRow.classList.toggle('hidden', isAuto);
+    }
+    if (dvEnabledChk) dvEnabledChk.checked = Boolean(dv.enabled);
+    if (dvRangeInp) {
+      dvRangeInp.value = dv.range || 18;
+      dvRangeInp.disabled = !dv.enabled;
+    }
+  };
+
+  if (dvModeBtn) {
+    dvModeBtn.onclick = () => {
+      const cur = pin.sheet.darkvision || { mode: 'auto', enabled: false, range: 18 };
+      if (cur.mode !== 'manual') {
+        const auto = getAutoDarkvisionFromRace(pin.sheet);
+        pin.sheet.darkvision = {
+          mode: 'manual',
+          enabled: auto.enabled,
+          range: auto.range || 18
+        };
+      } else {
+        pin.sheet.darkvision = { ...cur, mode: 'auto' };
+      }
+      syncDarkvisionUI();
+      onPersist();
+    };
+  }
+  if (dvEnabledChk) {
+    dvEnabledChk.onchange = () => {
+      pin.sheet.darkvision = {
+        ...(pin.sheet.darkvision || {}),
+        mode: 'manual',
+        enabled: dvEnabledChk.checked,
+        range: Math.max(1.5, Number(dvRangeInp?.value) || 18)
+      };
+      syncDarkvisionUI();
+      onPersist();
+    };
+  }
+  if (dvRangeInp) {
+    dvRangeInp.oninput = () => {
+      pin.sheet.darkvision = {
+        ...(pin.sheet.darkvision || {}),
+        mode: 'manual',
+        enabled: Boolean(dvEnabledChk?.checked),
+        range: Math.max(1.5, Math.min(90, Number(dvRangeInp.value) || 18))
+      };
+      onPersist();
+    };
+  }
+  container.querySelectorAll('.dnd-dv-preset').forEach((btn) => {
+    btn.onclick = () => {
+      const val = Number(btn.dataset.dv) || 18;
+      pin.sheet.darkvision = { mode: 'manual', enabled: true, range: val };
+      syncDarkvisionUI();
+      onPersist();
+    };
+  });
+  syncDarkvisionUI();
+
   raceSel.onchange = () => {
     const rid = raceSel.value;
     pin.sheet.raceId = rid;
@@ -709,12 +879,14 @@ export function mountDnd5eSheet({
     } else {
       pin.sheet.race = raceCust.value.trim();
     }
+    syncDarkvisionUI();
     syncAutoAc(true);
     onPersist({ ac: pin.ac });
   };
 
   raceCust.oninput = () => {
     pin.sheet.race = raceCust.value;
+    syncDarkvisionUI();
     onPersist();
   };
 
@@ -1196,8 +1368,38 @@ export function mountInventoryAndBody({
   const bodyAcBarEl = q('#body-ac-bar');
   const bagListEl = q('#bag-items-list');
   const bagWeightEl = q('#bag-total-weight');
-  let activeSlotPickKey = null;
+    let activeSlotPickKey = null;
   let activeBagEquipItemId = null;
+
+  const toggleBagItemLight = (item) => {
+    const cfg = getItemLightConfig(item);
+    if (!cfg) return;
+    const isBagOnly = (item.slotType || 'bag') === 'bag';
+
+    if (item.lit) {
+      item.lit = false;
+      renderInventoryAndBody();
+      onPersist();
+      showToast('"' + item.name + '" apagada.');
+      return;
+    }
+
+    if (!isBagOnly && !isItemEquipped(pin, item)) {
+      const pref = getPreferredSlotForItem(pin, item);
+      if (pref) {
+        const res = equipItemToBodySlot(pin, item.id, pref);
+        if (!res.ok) {
+          showToast(res.reason || 'Equipe este item no corpo para acender.', 'error');
+          return;
+        }
+      }
+    }
+
+    item.lit = true;
+    renderInventoryAndBody();
+    onPersist();
+    showToast('"' + item.name + '" acesa (' + formatLightLabel(cfg) + ')!');
+  };
 
   const openSlotPicker = (slotDef) => {
     if (activeSlotPickKey === slotDef.key) {
@@ -1327,9 +1529,14 @@ export function mountInventoryAndBody({
           '</button>';
         card.querySelector('.bs-empty-pick').onclick = () => openSlotPicker(slotDef);
       } else {
-        const attackable = canItemAttack(item);
+                const attackable = canItemAttack(item);
         const atkStats = attackable ? computeItemAttackStats(item, pin) : null;
-        const badgeTxt = atkStats
+        const lightCfg = getItemLightConfig(item);
+        const badgeTxt = lightCfg
+          ? (item.lit
+              ? (item.hooded && lightCfg.hoodedDim ? 'Capuz ↓ (1,5m)' : 'Acesa • ' + formatLightLabel(lightCfg))
+              : formatLightLabel(lightCfg))
+          : atkStats
           ? atkStats.summary
           : item.acBase
           ? 'CA ' + item.acBase
@@ -1345,6 +1552,13 @@ export function mountInventoryAndBody({
           '<strong class="bs-item-name" title=""></strong>' +
           '<span class="bs-item-meta"></span>' +
           '<div class="bs-btn-row">' +
+            (lightCfg
+              ? '<button type="button" class="bs-light-btn' + (item.lit ? ' is-lit' : '') + '" title="' + (item.lit ? 'Apagar luz' : 'Acender luz') + '">' +
+                  FLAME_ICON_SVG + '<span>' + (item.lit ? 'Acesa' : 'Acender') + '</span></button>'
+              : '') +
+            (lightCfg && lightCfg.hoodedDim && item.lit
+              ? '<button type="button" class="bs-swap-btn bs-hood-btn" title="Baixar ou levantar o capuz da lanterna">' + (item.hooded ? 'Capuz ↓' : 'Capuz ↑') + '</button>'
+              : '') +
             (attackable
               ? '<button type="button" class="bs-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 11) + '<span>Atacar</span></button>'
               : '') +
@@ -1357,11 +1571,29 @@ export function mountInventoryAndBody({
 
         card.querySelector('.bs-unequip-btn').onclick = (e) => {
           e.stopPropagation();
+          if (item.lit) item.lit = false;
           unequipBodySlot(pin, slotDef.key);
           renderInventoryAndBody();
           onPersist();
         };
-        card.querySelector('.bs-swap-btn').onclick = (e) => {
+        const lightBtn = card.querySelector('.bs-light-btn');
+        if (lightBtn) {
+          lightBtn.onclick = (e) => {
+            e.stopPropagation();
+            toggleBagItemLight(item);
+          };
+        }
+        const hoodBtn = card.querySelector('.bs-hood-btn');
+        if (hoodBtn) {
+          hoodBtn.onclick = (e) => {
+            e.stopPropagation();
+            item.hooded = !item.hooded;
+            renderInventoryAndBody();
+            onPersist();
+            showToast(item.hooded ? 'Capuz abaixado (1,5m de penumbra).' : 'Capuz levantado (alcance total).');
+          };
+        }
+        card.querySelector('.bs-swap-btn:not(.bs-hood-btn)').onclick = (e) => {
           e.stopPropagation();
           openSlotPicker(slotDef);
         };
@@ -1436,7 +1668,9 @@ export function mountInventoryAndBody({
         const isTwoHand = it.slotType === 'hand' && getItemHands(it) === 2;
         const handOrSlotBadge = it.slotType && it.slotType !== 'bag' ? getItemSlotLabel(it) : '';
 
+                const lightCfg = getItemLightConfig(it);
         const metaBits = [];
+        if (lightCfg) metaBits.push(formatLightLabel(lightCfg));
         if (atkStats && atkStats.summary) metaBits.push(atkStats.summary);
         else if (it.acBase) metaBits.push('CA ' + it.acBase);
         else if (it.acBonus) metaBits.push('+' + it.acBonus + ' CA');
@@ -1456,17 +1690,22 @@ export function mountInventoryAndBody({
           : '';
 
         const row = document.createElement('div');
-        row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '');
+        row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '') + (it.lit ? ' is-lit-row' : '');
         row.innerHTML =
           '<div class="macro-row-info">' +
             '<div class="bag-item-title-line">' +
               '<strong></strong>' +
               (handOrSlotBadge ? '<span class="bag-slot-tag' + (isTwoHand ? ' is-2h' : '') + '">' + handOrSlotBadge + '</span>' : '') +
               (equipped ? '<span class="bag-eq-badge">' + (bodyLocLabel || 'Equipado') + '</span>' : '') +
+              (it.lit ? '<span class="bag-lit-badge">Acesa</span>' : '') +
             '</div>' +
             '<span class="hint-text"></span>' +
           '</div>' +
           '<div class="bag-row-controls">' +
+            (lightCfg
+              ? '<button type="button" class="mini-btn bag-light-btn' + (it.lit ? ' is-lit' : '') + '" title="' +
+                  (it.lit ? 'Apagar luz' : 'Acender ' + it.name) + '">' + FLAME_ICON_SVG + '</button>'
+              : '') +
             (equipped && attackable
               ? '<button type="button" class="btn btn-primary btn-sm bag-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 12) + '<span>Atacar</span></button>'
               : '') +
@@ -1483,6 +1722,11 @@ export function mountInventoryAndBody({
         row.querySelector('strong').textContent = it.name;
         row.querySelector('.hint-text').textContent = metaBits.join(' • ') || (it.props || 'Item na mochila');
 
+        const bagLightBtn = row.querySelector('.bag-light-btn');
+        if (bagLightBtn) {
+          bagLightBtn.onclick = () => toggleBagItemLight(it);
+        }
+
         const bagAtkBtn = row.querySelector('.bag-atk-btn');
         if (bagAtkBtn) {
           bagAtkBtn.onclick = () =>
@@ -1494,14 +1738,15 @@ export function mountInventoryAndBody({
 
         row.querySelector('.bag-toggle-eq').onclick = () => {
           if (bodyLocLabel) {
+            if (it.lit) it.lit = false;
             unequipItemFromBody(pin, it.id);
           } else {
             it.equipped = !it.equipped;
+            if (!it.equipped && it.lit) it.lit = false;
           }
           renderInventoryAndBody();
           onPersist();
         };
-
         const sendBodyBtn = row.querySelector('.bag-send-body');
         if (sendBodyBtn) {
           sendBodyBtn.onclick = () => {
