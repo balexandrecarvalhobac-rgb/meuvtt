@@ -547,6 +547,50 @@ const TEMP_HP_AUTO_SPELLS = new Set([
   'vitalidade-falsa', 'aprimorar-habilidade', 'armadura-de-agathys'
 ]);
 
+// Configurações oficiais D&D 5e (2014) para magias que emitem luz no mapa
+const SPELL_LIGHT_CONFIGS = {
+  'luz':               { bright: 6,  dim: 6,  shape: 'circle', color: '#fff4c2', flicker: false },
+  'globos-de-luz':     { bright: 0,  dim: 3,  shape: 'circle', color: '#bae6fd', flicker: true },
+  'produzir-chamas':   { bright: 3,  dim: 3,  shape: 'circle', color: '#ffa940', flicker: true },
+  'fogo-das-fadas':    { bright: 0,  dim: 3,  shape: 'circle', color: '#c084fc', flicker: false },
+  'chama-continua':    { bright: 6,  dim: 6,  shape: 'circle', color: '#ff922b', flicker: true },
+  'esfera-flamejante': { bright: 6,  dim: 6,  shape: 'circle', color: '#ff7b29', flicker: true },
+  'lamina-flamejante': { bright: 3,  dim: 3,  shape: 'circle', color: '#ff7b29', flicker: true },
+  'marca-da-punicao':  { bright: 0,  dim: 1.5, shape: 'circle', color: '#fde047', flicker: false },
+  'luz-do-dia':        { bright: 18, dim: 18, shape: 'circle', color: '#fff9db', flicker: false },
+  'escudo-de-fogo':    { bright: 3,  dim: 3,  shape: 'circle', color: '#fb923c', flicker: true },
+  'muralha-de-fogo':   { bright: 6,  dim: 6,  shape: 'circle', color: '#f97316', flicker: true },
+  'aura-sagrada':      { bright: 0,  dim: 1.5, shape: 'circle', color: '#fef08a', flicker: false },
+  'raio-solar':        { bright: 9,  dim: 9,  shape: 'circle', color: '#fef08a', flicker: false },
+  'explosao-solar':    { bright: 18, dim: 18, shape: 'circle', color: '#fffbeb', flicker: false }
+};
+
+export function getSpellLightConfig(spell) {
+  if (!spell) return null;
+  if (SPELL_LIGHT_CONFIGS[spell.id]) return SPELL_LIGHT_CONFIGS[spell.id];
+  if (spell.emitsLight) {
+    return { bright: 6, dim: 6, shape: 'circle', color: '#fff4c2', flicker: false };
+  }
+  return null;
+}
+
+function applySpellLightIfNeeded(spell, targetPin, sceneId) {
+  const cfg = getSpellLightConfig(spell);
+  if (!cfg || !targetPin || !sceneId) return false;
+  const payload = {
+    spellId: spell.id,
+    name: spell.name || 'Luz Mágica',
+    bright: cfg.bright,
+    dim: cfg.dim,
+    shape: cfg.shape || 'circle',
+    color: cfg.color || '#fff4c2',
+    flicker: Boolean(cfg.flicker)
+  };
+  targetPin.spellLight = payload;
+  updatePin(sceneId, targetPin.id, { spellLight: payload });
+  return true;
+}
+
 export function getSpellSaveDamageRule(spell) {
   if (!spell || !spell.save) return 'none';
   if (!String(spell.formula || '').trim()) return 'condition';
@@ -614,6 +658,12 @@ export function castSpellFromData(spell, {
     spell.range,
     spell.duration
   ].filter(Boolean).join(' • ');
+
+    // Se a magia emite luz (Luz, Luz do Dia, Chama Contínua, Fogo das Fadas, etc.), acende no motor de iluminação
+  const lightTargetPin = aimedPin || pin;
+  if (lightTargetPin && targetSceneId && getSpellLightConfig(spell)) {
+    applySpellLightIfNeeded(spell, lightTargetPin, targetSceneId);
+  }
 
   // 1. ATAQUE MÁGICO (atk) — integrado à Mira, CA, Crítico 2×, Dano Manual e Save secundário
   if (spell.action === 'atk') {
