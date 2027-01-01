@@ -297,6 +297,7 @@ function scheduleGuestSync(reason) {
         spells: Array.isArray(p.spells) ? [...p.spells] : [],
         spellbook: p.spellbook || null,
         spellLight: p.spellLight || null,
+        quickSlots: Array.isArray(p.quickSlots) ? [...p.quickSlots] : null,
         accessPin: p.accessPin || ''
       }));
 
@@ -627,6 +628,7 @@ function handleHostIncoming(conn, msg) {
           if (Array.isArray(pData.spells)) target.spells = [...pData.spells];
           if (pData.spellbook !== undefined) target.spellbook = pData.spellbook;
           if (pData.spellLight !== undefined) target.spellLight = pData.spellLight;
+          if (pData.quickSlots !== undefined) target.quickSlots = pData.quickSlots;
           if (pData.accessPin !== undefined) {
             target.accessPin = String(pData.accessPin || '').trim();
           }
