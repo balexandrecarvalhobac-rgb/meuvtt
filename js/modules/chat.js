@@ -240,6 +240,7 @@ function animate3DDiceStage(visualDice = []) {
   if (!stage || !visualDice.length) return;
 
   clearTimeout(chatState.animTimer);
+  stage.classList.remove('is-empty');
   stage.innerHTML = '';
 
   const maxShow = 6;
@@ -1343,12 +1344,11 @@ function renderChatFeed() {
           verdict.className = 'chat-target-verdict ' + (ar.hit ? 'is-hit' : 'is-miss');
                     const showAc = isGM || Boolean(ar.targetIsPlayer);
           const acDetail = showAc ? ' (' + (entry.total ?? 0) + ' vs CA ' + ar.targetAc + ')' : '';
-          verdict.textContent =
-            'Alvo: ' +
+            verdict.textContent =
             ar.targetName +
             acDetail +
             ' • ' +
-            (ar.hit ? 'PASSOU A DEFESA!' : 'NÃO PASSOU A DEFESA');
+            (ar.hit ? 'ACERTOU' : 'ERROU');
           body.appendChild(verdict);
         }
 
@@ -1468,16 +1468,14 @@ function renderChatFeed() {
         }
       }
 
-      // Descrição integrada da magia (quando houver)
+      // Descrição integrada da magia (recolhível para manter o chat compacto)
       if (entry.spellDescription) {
-        const descBox = document.createElement('div');
+        const descBox = document.createElement('details');
         descBox.className = 'chat-spell-desc';
-        if (entry.spellMeta) {
-          const metaEl = document.createElement('span');
-          metaEl.className = 'chat-spell-meta';
-          metaEl.textContent = entry.spellMeta;
-          descBox.appendChild(metaEl);
-        }
+        const sumHead = document.createElement('summary');
+        sumHead.className = 'chat-spell-meta';
+        sumHead.textContent = entry.spellMeta || 'Ver descrição';
+        descBox.appendChild(sumHead);
         const sumEl = document.createElement('p');
         sumEl.textContent = entry.spellDescription;
         descBox.appendChild(sumEl);
@@ -2137,40 +2135,38 @@ export function initChat() {
           </span>
         </button>
 
-        <div class="dice-tray-body" id="dice-tray-body">
-          <div id="dice-3d-stage" class="dice-3d-stage">
-            <span class="dice-stage-hint">Clique em um dado abaixo para rolar em 3D</span>
-          </div>
+                <div class="dice-tray-body" id="dice-tray-body">
+          <div id="dice-3d-stage" class="dice-3d-stage is-empty"></div>
 
           <div class="dice-controls-row">
             <div class="dice-stepper">
               <span class="dice-ctrl-lbl">Qtd</span>
               <div class="dice-step-box">
-                <button type="button" class="mini-btn" id="tray-qty-minus">${getUiIcon('minus', 11)}</button>
+                <button type="button" class="mini-btn" id="tray-qty-minus">${getUiIcon('minus', 10)}</button>
                 <input type="number" id="tray-qty-input" min="1" max="20" value="1" />
-                <button type="button" class="mini-btn" id="tray-qty-plus">${getUiIcon('plus', 11)}</button>
+                <button type="button" class="mini-btn" id="tray-qty-plus">${getUiIcon('plus', 10)}</button>
               </div>
             </div>
 
             <div class="dice-stepper">
               <span class="dice-ctrl-lbl">Mod</span>
               <div class="dice-step-box">
-                <button type="button" class="mini-btn" id="tray-mod-minus">${getUiIcon('minus', 11)}</button>
+                <button type="button" class="mini-btn" id="tray-mod-minus">${getUiIcon('minus', 10)}</button>
                 <input type="number" id="tray-mod-input" min="-99" max="99" value="0" />
-                <button type="button" class="mini-btn" id="tray-mod-plus">${getUiIcon('plus', 11)}</button>
+                <button type="button" class="mini-btn" id="tray-mod-plus">${getUiIcon('plus', 10)}</button>
               </div>
             </div>
           </div>
 
           <div class="dice-adv-row">
             <button type="button" class="dice-adv-btn active" data-adv="normal">Normal</button>
-            <button type="button" class="dice-adv-btn" data-adv="adv">Vantagem</button>
-            <button type="button" class="dice-adv-btn" data-adv="dis">Desvantagem</button>
+            <button type="button" class="dice-adv-btn" data-adv="adv">Vant.</button>
+            <button type="button" class="dice-adv-btn" data-adv="dis">Desv.</button>
           </div>
 
           <label class="chat-secret-row" id="chat-secret-wrap">
             <input type="checkbox" id="chat-secret-check" />
-            <span>Rolar oculto (visível apenas para o Mestre)</span>
+            <span>Oculto (só Mestre)</span>
           </label>
 
           <div class="dice-grid-8" id="dice-tray-buttons">
@@ -2211,10 +2207,15 @@ export function initChat() {
   document.getElementById('btn-toggle-chat').onclick = toggleDrawer;
   document.getElementById('chat-btn-close').onclick = toggleDrawer;
 
-  document.getElementById('chat-btn-clear').onclick = () => {
+    document.getElementById('chat-btn-clear').onclick = () => {
     chatState.entries = [];
     const stack = document.getElementById('gm-dmg-approval-stack');
     if (stack) stack.innerHTML = '';
+    const stage = document.getElementById('dice-3d-stage');
+    if (stage) {
+      stage.innerHTML = '';
+      stage.classList.add('is-empty');
+    }
     renderChatFeed();
   };
 
