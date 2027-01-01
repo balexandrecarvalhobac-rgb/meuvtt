@@ -73,13 +73,23 @@ export function setRole(role) {
 export function hydrateProject(data) {
   if (data && Array.isArray(data.scenes) && data.scenes.length > 0) {
     state.version = data.version || 1;
-    state.scenes = data.scenes.map((s) => ({
+        state.scenes = data.scenes.map((s) => ({
       parentId: null,
       parentPinId: null,
       pins: [],
       ...s,
       grid: { cellMeters: 1.5, ...(s.grid || {}) }
     }));
+
+    for (const sc of state.scenes) {
+      if (sc.parentId && !sc.exitPinRemoved) {
+        const parent = state.scenes.find((p) => p.id === sc.parentId);
+        if (parent && !(sc.pins || []).some((p) => p.isExit)) {
+          if (!Array.isArray(sc.pins)) sc.pins = [];
+          sc.pins.push(createExitPinForScene(sc, parent));
+        }
+      }
+    }
     state.activeSceneId = state.scenes.some((s) => s.id === data.activeSceneId)
       ? data.activeSceneId
       : state.scenes[0].id;
@@ -214,6 +224,29 @@ export function updateSceneById(sceneId, patch) {
   notify('sceneUpdate');
 }
 
+export function createExitPinForScene(subScene, parentScene) {
+  const parentName = parentScene?.name || 'Mapa Anterior';
+  const w = Number(subScene?.width) || 1600;
+  const h = Number(subScene?.height) || 1000;
+  return {
+    id: `pin_exit_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    type: 'local',
+    isExit: true,
+    name: `Saída → ${parentName}`,
+    x: Math.round(w / 2),
+    y: Math.round(h - Math.max(70, h * 0.1)),
+    color: '#10b981',
+    imageId: null,
+    description: `Retorna para ${parentName}.`,
+    password: '',
+    effect: 'float',
+    iconId: 'compass',
+    isOpen: true,
+    hidden: false,
+    targetSceneId: parentScene.id
+  };
+}
+
 export function addLocalPin(parentSceneId, config) {
   const parentScene = getSceneById(parentSceneId);
   if (!parentScene) return null;
@@ -234,6 +267,8 @@ export function addLocalPin(parentSceneId, config) {
     subScene.height = config.submapImage.height || subScene.height;
     subScene.imageMeta = config.submapImage.meta || null;
   }
+
+  subScene.pins.push(createExitPinForScene(subScene, parentScene));
 
   const pin = {
     id: pinId,
@@ -267,7 +302,7 @@ export function updatePin(sceneId, pinId, patch) {
 
   Object.assign(pin, patch);
 
-  if (patch.name && pin.targetSceneId) {
+    if (patch.name && pin.targetSceneId && !pin.isExit) {
     const sub = getSceneById(pin.targetSceneId);
     if (sub) sub.name = patch.name;
   }
@@ -289,7 +324,7 @@ function collectDescendantSceneIds(rootSceneId, outSet) {
   const sc = getSceneById(rootSceneId);
   if (!sc) return;
   for (const p of sc.pins || []) {
-    if (p.targetSceneId) {
+    if (p.targetSceneId && !p.isExit) {
       collectDescendantSceneIds(p.targetSceneId, outSet);
     }
   }
@@ -302,9 +337,9 @@ export function removePin(sceneId, pinId) {
   const pin = scene.pins.find((p) => p.id === pinId);
   if (!pin) return;
 
-    scene.pins = scene.pins.filter((p) => p.id !== pinId);
+  scene.pins = scene.pins.filter((p) => p.id !== pinId);
 
-    if (state.targets && typeof state.targets === 'object') {
+  if (state.targets && typeof state.targets === 'object') {
     for (const [key, t] of Object.entries(state.targets)) {
       if (t && t.sceneId === sceneId && t.targetPinId === pinId) {
         delete state.targets[key];
@@ -325,7 +360,9 @@ export function removePin(sceneId, pinId) {
     }
   }
 
-  if (pin.targetSceneId) {
+  if (pin.isExit) {
+    scene.exitPinRemoved = true;
+  } else if (pin.targetSceneId) {
     const toDelete = new Set();
     collectDescendantSceneIds(pin.targetSceneId, toDelete);
     state.scenes = state.scenes.filter((s) => !toDelete.has(s.id));
@@ -796,6 +833,7 @@ export function sanitizePinForCatalog(pin, forcedCategory = null) {
   delete data.x;
   delete data.y;
   delete data.targetSceneId;
+  delete data.isExit;
   delete data.collected;
 
   data.type = category;
