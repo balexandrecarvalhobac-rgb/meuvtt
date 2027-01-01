@@ -425,9 +425,45 @@ export function spendPinSpellSlot(pin, circle, sceneId = null) {
     isPact: st.isPact,
     effectiveCircle: st.effectiveCircle,
     max: st.max,
-    used: nextUsed,
+        used: nextUsed,
     remaining: Math.max(0, st.max - nextUsed)
   };
+}
+
+export function resetPinSpellSlots(pin, sceneId = null, type = 'long', source = null) {
+  if (!pin) return null;
+  const sid = findSceneIdForPin(pin, sceneId);
+  const scenePin = sid
+    ? (state.scenes || []).find((s) => s.id === sid)?.pins?.find((p) => p.id === pin.id)
+    : null;
+
+  const applyReset = (target) => {
+    if (!target) return null;
+    const sb = ensureSpellbookData(target);
+    sb.pactUsed = 0;
+    if (type !== 'short') {
+      sb.usedSlots = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0 };
+    }
+    const fresh = {
+      ...sb,
+      manualMaxSlots: { ...sb.manualMaxSlots },
+      usedSlots: { ...sb.usedSlots }
+    };
+    target.spellbook = fresh;
+    return fresh;
+  };
+
+  const freshSb = applyReset(pin);
+  if (scenePin && scenePin !== pin) {
+    applyReset(scenePin);
+  }
+  if (sid && freshSb) {
+    updatePin(sid, pin.id, { spellbook: freshSb });
+  }
+  window.dispatchEvent(
+    new CustomEvent('vtt:spells-updated', { detail: { sceneId: sid, pinId: pin.id, source } })
+  );
+  return freshSb;
 }
 
 export function castSpellFromData(spell, {
@@ -1288,7 +1324,15 @@ export function openSpellCatalogModal({
     minBtn.innerHTML = getUiIcon(minimized ? 'plus' : 'minus', 13);
   };
 
+    const onSpellsUpdated = () => {
+    if (root.classList.contains('hidden')) return;
+    syncCasterStatsBadge();
+    renderList();
+  };
+  window.addEventListener('vtt:spells-updated', onSpellsUpdated);
+
   const close = () => {
+    window.removeEventListener('vtt:spells-updated', onSpellsUpdated);
     root.classList.add('hidden');
     root.classList.remove('minimized');
     root.setAttribute('aria-hidden', 'true');
@@ -1570,15 +1614,21 @@ export function mountGrimoireTab({
 
   const selectedUpcast = new Map();
 
-  const saveGrimoire = () => {
+    const saveGrimoire = () => {
+    const curSb = ensureSpellbookData(pin);
+    const freshSb = {
+      ...curSb,
+      manualMaxSlots: { ...curSb.manualMaxSlots },
+      usedSlots: { ...curSb.usedSlots }
+    };
+    pin.spellbook = freshSb;
     onPersist?.({
       spells: [...(pin.spells || [])],
-      spellbook: {
-        ...pin.spellbook,
-        manualMaxSlots: { ...pin.spellbook.manualMaxSlots },
-        usedSlots: { ...pin.spellbook.usedSlots }
-      }
+      spellbook: freshSb
     });
+    window.dispatchEvent(
+      new CustomEvent('vtt:spells-updated', { detail: { sceneId, pinId: pin.id, source: container } })
+    );
   };
 
   const render = () => {
@@ -1895,12 +1945,11 @@ export function mountGrimoireTab({
       };
     }
 
-    // Descanso Curto (Bruxo)
+        // Descanso Curto (Bruxo)
     const shortRestBtn = container.querySelector('#grim-short-rest');
     if (shortRestBtn) {
       shortRestBtn.onclick = () => {
-        const liveSb = ensureSpellbookData(pin);
-        liveSb.pactUsed = 0;
+        resetPinSpellSlots(pin, sceneId, 'short', container);
         selectedUpcast.clear();
         saveGrimoire();
         render();
@@ -1912,9 +1961,7 @@ export function mountGrimoireTab({
     const longRestBtn = container.querySelector('#grim-long-rest');
     if (longRestBtn) {
       longRestBtn.onclick = () => {
-        const liveSb = ensureSpellbookData(pin);
-        liveSb.pactUsed = 0;
-        for (let c = 1; c <= 9; c++) liveSb.usedSlots[c] = 0;
+        resetPinSpellSlots(pin, sceneId, 'long', container);
         selectedUpcast.clear();
         saveGrimoire();
         render();
@@ -1973,18 +2020,20 @@ export function mountGrimoireTab({
     // Ajuste manual de espaços (− / +)
     container.querySelectorAll('.grim-man-dec').forEach((btn) => {
       btn.onclick = () => {
+        const liveSb = ensureSpellbookData(pin);
         const c = Number(btn.dataset.manC);
-        const next = Math.max(0, (Number(sb.manualMaxSlots[c]) || 0) - 1);
-        sb.manualMaxSlots[c] = next;
-        sb.usedSlots[c] = Math.min(next, Math.max(0, Number(sb.usedSlots[c]) || 0));
+        const next = Math.max(0, (Number(liveSb.manualMaxSlots[c]) || 0) - 1);
+        liveSb.manualMaxSlots[c] = next;
+        liveSb.usedSlots[c] = Math.min(next, Math.max(0, Number(liveSb.usedSlots[c]) || 0));
         saveGrimoire();
         render();
       };
     });
     container.querySelectorAll('.grim-man-inc').forEach((btn) => {
       btn.onclick = () => {
+        const liveSb = ensureSpellbookData(pin);
         const c = Number(btn.dataset.manC);
-        sb.manualMaxSlots[c] = Math.min(9, (Number(sb.manualMaxSlots[c]) || 0) + 1);
+        liveSb.manualMaxSlots[c] = Math.min(9, (Number(liveSb.manualMaxSlots[c]) || 0) + 1);
         saveGrimoire();
         render();
       };
@@ -1993,22 +2042,24 @@ export function mountGrimoireTab({
     // Clique manual nas bolinhas de espaço (para corrigir/ajustar rapidamente)
     container.querySelectorAll('[data-pact-orb]').forEach((btn) => {
       btn.onclick = () => {
+        const liveSb = ensureSpellbookData(pin);
         const idx = Number(btn.dataset.pactOrb);
-        const rem = Math.max(0, prog.pactMax - (sb.pactUsed || 0));
+        const rem = Math.max(0, prog.pactMax - (liveSb.pactUsed || 0));
         const nextRem = idx < rem ? idx : idx + 1;
-        sb.pactUsed = Math.max(0, prog.pactMax - nextRem);
+        liveSb.pactUsed = Math.max(0, prog.pactMax - nextRem);
         saveGrimoire();
         render();
       };
     });
     container.querySelectorAll('[data-orb-circle]').forEach((btn) => {
       btn.onclick = () => {
+        const liveSb = ensureSpellbookData(pin);
         const c = Number(btn.dataset.orbCircle);
         const idx = Number(btn.dataset.orbIdx);
         const max = prog.maxSlots[c] || 0;
-        const rem = Math.max(0, max - (Number(sb.usedSlots[c]) || 0));
+        const rem = Math.max(0, max - (Number(liveSb.usedSlots[c]) || 0));
         const nextRem = idx < rem ? idx : idx + 1;
-        sb.usedSlots[c] = Math.max(0, max - nextRem);
+        liveSb.usedSlots[c] = Math.max(0, max - nextRem);
         saveGrimoire();
         render();
       };
