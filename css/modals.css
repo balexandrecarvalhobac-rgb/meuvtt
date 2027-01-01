@@ -3438,7 +3438,7 @@ body[data-net-role="guest"] .role-switch {
 /* Pop-up Flutuante do Catálogo de Armas e Itens (sem travar a tela atrás) */
 .catalog-popup {
   position: fixed;
-  z-index: 660;
+  z-index: 1200;
   width: min(620px, calc(100vw - 20px));
   max-height: calc(100vh - 82px);
   max-height: calc(100dvh - 82px);
