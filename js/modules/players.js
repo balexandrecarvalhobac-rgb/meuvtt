@@ -63,7 +63,8 @@ import { dropLightItemToScene } from './lighting.js';
 import {
   mountGrimoireTab,
   isPinSpellcaster,
-  ensureSpellbookData
+  ensureSpellbookData,
+  resetPinSpellSlots
 } from './spells.js';
 
 const FLAME_ICON_SVG =
@@ -476,9 +477,16 @@ export function mountDnd5eSheet({
           '<span>Falhas (Morte)</span>' +
           '<div class="death-dots" id="sh-ds-fail"></div>' +
         '</div>' +
-        '<button type="button" class="btn btn-secondary btn-sm" id="sh-death-roll" title="Rolar Teste contra a Morte (d20)">' +
+                '<button type="button" class="btn btn-secondary btn-sm" id="sh-death-roll" title="Rolar Teste contra a Morte (d20)">' +
           getUiIcon('d20', 13) + '<span>Rolar Morte</span>' +
         '</button>' +
+      '</div>' +
+      '<div class="dnd-rest-row">' +
+        '<span class="dnd-rest-lbl">Descanso:</span>' +
+        '<div class="dnd-rest-btns">' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="sh-short-rest" title="Restaura espaços de Pacto (Bruxo) — use Dados de Vida acima para curar PV">Descanso Curto</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" id="sh-long-rest" title="Restaura PV ao máximo, zera testes contra a morte e recupera todos os espaços de magia">Descanso Longo</button>' +
+        '</div>' +
       '</div>' +
     '</div>' +
 
@@ -1079,7 +1087,40 @@ export function mountDnd5eSheet({
       formula,
       secret: getSecret()
     });
-    if (!rolled) showToast('Use uma fórmula válida de Dado de Vida (ex.: 1d10).', 'error');
+        if (!rolled) showToast('Use uma fórmula válida de Dado de Vida (ex.: 1d10).', 'error');
+  };
+
+  q('#sh-short-rest').onclick = () => {
+    const hasMagic = isPinSpellcaster(pin);
+    if (hasMagic) {
+      resetPinSpellSlots(pin, sceneId, 'short');
+      onPersist({ spellbook: pin.spellbook });
+    }
+    showToast(
+      hasMagic
+        ? 'Descanso Curto: espaços de Pacto restaurados (role Dados de Vida acima se quiser curar PV).'
+        : 'Descanso Curto: clique no dado ao lado de Dados de Vida para recuperar PV.'
+    );
+  };
+
+  q('#sh-long-rest').onclick = () => {
+    const maxHp = Math.max(1, Number(pin.maxHp) || 1);
+    pin.hp = maxHp;
+    shHp.value = maxHp;
+    pin.sheet.deathSaves = { success: 0, fail: 0 };
+    renderDeathSaves();
+
+    const hasMagic = isPinSpellcaster(pin);
+    if (hasMagic) {
+      resetPinSpellSlots(pin, sceneId, 'long');
+    }
+    onPersist({ hp: maxHp, ...(hasMagic ? { spellbook: pin.spellbook } : {}) });
+    emitSheetStats();
+    showToast(
+      hasMagic
+        ? 'Descanso Longo: PV no máximo, testes de morte zerados e espaços de magia restaurados!'
+        : 'Descanso Longo: PV restaurado ao máximo e testes de morte zerados!'
+    );
   };
 
   function recalcSheetDom() {
@@ -2788,15 +2829,19 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
     sheetHandle.syncExternalStats();
     invHandle.renderBodyDoll();
   };
-  const onBagUpdated = (ev) => {
+    const onBagUpdated = (ev) => {
     if (ev.detail?.pinId === pin.id) {
       invHandle.renderInventoryAndBody();
       persistNpc();
     }
   };
+  const onSpellsUpdated = (ev) => {
+    if (ev.detail?.pinId === pin.id) npcGrimHandle?.refresh();
+  };
   window.addEventListener('vtt:remote-sync', onStatsEvent);
   window.addEventListener('vtt:pin-stats-changed', onStatsEvent);
   window.addEventListener('vtt:bag-updated', onBagUpdated);
+  window.addEventListener('vtt:spells-updated', onSpellsUpdated);
 
   const close = setupPopupWindowBehavior({
     root,
@@ -2807,6 +2852,7 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
       window.removeEventListener('vtt:remote-sync', onStatsEvent);
       window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
       window.removeEventListener('vtt:bag-updated', onBagUpdated);
+      window.removeEventListener('vtt:spells-updated', onSpellsUpdated);
       tempUrls.forEach((u) => URL.revokeObjectURL(u));
     }
   });
