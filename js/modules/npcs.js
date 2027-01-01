@@ -1,7 +1,8 @@
 /**
  * Módulo de Pin Personagem / NPC / Inimigo.
  * Inclui tamanhos D&D 5e (escala 1,5m), 4 sprites direcionais, barra de vida,
- * macros com dados, HUD flutuante do Mestre, combate por ordem e Recrutar Aliado.
+ * Ficha D&D 5e completa e Inventário (Corpo Humano + Catálogo) idênticos aos jogadores,
+ * HUD flutuante do Mestre, combate por ordem e Recrutar Aliado.
  */
 
 import {
@@ -26,6 +27,12 @@ import { showToast, showModalConfirm, showModalPrompt } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
 import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin, getUiIcon } from './icons.js';
 import { rollMacroToChat } from './chat.js';
+import {
+  mountDnd5eSheet,
+  mountInventoryAndBody,
+  createDefaultDnd5eSheet
+} from './players.js';
+
 export const DND_SIZES = {
   tiny:       { label: 'Miúdo (0,75m)',  baseCells: 0.5, cellsW: 0.55, cellsH: 1.0 },
   small:      { label: 'Pequeno (1,5m)', baseCells: 1.0, cellsW: 0.85, cellsH: 1.45 },
@@ -46,6 +53,15 @@ window.addEventListener('vtt:media-arrived', (e) => {
   if (e.detail?.id) spriteCache.delete(e.detail.id);
 });
 const leaderMotion = new Map(); // pinId -> { ux, uy }
+
+function deepCloneSafe(obj, fallback) {
+  if (!obj) return fallback;
+  try {
+    return JSON.parse(JSON.stringify(obj));
+  } catch {
+    return fallback;
+  }
+}
 
 function getCachedSprite(imageId, onReady) {
   if (!imageId) return null;
@@ -79,7 +95,6 @@ export function getNpcDimensions(pin, grid) {
   const isIso = gridType === 'square-iso' || gridType === 'hex-iso';
   const isHex = gridType === 'hex-flat' || gridType === 'hex-iso';
 
-  // Raio circular calibrado para ocupar exatamente o espaço D&D dentro do quadrado ou hexágono
   const cellRadiusFactor = isHex ? 0.433 : 0.48;
   const baseRx = cell * spec.baseCells * cellRadiusFactor;
   const baseRy = isIso ? baseRx * 0.5 : baseRx;
@@ -101,7 +116,7 @@ export function updatePinFacing(pin, dx, dy) {
   } else {
     pin.facing = dy >= 0 ? 'front' : 'back';
   }
-    if (pin.type === 'player' || pin.roleTag === 'player') {
+  if (pin.type === 'player' || pin.roleTag === 'player') {
     leaderMotion.set(pin.id, { ux: dx / dist, uy: dy / dist });
   }
 }
@@ -211,7 +226,7 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
     ctx.save();
     if (isHiddenGM) ctx.globalAlpha = 0.42;
 
-    // 1. Base circular no piso (100% em escala do grid D&D 5e)
+    // 1. Base circular no piso
     ctx.beginPath();
     ctx.ellipse(pin.x, pin.y, baseRx, baseRy, 0, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(8, 12, 20, 0.34)';
@@ -267,7 +282,7 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
       visualTopY = Math.min(medY - medR, pin.y - baseRy);
     }
 
-    // 3. Barra de vida (100% em escala do mapa; nunca zera visualmente)
+    // 3. Barra de vida
     const maxHp = Math.max(1, Number(pin.maxHp) || 1);
     const curHp = Math.max(0, Math.min(maxHp, Number(pin.hp) ?? maxHp));
     const rawRatio = curHp / maxHp;
@@ -300,17 +315,15 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
     ctx.lineWidth = Math.max(0.8, cell * 0.016);
     ctx.stroke();
 
-    // Números da barra de vida apenas para o Mestre e para o próprio dono do personagem
     if (canSeeDetails) {
       const hpFont = barH * 0.76;
-      ctx.font = `700 ${hpFont}px Inter, system-ui, sans-serif`;
+      ctx.font = '700 ' + hpFont + 'px Inter, system-ui, sans-serif';
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${curHp}/${maxHp}`, pin.x, barY + barH / 2 + hpFont * 0.04);
+      ctx.fillText(curHp + '/' + maxHp, pin.x, barY + barH / 2 + hpFont * 0.04);
     }
 
-    // Selo de ordem de combate no topo (escala do mapa, somente Mestre)
     if (role === 'gm' && combatPos > 0) {
       const br = cell * 0.15;
       const bx = barX + barW + br * 0.85;
@@ -323,17 +336,17 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
       ctx.lineWidth = Math.max(0.9, cell * 0.02);
       ctx.stroke();
 
-      ctx.font = `800 ${br * 0.92}px Inter, sans-serif`;
+      ctx.font = '800 ' + (br * 0.92) + 'px Inter, sans-serif';
       ctx.fillStyle = isCurrentTurn ? '#09090b' : '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`#${combatPos}`, bx, by + br * 0.04);
+      ctx.fillText('#' + combatPos, bx, by + br * 0.04);
     }
 
-    // 4. Nome abaixo da base (100% em escala do mapa)
+    // 4. Nome abaixo da base
     const displayName = (pin.recruited ? '★ ' : '') + (pin.name || 'Criatura');
     const fs = cell * 0.17;
-    ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`;
+    ctx.font = '600 ' + fs + 'px Inter, system-ui, sans-serif';
     const tw = ctx.measureText(displayName).width;
     const pw = tw + fs * 1.25;
     const ph = fs * 1.6;
@@ -369,9 +382,6 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
   }
 }
 
-/**
- * Motor simples de rolagem de dados (suporta ex.: "1d20+5", "2d6 + 1d4 + 3").
- */
 export function rollDiceFormula(formula) {
   const clean = (formula || '').replace(/\s+/g, '').toLowerCase();
   if (!clean) return null;
@@ -398,11 +408,11 @@ export function rollDiceFormula(formula) {
         sub += r;
       }
       total += sign * sub;
-      parts.push(`${sign < 0 ? '-' : ''}[${rolls.join('+')}]`);
+      parts.push((sign < 0 ? '-' : '') + '[' + rolls.join('+') + ']');
     } else if (/^\d+$/.test(body)) {
       const val = Number(body);
       total += sign * val;
-      parts.push(`${sign < 0 ? '-' : '+'}${val}`);
+      parts.push((sign < 0 ? '-' : '+') + val);
     }
   }
 
@@ -414,14 +424,14 @@ export function triggerMacroRoll(pinName, macro) {
   const dmg = macro.damage ? rollDiceFormula(macro.damage) : null;
 
   if (!atk && !dmg) {
-    showToast(`${pinName} usou ${macro.name}.`);
+    showToast(pinName + ' usou ' + macro.name + '.');
     return;
   }
 
   const pieces = [];
-  if (atk) pieces.push(`Rolagem: ${atk.total} (${atk.detail})`);
-  if (dmg) pieces.push(`Dano/Efeito: ${dmg.total} (${dmg.detail})`);
-  const msg = `${pinName} • ${macro.name} → ${pieces.join(' | ')}`;
+  if (atk) pieces.push('Rolagem: ' + atk.total + ' (' + atk.detail + ')');
+  if (dmg) pieces.push('Dano/Efeito: ' + dmg.total + ' (' + dmg.detail + ')');
+  const msg = pinName + ' • ' + macro.name + ' → ' + pieces.join(' | ');
   window.dispatchEvent(
     new CustomEvent('vtt:legacy-roll', {
       detail: { speaker: pinName, label: macro.name, detailText: pieces.join(' | '), text: msg }
@@ -443,7 +453,6 @@ export function syncGmPinFloatBar(board) {
       ? (scene.pins || []).find((p) => p.id === state.selectedPinId)
       : null;
 
-    // Mestre vê a barra de todos (inclusive dos jogadores); Jogador vê apenas a do próprio personagem
   const pin = isGM ? rawPin : isOwnPlayerPin(rawPin) ? rawPin : null;
   if (!pin) {
     bar.classList.add('hidden');
@@ -473,62 +482,72 @@ export function syncGmPinFloatBar(board) {
   const combatPos = isGM && isCharacterPin ? getPinCombatIndex(scene.id, pin.id) : 0;
   const isTurn = combatPos > 0 && state.combat.turnIndex === combatPos - 1;
   const macros = isCharacterPin && Array.isArray(pin.macros) ? pin.macros : [];
-  const macrosSig = macros.map((m) => `${m.name}|${m.formula}|${m.damage}`).join(';');
-  const sig = `${state.role}|${pin.type || 'local'}|${pin.roleTag || ''}|${pin.hp}/${pin.maxHp}/${pin.ac}|${combatPos}|${isTurn}|${isHidden}|${Boolean(pin.isOpen)}|${macrosSig}`;
+  const macrosSig = macros.map((m) => m.name + '|' + m.formula + '|' + m.damage).join(';');
+  const sig =
+    state.role + '|' + (pin.type || 'local') + '|' + (pin.roleTag || '') + '|' +
+    pin.hp + '/' + pin.maxHp + '/' + pin.ac + '|' + combatPos + '|' + isTurn + '|' +
+    isHidden + '|' + Boolean(pin.isOpen) + '|' + macrosSig;
 
   if (bar.dataset.pinId !== pin.id || bar.dataset.sig !== sig) {
     bar.dataset.pinId = pin.id;
     bar.dataset.sig = sig;
 
     const hideBtnHtml = hideable
-      ? `<button type="button" class="float-pill ${isHidden ? 'float-hidden-on' : ''}" id="fp-hide-btn" title="${isHidden ? 'Oculto dos jogadores (clique para mostrar)' : 'Visível para jogadores (clique para ocultar)'}">
-           ${isHidden ? `${getUiIcon('eye', 14)}<span>Mostrar</span>` : `${getUiIcon('eyeOff', 14)}<span>Ocultar</span>`}
-         </button>`
+      ? '<button type="button" class="float-pill ' + (isHidden ? 'float-hidden-on' : '') + '" id="fp-hide-btn" title="' +
+          (isHidden ? 'Oculto dos jogadores (clique para mostrar)' : 'Visível para jogadores (clique para ocultar)') + '">' +
+          (isHidden ? getUiIcon('eye', 14) + '<span>Mostrar</span>' : getUiIcon('eyeOff', 14) + '<span>Ocultar</span>') +
+        '</button>'
       : '';
 
     const macrosBtnHtml =
       macros.length > 0
-        ? `<button type="button" class="float-pill" id="fp-macros-btn" title="Rolar Macros / Ataques">
-             ${getUiIcon('d20', 14)}<span>Macros (${macros.length})</span>
-           </button>`
+        ? '<button type="button" class="float-pill" id="fp-macros-btn" title="Rolar Macros / Ataques">' +
+            getUiIcon('d20', 14) + '<span>Macros (' + macros.length + ')</span>' +
+          '</button>'
         : '';
 
     if (isCharacterPin) {
-      bar.innerHTML = `
-        <div id="fp-macros-tray" class="fp-macros-tray glass hidden"></div>
-        <div class="float-group">
-          <button type="button" class="float-btn" id="fp-hp-minus" title="Tirar 1 de vida">${getUiIcon('minus', 13)}</button>
-          <button type="button" class="float-pill float-hp" id="fp-hp-custom" title="Clique para somar/subtrair vida">
-            ${getUiIcon('heart', 14)}<span>${pin.hp}/${pin.maxHp}</span>
-          </button>
-          <button type="button" class="float-btn" id="fp-hp-plus" title="Acrescentar 1 de vida">${getUiIcon('plus', 13)}</button>
-        </div>
-        <button type="button" class="float-pill float-ac" id="fp-ac-btn" title="Alterar CA">
-          ${getUiIcon('shield', 14)}<span>${pin.ac}</span>
-        </button>
-        ${macrosBtnHtml}
-        ${
-          isGM
-            ? `<button type="button" class="float-pill ${combatPos > 0 ? 'float-combat-on' : ''}" id="fp-combat-btn" title="${combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate'}">
-                 ${getUiIcon('swords', 14)}<span>${combatPos > 0 ? `#${combatPos}` : 'Combate'}</span>
-               </button>`
-            : ''
-        }
-        ${hideBtnHtml}
-                ${
-          isGM
-            ? `${
-                pin.type === 'npc' && pin.roleTag !== 'player'
-                  ? `<button type="button" class="float-pill" id="fp-npc-sheet-btn" title="Abrir Ficha D&D 5e do NPC">${getUiIcon('fileText', 14)}<span>Ficha 5e</span></button>`
-                  : ''
-              }
-               <button type="button" class="float-btn" id="fp-open-btn" title="Abrir perfil / sprites / editar">${getUiIcon('settings', 14)}</button>`
-            : `<button type="button" class="float-pill" id="fp-open-btn" title="Abrir Ficha, Inventário e Diário">${getUiIcon('fileText', 14)}<span>Ficha</span></button>
-               <button type="button" class="float-btn" id="fp-close-bar-btn" title="Fechar barra">${getUiIcon('close', 13)}</button>`
-        }
-      `;
+      const combatBtnHtml = isGM
+        ? '<button type="button" class="float-pill ' + (combatPos > 0 ? 'float-combat-on' : '') + '" id="fp-combat-btn" title="' +
+            (combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate') + '">' +
+            getUiIcon('swords', 14) + '<span>' + (combatPos > 0 ? '#' + combatPos : 'Combate') + '</span>' +
+          '</button>'
+        : '';
 
-            const emitStatsSync = () => {
+      const rightControlsHtml = isGM
+        ? (pin.type === 'npc' && pin.roleTag !== 'player'
+            ? '<button type="button" class="float-pill" id="fp-npc-sheet-btn" title="Abrir Ficha D&D 5e e Inventário do NPC">' +
+                getUiIcon('fileText', 14) + '<span>Ficha 5e</span>' +
+              '</button>'
+            : '') +
+          '<button type="button" class="float-btn" id="fp-open-btn" title="Abrir perfil / sprites / editar">' +
+            getUiIcon('settings', 14) +
+          '</button>'
+        : '<button type="button" class="float-pill" id="fp-open-btn" title="Abrir Ficha, Inventário e Diário">' +
+            getUiIcon('fileText', 14) + '<span>Ficha</span>' +
+          '</button>' +
+          '<button type="button" class="float-btn" id="fp-close-bar-btn" title="Fechar barra">' +
+            getUiIcon('close', 13) +
+          '</button>';
+
+      bar.innerHTML =
+        '<div id="fp-macros-tray" class="fp-macros-tray glass hidden"></div>' +
+        '<div class="float-group">' +
+          '<button type="button" class="float-btn" id="fp-hp-minus" title="Tirar 1 de vida">' + getUiIcon('minus', 13) + '</button>' +
+          '<button type="button" class="float-pill float-hp" id="fp-hp-custom" title="Clique para somar/subtrair vida">' +
+            getUiIcon('heart', 14) + '<span>' + pin.hp + '/' + pin.maxHp + '</span>' +
+          '</button>' +
+          '<button type="button" class="float-btn" id="fp-hp-plus" title="Acrescentar 1 de vida">' + getUiIcon('plus', 13) + '</button>' +
+        '</div>' +
+        '<button type="button" class="float-pill float-ac" id="fp-ac-btn" title="Alterar CA">' +
+          getUiIcon('shield', 14) + '<span>' + pin.ac + '</span>' +
+        '</button>' +
+        macrosBtnHtml +
+        combatBtnHtml +
+        hideBtnHtml +
+        rightControlsHtml;
+
+      const emitStatsSync = () => {
         const latest = getSceneById(scene.id)?.pins?.find((p) => p.id === pin.id) || pin;
         window.dispatchEvent(
           new CustomEvent('vtt:pin-stats-changed', {
@@ -557,7 +576,7 @@ export function syncGmPinFloatBar(board) {
       bar.querySelector('#fp-hp-custom').onclick = async (e) => {
         e.stopPropagation();
         const val = await showModalPrompt({
-          title: `Ajustar Vida — ${pin.name}`,
+          title: 'Ajustar Vida — ' + pin.name,
           message: 'Digite -5 para tirar vida, +5 para curar ou um número exato (ex: 18):',
           defaultValue: '-5',
           confirmText: 'Aplicar'
@@ -575,7 +594,7 @@ export function syncGmPinFloatBar(board) {
       bar.querySelector('#fp-ac-btn').onclick = async (e) => {
         e.stopPropagation();
         const val = await showModalPrompt({
-          title: `Classe de Armadura (CA) — ${pin.name}`,
+          title: 'Classe de Armadura (CA) — ' + pin.name,
           defaultValue: String(pin.ac ?? 12),
           confirmText: 'Atualizar'
         });
@@ -590,7 +609,7 @@ export function syncGmPinFloatBar(board) {
         combatBtn.onclick = (e) => {
           e.stopPropagation();
           const added = togglePinCombat(scene.id, pin.id);
-          showToast(added ? `${pin.name} entrou no combate!` : `${pin.name} saiu do combate.`);
+          showToast(added ? pin.name + ' entrou no combate!' : pin.name + ' saiu do combate.');
         };
       }
 
@@ -601,7 +620,7 @@ export function syncGmPinFloatBar(board) {
           const item = document.createElement('button');
           item.type = 'button';
           item.className = 'fp-macro-item';
-          item.innerHTML = `${getUiIcon('d20', 13)}<strong></strong><span></span>`;
+          item.innerHTML = getUiIcon('d20', 13) + '<strong></strong><span></span>';
           item.querySelector('strong').textContent = m.name;
           item.querySelector('span').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
           item.onclick = (ev) => {
@@ -637,25 +656,23 @@ export function syncGmPinFloatBar(board) {
         };
       }
     } else if (!pin.type || pin.type === 'local') {
-      bar.innerHTML = `
-        ${hideBtnHtml}
-        <button type="button" class="float-pill ${pin.isOpen ? 'float-combat-on' : ''}" id="fp-local-open-toggle" title="Liberar ou fechar entrada dos jogadores">
-          ${pin.isOpen ? `${getUiIcon('unlock', 14)}<span>Liberado</span>` : `${getUiIcon('lock', 14)}<span>Fechado</span>`}
-        </button>
-        <button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin Local">${getUiIcon('open', 14)}<span>Abrir</span></button>
-      `;
+      bar.innerHTML =
+        hideBtnHtml +
+        '<button type="button" class="float-pill ' + (pin.isOpen ? 'float-combat-on' : '') + '" id="fp-local-open-toggle" title="Liberar ou fechar entrada dos jogadores">' +
+          (pin.isOpen ? getUiIcon('unlock', 14) + '<span>Liberado</span>' : getUiIcon('lock', 14) + '<span>Fechado</span>') +
+        '</button>' +
+        '<button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin Local">' + getUiIcon('open', 14) + '<span>Abrir</span></button>';
 
       bar.querySelector('#fp-local-open-toggle').onclick = (e) => {
         e.stopPropagation();
         const nextOpen = !pin.isOpen;
         updatePin(scene.id, pin.id, { isOpen: nextOpen });
-        showToast(nextOpen ? `"${pin.name}" liberado para jogadores!` : `"${pin.name}" fechado para jogadores.`);
+        showToast(nextOpen ? '"' + pin.name + '" liberado para jogadores!' : '"' + pin.name + '" fechado para jogadores.');
       };
     } else {
-      bar.innerHTML = `
-        ${hideBtnHtml}
-        <button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin">${getUiIcon('open', 14)}<span>Abrir</span></button>
-      `;
+      bar.innerHTML =
+        hideBtnHtml +
+        '<button type="button" class="float-pill" id="fp-open-btn" title="Abrir / Editar Pin">' + getUiIcon('open', 14) + '<span>Abrir</span></button>';
     }
 
     const hideBtn = bar.querySelector('#fp-hide-btn');
@@ -663,7 +680,7 @@ export function syncGmPinFloatBar(board) {
       hideBtn.onclick = (e) => {
         e.stopPropagation();
         const nowHidden = togglePinHidden(scene.id, pin.id);
-        showToast(nowHidden ? `"${pin.name}" oculto dos jogadores.` : `"${pin.name}" agora está visível.`);
+        showToast(nowHidden ? '"' + pin.name + '" oculto dos jogadores.' : '"' + pin.name + '" agora está visível.');
         board.requestRender();
       };
     }
@@ -686,10 +703,11 @@ export function syncGmPinFloatBar(board) {
   const halfScaledW = ((bar.offsetWidth || 220) * menuScale) / 2;
   const clampedX = Math.max(halfScaledW + 10, Math.min(board.viewW - halfScaledW - 10, topScreen.x));
   const clampedY = Math.max(76, Math.min(board.viewH - 54, topScreen.y - 6 * menuScale));
-  bar.style.left = `${Math.round(clampedX)}px`;
-  bar.style.top = `${Math.round(clampedY)}px`;
-  bar.style.transform = `translate(-50%, -100%) scale(${menuScale.toFixed(3)})`;
+  bar.style.left = Math.round(clampedX) + 'px';
+  bar.style.top = Math.round(clampedY) + 'px';
+  bar.style.transform = 'translate(-50%, -100%) scale(' + menuScale.toFixed(3) + ')';
 }
+
 async function getSpritePreviewUrl(id) {
   if (!id) return null;
   const rec = await getMediaRecord(id);
@@ -697,78 +715,110 @@ async function getSpritePreviewUrl(id) {
 }
 
 /**
- * Modal de Visualização / Interação do Pin NPC (Mestre e Jogador).
+ * Modal de Visualização / Interação do Pin NPC.
+ * Para o Mestre, já traz as subabas: Resumo | Ficha 5e | Inventário (Corpo Humano + Catálogo).
  */
-export async function openNpcViewer({ pin, sceneId, board }) {
+export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overview' }) {
   const root = document.getElementById('modal-root');
   const isGM = state.role === 'gm';
-  const mainSpriteId = pin.sprites?.front || pin.sprites?.right || pin.sprites?.left || pin.sprites?.back;
+  const mainSpriteId = pin.dialogueImageId || pin.sprites?.front || pin.sprites?.right || pin.sprites?.left || pin.sprites?.back;
   const avatarUrl = await getSpritePreviewUrl(mainSpriteId);
   const sizeLabel = DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)';
   const combatPos = getPinCombatIndex(sceneId, pin.id);
   const macros = Array.isArray(pin.macros) ? pin.macros : [];
+  const pinColor = pin.color || '#ef4444';
+  const activeTab = isGM ? initialTab : 'overview';
+  let npcSecretRoll = isGM;
 
-  root.innerHTML = `
-    <div class="modal-card modal-card-wide">
-      <div class="pin-viewer-header">
-      <div class="pin-avatar" style="border-color:${pin.color || '#ef4444'}; background:${pin.color || '#ef4444'}22;">
-          ${avatarUrl ? `<img src="${avatarUrl}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#ef4444'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`}
-        </div>
-        <div class="pin-viewer-title">
-          <h3></h3>
-          <div class="pin-badges">
-            <span class="mini-badge">${ROLE_TAG_LABELS[pin.roleTag] || 'NPC'}</span>
-            <span class="mini-badge">${sizeLabel}</span>
-            ${isGM ? `<span class="mini-badge">♥ ${pin.hp}/${pin.maxHp} • 🛡 CA ${pin.ac}</span>` : ''}
-            ${isGM && combatPos > 0 ? `<span class="mini-badge badge-lock">⚔ Ordem #${combatPos}</span>` : ''}
-            ${pin.recruited ? `<span class="mini-badge badge-ally">★ Aliado Seguindo</span>` : ''}
-          </div>
-        </div>
-      </div>
+  const tabsHtml = isGM
+    ? '<div class="modal-tabs" role="tablist">' +
+        '<button type="button" class="modal-tab ' + (activeTab === 'overview' ? 'active' : '') + '" data-tab="overview">' + getUiIcon('user', 14) + '<span>Resumo</span></button>' +
+        '<button type="button" class="modal-tab ' + (activeTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
+        '<button type="button" class="modal-tab ' + (activeTab === 'inventory' ? 'active' : '') + '" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
+      '</div>' +
+      '<label class="chat-secret-row npc-secret-bar">' +
+        '<input type="checkbox" id="npc-v-secret" checked />' +
+        '<span>Rolar dados deste NPC ocultos no chat (visível só para o Mestre)</span>' +
+      '</label>'
+    : '';
 
-      <div class="modal-scroll-body">
-        <div class="pin-description-box" id="npc-view-desc"></div>
+  const leftActionsHtml = isGM
+    ? '<button class="btn btn-secondary" id="npc-v-edit">Editar</button>' +
+      '<button class="btn ' + (pin.recruitable ? 'btn-primary' : 'btn-secondary') + '" id="npc-v-toggle-recruit">' +
+        (pin.recruitable ? '★ Recrutável: ON' : '☆ Recrutável: OFF') +
+      '</button>'
+    : pin.recruitable && pin.roleTag !== 'player'
+    ? '<button class="btn ' + (pin.recruited ? 'btn-danger-ghost' : 'btn-primary') + '" id="npc-v-recruit-btn">' +
+        (pin.recruited ? 'Dispensar Aliado' : '★ Recrutar Aliado') +
+      '</button>'
+    : '';
 
-        ${
-          isGM && pin.gmNotes?.trim()
-            ? `<div class="gm-secret-box">
-                 <strong>Nota Secreta do Mestre</strong>
-                 <p id="npc-view-gm-notes"></p>
-               </div>`
-            : ''
-        }
+  root.innerHTML =
+    '<div class="modal-card modal-card-wide">' +
+      '<div class="pin-viewer-header">' +
+        '<div class="pin-avatar" style="border-color:' + pinColor + '; background:' + pinColor + '22;">' +
+          (avatarUrl
+            ? '<img src="' + avatarUrl + '" alt="" />'
+            : '<span class="pin-avatar-svg" style="color:' + pinColor + '">' + getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28) + '</span>') +
+        '</div>' +
+        '<div class="pin-viewer-title">' +
+          '<h3></h3>' +
+          '<div class="pin-badges">' +
+            '<span class="mini-badge">' + (ROLE_TAG_LABELS[pin.roleTag] || 'NPC') + '</span>' +
+            '<span class="mini-badge" id="npc-v-class-badge"></span>' +
+            '<span class="mini-badge">' + sizeLabel + '</span>' +
+            (isGM ? '<span class="mini-badge" id="npc-v-stats-badge">♥ ' + pin.hp + '/' + pin.maxHp + ' • 🛡 CA ' + pin.ac + '</span>' : '') +
+            (isGM && combatPos > 0 ? '<span class="mini-badge badge-lock">⚔ Ordem #' + combatPos + '</span>' : '') +
+            (pin.recruited ? '<span class="mini-badge badge-ally">★ Aliado Seguindo</span>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
 
-        ${
-          macros.length > 0 && (isGM || pin.roleTag === 'player' || pin.recruited)
-            ? `<div class="macro-viewer-section">
-                 <span class="cp-label">Macros / Habilidades</span>
-                 <div class="macro-roll-list" id="npc-view-macros"></div>
-               </div>`
-            : ''
-        }
-      </div>
+      tabsHtml +
 
-      <div class="modal-actions modal-actions-spread">
-        <div class="modal-actions-group">
-          ${
-            isGM
-              ? `<button class="btn btn-secondary" id="npc-v-edit">Editar</button>
-                 <button class="btn ${pin.recruitable ? 'btn-primary' : 'btn-secondary'}" id="npc-v-toggle-recruit">
-                   ${pin.recruitable ? '★ Recrutável: ON' : '☆ Recrutável: OFF'}
-                 </button>`
-              : pin.recruitable && pin.roleTag !== 'player'
-                ? `<button class="btn ${pin.recruited ? 'btn-danger-ghost' : 'btn-primary'}" id="npc-v-recruit-btn">
-                     ${pin.recruited ? 'Dispensar Aliado' : '★ Recrutar Aliado'}
-                   </button>`
-                : ''
-          }
-        </div>
-        <button class="btn btn-secondary" id="npc-v-close">Fechar</button>
-      </div>
-    </div>
-  `;
+      '<div class="modal-scroll-body">' +
+        '<div class="tab-pane ' + (activeTab === 'overview' ? 'active' : '') + '" data-pane="overview">' +
+          '<div class="pin-description-box" id="npc-view-desc"></div>' +
+          (isGM && pin.gmNotes?.trim()
+            ? '<div class="gm-secret-box"><strong>Nota Secreta do Mestre</strong><p id="npc-view-gm-notes"></p></div>'
+            : '') +
+          (macros.length > 0 && (isGM || pin.roleTag === 'player' || pin.recruited)
+            ? '<div class="macro-viewer-section"><span class="cp-label">Macros / Habilidades</span><div class="macro-roll-list" id="npc-view-macros"></div></div>'
+            : '') +
+        '</div>' +
+        (isGM
+          ? '<div class="tab-pane ' + (activeTab === 'sheet' ? 'active' : '') + '" data-pane="sheet" id="npc-v-sheet-mount"></div>' +
+            '<div class="tab-pane ' + (activeTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="npc-v-inv-mount"></div>'
+          : '') +
+      '</div>' +
+
+      '<div class="modal-actions modal-actions-spread">' +
+        '<div class="modal-actions-group">' + leftActionsHtml + '</div>' +
+        '<button class="btn btn-secondary" id="npc-v-close">Fechar</button>' +
+      '</div>' +
+    '</div>';
 
   root.querySelector('.pin-viewer-title h3').textContent = pin.name || 'Criatura';
+
+  const syncHeaderBadges = () => {
+    const clsBadge = document.getElementById('npc-v-class-badge');
+    if (clsBadge) {
+      const cls = pin.sheet?.className?.trim();
+      const sub = pin.sheet?.subclassName?.trim();
+      if (cls) {
+        clsBadge.style.display = '';
+        clsBadge.textContent = cls + (sub ? ' (' + sub + ')' : '') + ' • Nv ' + (pin.sheet?.level || 1);
+      } else {
+        clsBadge.style.display = 'none';
+      }
+    }
+    const statsBadge = document.getElementById('npc-v-stats-badge');
+    if (statsBadge) {
+      statsBadge.textContent = '♥ ' + pin.hp + '/' + pin.maxHp + ' • 🛡 CA ' + pin.ac;
+    }
+  };
+  syncHeaderBadges();
+
   const descEl = document.getElementById('npc-view-desc');
   if (pin.description?.trim()) {
     descEl.textContent = pin.description;
@@ -786,21 +836,97 @@ export async function openNpcViewer({ pin, sceneId, board }) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'macro-roll-btn';
-      btn.innerHTML = `
-        <strong></strong>
-        <span></span>
-      `;
-      btn.querySelector('strong').textContent = `🎲 ${m.name}`;
+      btn.innerHTML = '<strong></strong><span></span>';
+      btn.querySelector('strong').textContent = '🎲 ' + m.name;
       btn.querySelector('span').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
-      btn.onclick = () => triggerMacroRoll(pin.name, m);
+      btn.onclick = () => rollMacroToChat(pin.name, m, { color: pin.color, secret: isGM && npcSecretRoll });
       macroBox.appendChild(btn);
     });
+  }
+
+  let onStatsEvent = null;
+  let onBagUpdated = null;
+
+  if (isGM) {
+    root.querySelectorAll('.modal-tab').forEach((tabBtn) => {
+      tabBtn.onclick = () => {
+        const target = tabBtn.dataset.tab;
+        root.querySelectorAll('.modal-tab').forEach((b) => b.classList.toggle('active', b === tabBtn));
+        root.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === target));
+      };
+    });
+
+    const secChk = document.getElementById('npc-v-secret');
+    if (secChk) {
+      secChk.onchange = () => {
+        npcSecretRoll = secChk.checked;
+      };
+    }
+
+    const persistNpc = (extra = {}) => {
+      updatePin(sceneId, pin.id, {
+        sheet: pin.sheet,
+        bag: pin.bag,
+        equipment: pin.equipment,
+        macros: pin.macros,
+        ...extra
+      });
+      syncHeaderBadges();
+      if (board) board.requestRender();
+    };
+
+    const sheetHandle = mountDnd5eSheet({
+      container: document.getElementById('npc-v-sheet-mount'),
+      pin,
+      sceneId,
+      isNpc: true,
+      getSecret: () => npcSecretRoll && state.role === 'gm',
+      onPersist: (extra) => persistNpc(extra),
+      onHeaderRefresh: syncHeaderBadges
+    });
+
+    const invHandle = mountInventoryAndBody({
+      container: document.getElementById('npc-v-inv-mount'),
+      pin,
+      sceneId,
+      board,
+      showDocs: false,
+      getRollMode: () => sheetHandle.getRollMode?.() || 'normal',
+      getSecret: () => npcSecretRoll && state.role === 'gm',
+      onPersist: (extra) => persistNpc(extra),
+      onAfterChange: () => {
+        sheetHandle.refreshEquippedAttacks?.();
+        syncHeaderBadges();
+      }
+    });
+
+    onStatsEvent = () => {
+      sheetHandle.syncExternalStats();
+      invHandle.renderBodyDoll();
+      syncHeaderBadges();
+    };
+    onBagUpdated = (ev) => {
+      if (ev.detail?.pinId === pin.id) {
+        invHandle.renderInventoryAndBody();
+        persistNpc();
+      }
+    };
+    window.addEventListener('vtt:remote-sync', onStatsEvent);
+    window.addEventListener('vtt:pin-stats-changed', onStatsEvent);
+    window.addEventListener('vtt:bag-updated', onBagUpdated);
   }
 
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
 
   const close = () => {
+    if (onStatsEvent) {
+      window.removeEventListener('vtt:remote-sync', onStatsEvent);
+      window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
+    }
+    if (onBagUpdated) {
+      window.removeEventListener('vtt:bag-updated', onBagUpdated);
+    }
     if (avatarUrl) URL.revokeObjectURL(avatarUrl);
     root.classList.add('hidden');
     root.setAttribute('aria-hidden', 'true');
@@ -822,7 +948,7 @@ export async function openNpcViewer({ pin, sceneId, board }) {
     toggleRecruit.onclick = () => {
       const next = !pin.recruitable;
       updatePin(sceneId, pin.id, { recruitable: next, ...(next ? {} : { recruited: false }) });
-      showToast(next ? `"${pin.name}" liberado para recrutamento.` : `Recrutamento de "${pin.name}" desativado.`);
+      showToast(next ? '"' + pin.name + '" liberado para recrutamento.' : 'Recrutamento de "' + pin.name + '" desativado.');
       close();
       openNpcViewer({ pin, sceneId, board });
     };
@@ -833,7 +959,7 @@ export async function openNpcViewer({ pin, sceneId, board }) {
     recruitBtn.onclick = () => {
       const next = !pin.recruited;
       updatePin(sceneId, pin.id, { recruited: next });
-      showToast(next ? `★ ${pin.name} agora segue o grupo!` : `${pin.name} parou de seguir.`);
+      showToast(next ? '★ ' + pin.name + ' agora segue o grupo!' : pin.name + ' parou de seguir.');
       close();
       board.requestRender();
     };
@@ -841,7 +967,10 @@ export async function openNpcViewer({ pin, sceneId, board }) {
 }
 
 /**
- * Editor completo com 3 subabas: Geral & 4 Sprites | Vida & CA | Macros.
+ * Editor completo do Pin NPC / Inimigo com 3 subabas:
+ * 1. Geral & Sprites (+ Recrutar Aliado)
+ * 2. Ficha 5e (idêntica à dos jogadores: Classe, Subclasse, Raça, CA Auto, Atributos, Perícias, Vida e Macros)
+ * 3. Inventário (Corpo Humano + Catálogo D&D 5e + Moedas + Mochila)
  */
 export async function openNpcEditor({ mode = 'create', sceneId, pin = null, position = null, board }) {
   const root = document.getElementById('modal-root');
@@ -855,9 +984,28 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
     right: isEdit ? pin.sprites?.right || null : null
   };
 
-  const draftMacros = isEdit && Array.isArray(pin.macros)
-    ? pin.macros.map((m) => ({ ...m }))
-    : [];
+  const defaultName = isEdit
+    ? pin.name
+    : 'Personagem ' + ((getSceneById(sceneId)?.pins?.length || 0) + 1);
+
+  const draftPin = {
+    id: isEdit ? pin.id : 'draft_npc_' + Date.now(),
+    type: 'npc',
+    name: defaultName,
+    roleTag: isEdit ? pin.roleTag || 'enemy' : 'enemy',
+    sizeKey: isEdit ? pin.sizeKey || 'medium' : 'medium',
+    color: isEdit ? pin.color || '#ef4444' : '#ef4444',
+    hp: isEdit ? pin.hp ?? 20 : 20,
+    maxHp: isEdit ? pin.maxHp ?? 20 : 20,
+    ac: isEdit ? pin.ac ?? 10 : 10,
+    sheet: deepCloneSafe(isEdit ? pin.sheet : null, createDefaultDnd5eSheet()),
+    bag: deepCloneSafe(isEdit ? pin.bag : null, {
+      coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
+      items: []
+    }),
+    equipment: deepCloneSafe(isEdit ? pin.equipment : null, undefined),
+    macros: deepCloneSafe(isEdit && Array.isArray(pin.macros) ? pin.macros : [], [])
+  };
 
   const tempUrls = [];
   const previewUrls = {
@@ -869,151 +1017,114 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
   Object.values(previewUrls).forEach((u) => u && tempUrls.push(u));
 
   const sizeOptions = Object.entries(DND_SIZES)
-    .map(([key, spec]) => `<option value="${key}">${spec.label}</option>`)
+    .map(([key, spec]) => '<option value="' + key + '">' + spec.label + '</option>')
     .join('');
 
-  root.innerHTML = `
-    <div class="modal-card modal-card-wide">
-      <h3>${isEdit ? 'Editar Pin Personagem / Inimigo' : 'Novo Pin Personagem / Inimigo'}</h3>
+  const spritesHtml = [
+    ['front', 'Frente'],
+    ['back', 'Costas'],
+    ['left', 'Esquerda'],
+    ['right', 'Direita']
+  ]
+    .map(
+      ([dir, label]) =>
+        '<div class="sprite-slot" data-dir="' + dir + '">' +
+          '<div class="sprite-preview" id="sp-prev-' + dir + '"></div>' +
+          '<span class="sprite-label">' + label + '</span>' +
+          '<div class="sprite-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm sp-up-btn" data-dir="' + dir + '">Subir</button>' +
+            '<button type="button" class="btn btn-danger-ghost btn-sm sp-clr-btn" data-dir="' + dir + '">✕</button>' +
+          '</div>' +
+        '</div>'
+    )
+    .join('');
 
-      <div class="modal-tabs" role="tablist">
-        <button type="button" class="modal-tab active" data-tab="general">Geral & Sprites</button>
-        <button type="button" class="modal-tab" data-tab="stats">Vida & CA</button>
-        <button type="button" class="modal-tab" data-tab="macros">Macros</button>
-      </div>
+  root.innerHTML =
+    '<div class="modal-card modal-card-wide">' +
+      '<h3>' + (isEdit ? 'Editar Pin Personagem / Inimigo' : 'Novo Pin Personagem / Inimigo') + '</h3>' +
 
-      <div class="modal-scroll-body">
-      <!-- SUBABA 1: Geral & 4 Sprites -->
-        <div class="tab-pane active" data-pane="general">
-          <label class="field">
-            <span>Nome</span>
-            <input class="modal-input" id="npc-ed-name" type="text" placeholder="Ex.: Goblin Batedor / Aria" />
-          </label>
+      '<div class="modal-tabs" role="tablist">' +
+        '<button type="button" class="modal-tab active" data-tab="general">' + getUiIcon('user', 14) + '<span>Geral & Sprites</span></button>' +
+        '<button type="button" class="modal-tab" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
+        '<button type="button" class="modal-tab" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
+      '</div>' +
 
-          <div class="field">
-            <span>Ícone Exclusivo (usado quando não houver sprites)</span>
-            <div id="npc-ed-icon-picker"></div>
-          </div>
+      '<div class="modal-scroll-body">' +
+        '<!-- SUBABA 1: Geral & 4 Sprites -->' +
+        '<div class="tab-pane active" data-pane="general">' +
+          '<label class="field">' +
+            '<span>Nome</span>' +
+            '<input class="modal-input" id="npc-ed-name" type="text" placeholder="Ex.: Goblin Batedor / Aria" />' +
+          '</label>' +
 
-          <div class="field-grid-2">
-            <label class="field">
-              <span>Categoria</span>
-              <select id="npc-ed-roletag" class="modal-select">
-                <option value="enemy">Inimigo</option>
-                <option value="npc">NPC / Aliado</option>
-                <option value="player">Jogador (Líder)</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Tamanho (D&D 5e)</span>
-              <select id="npc-ed-size" class="modal-select">${sizeOptions}</select>
-            </label>
-          </div>
+          '<div class="field">' +
+            '<span>Ícone Exclusivo (usado quando não houver sprites)</span>' +
+            '<div id="npc-ed-icon-picker"></div>' +
+          '</div>' +
 
-          <label class="field field-inline">
-            <span>Cor do Pin</span>
-            <input type="color" id="npc-ed-color" />
-          </label>
+          '<div class="field-grid-2">' +
+            '<label class="field">' +
+              '<span>Categoria</span>' +
+              '<select id="npc-ed-roletag" class="modal-select">' +
+                '<option value="enemy">Inimigo</option>' +
+                '<option value="npc">NPC / Aliado</option>' +
+                '<option value="player">Jogador (Líder)</option>' +
+              '</select>' +
+            '</label>' +
+            '<label class="field">' +
+              '<span>Tamanho (D&D 5e)</span>' +
+              '<select id="npc-ed-size" class="modal-select">' + sizeOptions + '</select>' +
+            '</label>' +
+          '</div>' +
 
-          <label class="field">
-            <span>Descrição (visível aos jogadores)</span>
-            <textarea class="modal-textarea" id="npc-ed-desc" rows="2" placeholder="Aparência, postura, detalhes..."></textarea>
-          </label>
+          '<label class="field field-inline">' +
+            '<span>Cor do Pin</span>' +
+            '<input type="color" id="npc-ed-color" />' +
+          '</label>' +
 
-          <label class="field">
-            <span>Nota para o Mestre (oculta dos jogadores)</span>
-            <textarea class="modal-textarea" id="npc-ed-notes" rows="2" placeholder="Segredos, táticas, loot..."></textarea>
-          </label>
+          '<label class="field">' +
+            '<span>Descrição (visível aos jogadores)</span>' +
+            '<textarea class="modal-textarea" id="npc-ed-desc" rows="2" placeholder="Aparência, postura, detalhes..."></textarea>' +
+          '</label>' +
 
-          <div class="field">
-            <span>Imagens Direcionais (alternam conforme o movimento)</span>
-            <div class="sprite-grid-4">
-              ${[
-                ['front', 'Frente'],
-                ['back', 'Costas'],
-                ['left', 'Esquerda'],
-                ['right', 'Direita']
-              ]
-                .map(
-                  ([dir, label]) => `
-                <div class="sprite-slot" data-dir="${dir}">
-                  <div class="sprite-preview" id="sp-prev-${dir}"></div>
-                  <span class="sprite-label">${label}</span>
-                  <div class="sprite-actions">
-                    <button type="button" class="btn btn-primary btn-sm sp-up-btn" data-dir="${dir}">Subir</button>
-                    <button type="button" class="btn btn-danger-ghost btn-sm sp-clr-btn" data-dir="${dir}">✕</button>
-                  </div>
-                </div>`
-                )
-                .join('')}
-            </div>
-            <input type="file" id="npc-sprite-file" accept="image/*" hidden />
-          </div>
-        </div>
+          '<label class="field">' +
+            '<span>Nota para o Mestre (oculta dos jogadores)</span>' +
+            '<textarea class="modal-textarea" id="npc-ed-notes" rows="2" placeholder="Segredos, táticas, loot..."></textarea>' +
+          '</label>' +
 
-        <!-- SUBABA 2: Vida & CA + Recrutar Aliado -->
-        <div class="tab-pane" data-pane="stats">
-          <div class="field-grid-2">
-            <label class="field">
-              <span>Vida Atual (HP)</span>
-              <input class="modal-input" id="npc-ed-hp" type="number" min="0" max="9999" />
-            </label>
-            <label class="field">
-              <span>Vida Máxima</span>
-              <input class="modal-input" id="npc-ed-maxhp" type="number" min="1" max="9999" />
-            </label>
-          </div>
+          '<div class="media-upload-card">' +
+            '<div class="media-upload-info">' +
+              '<strong>Recrutar Aliado</strong>' +
+              '<span class="hint-text">Quando ativo, jogadores podem clicar no pin para recrutá-lo e fazê-lo seguir o grupo automaticamente.</span>' +
+              '<label class="checkbox-row">' +
+                '<input type="checkbox" id="npc-ed-recruitable" />' +
+                '<span>Permitir que jogadores recrutem este pin</span>' +
+              '</label>' +
+            '</div>' +
+          '</div>' +
 
-          <label class="field">
-            <span>Classe de Armadura (CA)</span>
-            <input class="modal-input" id="npc-ed-ac" type="number" min="0" max="99" />
-          </label>
+          '<div class="field">' +
+            '<span>Imagens Direcionais (alternam conforme o movimento)</span>' +
+            '<div class="sprite-grid-4">' + spritesHtml + '</div>' +
+            '<input type="file" id="npc-sprite-file" accept="image/*" hidden />' +
+          '</div>' +
+        '</div>' +
 
-          <div class="media-upload-card">
-            <div class="media-upload-info">
-              <strong>Recrutar Aliado</strong>
-              <span class="hint-text">Quando ativo, jogadores podem clicar no pin para recrutá-lo e fazê-lo seguir o grupo automaticamente.</span>
-              <label class="checkbox-row">
-                <input type="checkbox" id="npc-ed-recruitable" />
-                <span>Permitir que jogadores recrutem este pin</span>
-              </label>
-            </div>
-          </div>
-        </div>
+        '<!-- SUBABA 2: Ficha 5e (igual à dos jogadores) -->' +
+        '<div class="tab-pane" data-pane="sheet" id="npc-ed-sheet-mount"></div>' +
 
-        <!-- SUBABA 3: Macros de Habilidades e Ataques -->
-        <div class="tab-pane" data-pane="macros">
-          <div class="macro-add-box">
-            <label class="field">
-              <span>Nome da Habilidade / Ataque</span>
-              <input class="modal-input" id="mac-name" type="text" placeholder="Ex.: Espada Longa" />
-            </label>
-            <div class="field-grid-2">
-              <label class="field">
-                <span>Rolagem (dados)</span>
-                <input class="modal-input" id="mac-formula" type="text" placeholder="Ex.: 1d20+5" />
-              </label>
-              <label class="field">
-                <span>Dano / Efeito (opcional)</span>
-                <input class="modal-input" id="mac-damage" type="text" placeholder="Ex.: 1d8+3" />
-              </label>
-            </div>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-add-macro">+ Adicionar Macro</button>
-          </div>
+        '<!-- SUBABA 3: Inventário & Corpo Humano (igual ao dos jogadores) -->' +
+        '<div class="tab-pane" data-pane="inventory" id="npc-ed-inv-mount"></div>' +
+      '</div>' +
 
-          <div id="npc-macro-list" class="macro-editor-list"></div>
-        </div>
-      </div>
-
-      <div class="modal-actions modal-actions-spread">
-        <div>${isEdit ? `<button class="btn btn-danger-ghost" id="npc-ed-delete">Excluir</button>` : ''}</div>
-        <div class="modal-actions-group">
-          <button class="btn btn-secondary" id="npc-ed-cancel">Cancelar</button>
-          <button class="btn btn-primary" id="npc-ed-save">${isEdit ? 'Salvar Alterações' : 'Criar Pin'}</button>
-        </div>
-      </div>
-    </div>
-  `;
+      '<div class="modal-actions modal-actions-spread">' +
+        '<div>' + (isEdit ? '<button class="btn btn-danger-ghost" id="npc-ed-delete">Excluir</button>' : '') + '</div>' +
+        '<div class="modal-actions-group">' +
+          '<button class="btn btn-secondary" id="npc-ed-cancel">Cancelar</button>' +
+          '<button class="btn btn-primary" id="npc-ed-save">' + (isEdit ? 'Salvar Alterações' : 'Criar Pin') + '</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
 
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
@@ -1027,22 +1138,19 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
     };
   });
 
-  // Valores iniciais
+  // Valores iniciais de Geral & Sprites
   const nameInput = document.getElementById('npc-ed-name');
   const roleTagSelect = document.getElementById('npc-ed-roletag');
   const sizeSelect = document.getElementById('npc-ed-size');
   const colorInput = document.getElementById('npc-ed-color');
   const descInput = document.getElementById('npc-ed-desc');
   const notesInput = document.getElementById('npc-ed-notes');
-  const hpInput = document.getElementById('npc-ed-hp');
-  const maxHpInput = document.getElementById('npc-ed-maxhp');
-  const acInput = document.getElementById('npc-ed-ac');
   const recruitCheck = document.getElementById('npc-ed-recruitable');
 
-  nameInput.value = isEdit ? pin.name : `Personagem ${(getSceneById(sceneId)?.pins?.length || 0) + 1}`;
-  roleTagSelect.value = isEdit ? pin.roleTag || 'enemy' : 'enemy';
-  sizeSelect.value = isEdit ? pin.sizeKey || 'medium' : 'medium';
-  colorInput.value = isEdit ? pin.color || '#ef4444' : '#ef4444';
+  nameInput.value = draftPin.name;
+  roleTagSelect.value = draftPin.roleTag;
+  sizeSelect.value = draftPin.sizeKey;
+  colorInput.value = draftPin.color;
   attachColorPicker(colorInput);
   renderIconPicker(document.getElementById('npc-ed-icon-picker'), {
     selectedId: draftIconId,
@@ -1051,19 +1159,55 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
   });
   descInput.value = isEdit ? pin.description || '' : '';
   notesInput.value = isEdit ? pin.gmNotes || '' : '';
-  hpInput.value = isEdit ? pin.hp ?? 20 : 20;
-  maxHpInput.value = isEdit ? pin.maxHp ?? 20 : 20;
-  acInput.value = isEdit ? pin.ac ?? 12 : 12;
   recruitCheck.checked = isEdit ? Boolean(pin.recruitable) : false;
+
+  nameInput.oninput = () => {
+    draftPin.name = nameInput.value.trim() || 'Criatura';
+  };
+  sizeSelect.onchange = () => {
+    draftPin.sizeKey = sizeSelect.value;
+    sheetHandle.refreshEquippedAttacks?.();
+  };
+  const syncDraftColor = () => {
+    draftPin.color = colorInput.value;
+  };
+  colorInput.oninput = syncDraftColor;
+  colorInput.onchange = syncDraftColor;
+
+  // Monta Ficha 5e e Inventário (Corpo Humano) idênticos aos jogadores sobre o draftPin
+  const sheetHandle = mountDnd5eSheet({
+    container: document.getElementById('npc-ed-sheet-mount'),
+    pin: draftPin,
+    sceneId,
+    isNpc: true,
+    getSecret: () => state.role === 'gm',
+    onPersist: (extra = {}) => {
+      Object.assign(draftPin, extra);
+    }
+  });
+
+  const invHandle = mountInventoryAndBody({
+    container: document.getElementById('npc-ed-inv-mount'),
+    pin: draftPin,
+    sceneId,
+    board,
+    showDocs: false,
+    getRollMode: () => sheetHandle.getRollMode?.() || 'normal',
+    getSecret: () => state.role === 'gm',
+    onPersist: (extra = {}) => {
+      Object.assign(draftPin, extra);
+    },
+    onAfterChange: () => sheetHandle.refreshEquippedAttacks?.()
+  });
 
   // Renderização dos 4 slots de sprites
   const renderSprites = () => {
     for (const dir of ['front', 'back', 'left', 'right']) {
-      const box = document.getElementById(`sp-prev-${dir}`);
+      const box = document.getElementById('sp-prev-' + dir);
       if (!box) continue;
       box.innerHTML = previewUrls[dir]
-        ? `<img src="${previewUrls[dir]}" alt="" />`
-        : `<span class="thumb-empty">${dir.toUpperCase()}</span>`;
+        ? '<img src="' + previewUrls[dir] + '" alt="" />'
+        : '<span class="thumb-empty">' + dir.toUpperCase() + '</span>';
     }
   };
   renderSprites();
@@ -1100,58 +1244,10 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       previewUrls[pendingDir] = url;
       tempUrls.push(url);
       renderSprites();
-      showToast(`Sprite (${pendingDir}) salvo em WebP (${formatBytes(media.compressedSize)}).`);
+      showToast('Sprite (' + pendingDir + ') salvo em WebP (' + formatBytes(media.compressedSize) + ').');
     } catch {
       showToast('Erro ao processar sprite.', 'error');
     }
-  };
-
-  // Lista de Macros
-  const macroListEl = document.getElementById('npc-macro-list');
-  const renderMacros = () => {
-    macroListEl.innerHTML = '';
-    if (!draftMacros.length) {
-      macroListEl.innerHTML = `<p class="hint-text">Nenhuma macro cadastrada ainda.</p>`;
-      return;
-    }
-    draftMacros.forEach((m, idx) => {
-      const row = document.createElement('div');
-      row.className = 'scene-item';
-      row.innerHTML = `
-        <div class="macro-row-info">
-          <strong></strong>
-          <span class="hint-text"></span>
-        </div>
-        <div class="scene-item-actions">
-          <button type="button" class="mini-btn btn-test-mac" title="Testar rolagem">🎲</button>
-          <button type="button" class="mini-btn btn-del-mac" title="Remover">✕</button>
-        </div>
-      `;
-      row.querySelector('strong').textContent = m.name;
-      row.querySelector('.hint-text').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
-      row.querySelector('.btn-test-mac').onclick = () => triggerMacroRoll(nameInput.value || 'Pin', m);
-      row.querySelector('.btn-del-mac').onclick = () => {
-        draftMacros.splice(idx, 1);
-        renderMacros();
-      };
-      macroListEl.appendChild(row);
-    });
-  };
-  renderMacros();
-
-  document.getElementById('btn-add-macro').onclick = () => {
-    const mName = document.getElementById('mac-name').value.trim();
-    const mForm = document.getElementById('mac-formula').value.trim();
-    const mDmg = document.getElementById('mac-damage').value.trim();
-    if (!mName) {
-      showToast('Dê um nome para a macro.', 'error');
-      return;
-    }
-    draftMacros.push({ id: `mac_${Date.now()}`, name: mName, formula: mForm, damage: mDmg });
-    document.getElementById('mac-name').value = '';
-    document.getElementById('mac-formula').value = '';
-    document.getElementById('mac-damage').value = '';
-    renderMacros();
   };
 
   const close = () => {
@@ -1169,20 +1265,20 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       close();
       const ok = await showModalConfirm({
         title: 'Excluir Pin',
-        message: `Deseja remover "${pin.name}" deste mapa?`,
+        message: 'Deseja remover "' + pin.name + '" deste mapa?',
         confirmText: 'Excluir'
       });
       if (ok) {
         removePin(sceneId, pin.id);
         board.requestRender();
-        showToast(`"${pin.name}" removido.`);
+        showToast('"' + pin.name + '" removido.');
       }
     };
   }
 
   document.getElementById('npc-ed-save').onclick = () => {
-    const maxHp = Math.max(1, Number(maxHpInput.value) || 20);
-    const hp = Math.max(0, Math.min(maxHp, Number(hpInput.value) || 0));
+    const maxHp = Math.max(1, Number(draftPin.maxHp) || 20);
+    const hp = Math.max(0, Math.min(maxHp, Number(draftPin.hp) ?? maxHp));
     const payload = {
       name: nameInput.value.trim() || 'Criatura',
       roleTag: roleTagSelect.value,
@@ -1194,8 +1290,11 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       sprites: { ...draftSprites },
       hp,
       maxHp,
-      ac: Math.max(0, Number(acInput.value) || 10),
-      macros: draftMacros.map((m) => ({ ...m })),
+      ac: Math.max(0, Number(draftPin.ac) || 10),
+      sheet: draftPin.sheet,
+      bag: draftPin.bag,
+      equipment: draftPin.equipment,
+      macros: (draftPin.macros || []).map((m) => ({ ...m })),
       recruitable: recruitCheck.checked,
       ...(recruitCheck.checked ? {} : { recruited: false }),
       ...(roleTagSelect.value === 'player' ? { hidden: false } : {})
@@ -1203,15 +1302,22 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
 
     if (isEdit) {
       updatePin(sceneId, pin.id, payload);
-      showToast(`"${payload.name}" atualizado.`);
+      showToast('"' + payload.name + '" atualizado.');
     } else {
       const created = addNpcPin(sceneId, {
         ...payload,
         x: position?.x ?? 400,
         y: position?.y ?? 300
       });
-      if (created) setSelectedPin(created.id);
-      showToast(`"${payload.name}" adicionado ao mapa!`);
+      if (created) {
+        updatePin(sceneId, created.id, {
+          sheet: payload.sheet,
+          bag: payload.bag,
+          equipment: payload.equipment
+        });
+        setSelectedPin(created.id);
+      }
+      showToast('"' + payload.name + '" adicionado ao mapa!');
     }
 
     close();
