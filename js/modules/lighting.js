@@ -6,16 +6,67 @@
 import {
   state,
   getActiveScene,
+  getSceneById,
+  updatePin,
   normalizeSceneLighting,
   updateActiveLighting,
   addActiveLightingZone,
   removeActiveLightingZone,
   clearActiveLightingZones,
+  addDroppedLight,
+  updateDroppedLight,
+  removeDroppedLight,
   isPinHiddenForRole
 } from '../core/state.js';
-import { getItemLightConfig, isItemEquipped } from './catalog.js';
+import { getMediaRecord } from '../core/storage.js';
+import {
+  getItemLightConfig,
+  getCatalogItemImageId,
+  formatLightLabel,
+  ensureEquipmentMap,
+  equipItemToBodySlot,
+  unequipItemFromBody
+} from './catalog.js';
 import { resolvePinDarkvision } from './players.js';
 import { showToast } from './ui.js';
+
+const droppedLightImgCache = new Map();
+window.addEventListener('vtt:media-arrived', (e) => {
+  if (e.detail?.id) droppedLightImgCache.delete(e.detail.id);
+});
+window.addEventListener('vtt:catalog-image-updated', (e) => {
+  if (e.detail?.mediaId) droppedLightImgCache.delete(e.detail.mediaId);
+});
+
+export function isItemEquippedInHand(pin, item) {
+  if (!pin?.equipment || !item?.id) return false;
+  return pin.equipment.rightHand === item.id || pin.equipment.leftHand === item.id;
+}
+
+function getCachedDropImage(mediaId, onReady) {
+  if (!mediaId) return null;
+  const cached = droppedLightImgCache.get(mediaId);
+  if (cached) return cached.status === 'ready' ? cached.img : null;
+
+  droppedLightImgCache.set(mediaId, { status: 'loading', img: null });
+  getMediaRecord(mediaId)
+    .then((rec) => {
+      if (!rec?.blob) return droppedLightImgCache.set(mediaId, { status: 'error', img: null });
+      const url = URL.createObjectURL(rec.blob);
+      const img = new Image();
+      img.onload = () => {
+        droppedLightImgCache.set(mediaId, { status: 'ready', img });
+        if (onReady) onReady();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        droppedLightImgCache.set(mediaId, { status: 'error', img: null });
+      };
+      img.src = url;
+    })
+    .catch(() => droppedLightImgCache.set(mediaId, { status: 'error', img: null }));
+  return null;
+}
 
 const OFFSCREEN_SCALE = 0.75;
 const FACING_ANGLES_DEG = { right: 0, front: 90, left: 180, back: 270 };
@@ -136,10 +187,11 @@ function getZoneLabelAnchor(zone) {
 // ========================================================
 export function collectSceneLightSources(scene, effectiveRole) {
   const sources = [];
-  if (!scene?.pins?.length) return sources;
+  if (!scene) return sources;
   const { pxPerMeter } = getPxPerMeter(scene);
 
-  for (const pin of scene.pins) {
+  // 1. Itens luminosos acesos E equipados em uma das mãos de personagens/NPCs
+  for (const pin of scene.pins || []) {
     if (pin.type !== 'npc' && pin.type !== 'player') continue;
     if (effectiveRole !== 'gm' && isPinHiddenForRole(pin, effectiveRole)) continue;
     const items = Array.isArray(pin.bag?.items) ? pin.bag.items : [];
@@ -147,11 +199,9 @@ export function collectSceneLightSources(scene, effectiveRole) {
 
     for (const it of items) {
       if (!it?.lit) continue;
+      if (!isItemEquippedInHand(pin, it)) continue;
       const cfg = getItemLightConfig(it);
       if (!cfg) continue;
-
-      const isBagOnly = (it.slotType || 'bag') === 'bag';
-      if (!isBagOnly && !isItemEquipped(pin, it)) continue;
 
       let bright = cfg.bright;
       let dim = cfg.dim;
@@ -188,9 +238,45 @@ export function collectSceneLightSources(scene, effectiveRole) {
     }
   }
 
+  // 2. Equipamentos de luz soltos no chão do cenário
+  for (const drop of scene.droppedLights || []) {
+    if (!drop?.lit) continue;
+    const cfg = getItemLightConfig(drop) || getItemLightConfig(drop.itemSnapshot);
+    if (!cfg) continue;
+
+    let bright = cfg.bright;
+    let dim = cfg.dim;
+    let shape = cfg.shape;
+    let angleDeg = cfg.angle || 60;
+
+    if (drop.hooded && cfg.hoodedDim > 0) {
+      bright = 0;
+      dim = cfg.hoodedDim;
+      shape = 'circle';
+      angleDeg = 360;
+    }
+
+    const totalMeters = bright + dim;
+    if (totalMeters <= 0) continue;
+
+    const dirDeg = Number.isFinite(Number(drop.angle)) ? Number(drop.angle) : 90;
+
+    sources.push({
+      dropId: drop.id,
+      x: drop.x,
+      y: drop.y,
+      brightPx: bright * pxPerMeter,
+      totalPx: totalMeters * pxPerMeter,
+      shape,
+      angleRad: (angleDeg * Math.PI) / 180,
+      dirRad: (dirDeg * Math.PI) / 180,
+      color: cfg.color || '#ffa940',
+      flicker: Boolean(cfg.flicker)
+    });
+  }
+
   return sources;
 }
-
 function getDarkvisionViewerPins(scene, effectiveRole) {
   const chars = (scene?.pins || []).filter((p) => p.type === 'player' || p.type === 'npc');
   if (!chars.length) return [];
@@ -1048,5 +1134,426 @@ export function syncLightingSidebar(board) {
         ? `${activeLights.length} fonte${activeLights.length === 1 ? '' : 's'} de luz acesa${activeLights.length === 1 ? '' : 's'} neste mapa.`
         : 'Nenhuma tocha ou lanterna acesa neste mapa.';
   }
+}
+// ========================================================
+// EQUIPAMENTOS DE LUZ SOLTOS NO CENÁRIO (DESENHO, SOLTAR E PEGAR)
+// ========================================================
+export function hitTestDroppedLight(worldX, worldY, scene) {
+  const drops = scene?.droppedLights || [];
+  if (!drops.length) return null;
+  const { cell } = getPxPerMeter(scene);
+  const hitR = Math.max(14, cell * 0.34);
+
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    if (Math.hypot(worldX - d.x, worldY - d.y) <= hitR) return d;
+  }
+  return null;
+}
+
+export function drawDroppedLights(ctx, scene, _zoom, role, timeMs = 0, onImageReady = null) {
+  const drops = scene?.droppedLights || [];
+  if (!drops.length) return;
+  const { cell } = getPxPerMeter(scene);
+  const r = Math.max(10, cell * 0.24);
+  const t = timeMs / 1000;
+
+  for (const drop of drops) {
+    const cfg = getItemLightConfig(drop) || getItemLightConfig(drop.itemSnapshot);
+    const color = cfg?.color || '#ffa940';
+    const isLit = Boolean(drop.lit);
+    const cx = drop.x;
+    const cy = drop.y;
+
+    ctx.save();
+
+    // Sombra no solo
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + r * 0.85, r * 0.85, r * 0.34, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.fill();
+
+    // Aura de chama quando acesa no chão
+    if (isLit) {
+      const flick = cfg?.flicker ? 1 + Math.sin(t * 8.5 + cx * 0.03) * 0.09 : 1;
+      const haloR = r * 1.95 * flick;
+      const g = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, haloR);
+      g.addColorStop(0, hexToRgba(color, 0.65));
+      g.addColorStop(0.55, hexToRgba(color, 0.24));
+      g.addColorStop(1, hexToRgba(color, 0));
+      ctx.beginPath();
+      ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+
+    const mediaId = getCatalogItemImageId(drop) || getCatalogItemImageId(drop.itemSnapshot);
+    const img = mediaId ? getCachedDropImage(mediaId, onImageReady) : null;
+
+    if (img) {
+      const box = r * 2.1;
+      const scale = Math.min(box / img.width, box / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.save();
+      if (isLit) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = r * 0.7;
+      }
+      ctx.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
+      ctx.restore();
+    } else {
+      // Medalhão de chama compacto quando o item não tem imagem .png
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = isLit ? 'rgba(30, 22, 10, 0.92)' : 'rgba(15, 20, 30, 0.88)';
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.2, r * 0.14);
+      ctx.strokeStyle = isLit ? color : '#64748b';
+      ctx.stroke();
+
+      // Desenho vetorial simples da chama
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.58);
+      ctx.bezierCurveTo(r * 0.45, -r * 0.08, r * 0.42, r * 0.52, 0, r * 0.56);
+      ctx.bezierCurveTo(-r * 0.42, r * 0.52, -r * 0.45, -r * 0.08, 0, -r * 0.58);
+      ctx.fillStyle = isLit ? color : '#94a3b8';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Nome discreto abaixo do item
+    if (drop.name) {
+      const fs = Math.max(8, cell * 0.13);
+      ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`;
+      const lbl = drop.name;
+      const tw = ctx.measureText(lbl).width;
+      const pw = tw + fs * 1.1;
+      const ph = fs * 1.48;
+      const px = cx - pw / 2;
+      const py = cy + r * 1.05;
+
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, ph / 2);
+      ctx.fillStyle = 'rgba(10, 12, 18, 0.84)';
+      ctx.fill();
+      ctx.strokeStyle = isLit ? hexToRgba(color, 0.7) : 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = Math.max(0.8, cell * 0.015);
+      ctx.stroke();
+
+      ctx.fillStyle = isLit ? '#fef3c7' : '#cbd5e1';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, cx, py + ph / 2 + fs * 0.04);
+    }
+
+    ctx.restore();
+  }
+}
+
+/**
+ * Solta no chão do cenário um equipamento de luz segurado por um personagem/NPC.
+ */
+export function dropLightItemToScene({ pin, sceneId, item, board = null }) {
+  const scene = getSceneById(sceneId);
+  if (!scene || !pin || !item) return null;
+
+  const cfg = getItemLightConfig(item);
+  if (!cfg) return null;
+
+  if (!isItemEquippedInHand(pin, item)) {
+    showToast('Equipe "' + item.name + '" em uma das mãos para soltar no cenário.', 'error');
+    return null;
+  }
+
+  const wasLit = Boolean(item.lit);
+  const wasHooded = Boolean(item.hooded);
+  const dirDeg = Number.isFinite(Number(pin.lightAngle))
+    ? Number(pin.lightAngle)
+    : (FACING_ANGLES_DEG[pin.facing] ?? 90);
+
+  let snapshot;
+  try {
+    snapshot = JSON.parse(JSON.stringify(item));
+  } catch {
+    snapshot = { ...item };
+  }
+  snapshot.qty = 1;
+  snapshot.equipped = false;
+  snapshot.lit = false;
+  snapshot.slotType = 'hand';
+  snapshot.hands = snapshot.hands || 1;
+
+  // Remove 1 unidade da mão/mochila
+  unequipItemFromBody(pin, item.id);
+  const qty = Math.max(1, Number(item.qty) || 1);
+  if (qty > 1) {
+    item.qty = qty - 1;
+    item.lit = false;
+  } else {
+    pin.bag.items = (pin.bag?.items || []).filter((it) => it.id !== item.id);
+  }
+
+  updatePin(sceneId, pin.id, {
+    bag: pin.bag,
+    equipment: pin.equipment
+  });
+
+  const { cell } = getPxPerMeter(scene);
+  const jitter = ((scene.droppedLights?.length || 0) % 4) * 8;
+  const dropX = Math.max(20, Math.min(scene.width - 20, Math.round(pin.x + cell * 0.55 + jitter)));
+  const dropY = Math.max(20, Math.min(scene.height - 20, Math.round(pin.y + cell * 0.25 + jitter)));
+
+  const created = addDroppedLight(sceneId, {
+    x: dropX,
+    y: dropY,
+    name: item.name || 'Fonte de Luz',
+    catalogId: item.catalogId || null,
+    imageId: getCatalogItemImageId(item) || null,
+    light: cfg,
+    lit: wasLit,
+    hooded: wasHooded,
+    angle: dirDeg,
+    droppedByPinId: pin.id,
+    itemSnapshot: snapshot
+  });
+
+  window.dispatchEvent(new CustomEvent('vtt:bag-updated', { detail: { sceneId, pinId: pin.id } }));
+  if (board) board.requestRender();
+
+  showToast(
+    '"' + item.name + '" solta no cenário' + (wasLit ? ' (iluminando o local)!' : ' (apagada).')
+  );
+  return created;
+}
+
+/**
+ * Modal rápido ao clicar em uma fonte de luz solta no chão do mapa.
+ */
+export function openDroppedLightModal({ drop, sceneId, board = null }) {
+  const scene = getSceneById(sceneId);
+  const root = document.getElementById('modal-root');
+  if (!scene || !drop || !root) return;
+
+  const isGM = state.role === 'gm';
+  const cfg = getItemLightConfig(drop) || getItemLightConfig(drop.itemSnapshot);
+  const chars = (scene.pins || []).filter((p) => p.type === 'player' || p.type === 'npc');
+
+  const defaultReceiver =
+    (!isGM && state.activePlayerPinId && chars.find((p) => p.id === state.activePlayerPinId)) ||
+    chars.find((p) => p.id === drop.droppedByPinId) ||
+    chars.find((p) => p.id === state.selectedPinId) ||
+    chars[0] ||
+    null;
+
+  const render = () => {
+    const live = getSceneById(sceneId)?.droppedLights?.find((d) => d.id === drop.id);
+    if (!live) {
+      close();
+      return;
+    }
+
+    const isLit = Boolean(live.lit);
+    const rangeTxt = cfg ? formatLightLabel(cfg) : 'Luz';
+    const isCone = cfg?.shape === 'cone';
+    const hasHood = Boolean(cfg?.hoodedDim);
+
+    const gmPickerHtml =
+      isGM && chars.length > 0
+        ? '<label class="field">' +
+            '<span>Pegar para qual personagem</span>' +
+            '<select class="modal-select" id="dl-receiver-sel">' +
+              chars
+                .map(
+                  (c) =>
+                    '<option value="' +
+                    c.id +
+                    '"' +
+                    (defaultReceiver && defaultReceiver.id === c.id ? ' selected' : '') +
+                    '>' +
+                    (c.name || 'Personagem') +
+                    '</option>'
+                )
+                .join('') +
+            '</select>' +
+          '</label>'
+        : '';
+
+    root.innerHTML =
+      '<div class="modal-card">' +
+        '<div class="pin-viewer-header">' +
+          '<div class="pin-avatar doc-avatar" style="border-color:' + (isLit ? cfg?.color || '#f59e0b' : 'var(--border-subtle)') + ';">' +
+            '<span class="pin-avatar-svg" style="color:' + (isLit ? cfg?.color || '#fbbf24' : 'var(--text-muted)') + '">' +
+              '<svg class="ui-svg-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4-3 6.2-3 10a5 5 0 0 0 10 0c0-3.2-2.2-5.6-3.5-7-.2 1.6-1 2.7-2 3.2.2-2.1-.3-4.3-1.5-6.2z"/></svg>' +
+            '</span>' +
+          '</div>' +
+          '<div class="pin-viewer-title">' +
+            '<h3 id="dl-title"></h3>' +
+            '<div class="pin-badges">' +
+              '<span class="mini-badge">' + rangeTxt + '</span>' +
+              '<span class="mini-badge ' + (isLit ? 'badge-ally' : '') + '">' + (isLit ? 'Acesa no chão' : 'Apagada no chão') + '</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="btn-row" style="flex-wrap:wrap;">' +
+          '<button type="button" class="btn ' + (isLit ? 'btn-secondary' : 'btn-primary') + ' btn-sm" id="dl-toggle-lit">' +
+            (isLit ? 'Apagar Chama' : 'Acender no Chão') +
+          '</button>' +
+          (isCone
+            ? '<button type="button" class="btn btn-secondary btn-sm" id="dl-rotate">↻ Girar Feixe 45°</button>'
+            : '') +
+          (hasHood && isLit
+            ? '<button type="button" class="btn btn-secondary btn-sm" id="dl-hood">' + (live.hooded ? 'Levantar Capuz' : 'Baixar Capuz (1,5m)') + '</button>'
+            : '') +
+        '</div>' +
+
+        gmPickerHtml +
+
+        '<div class="modal-actions modal-actions-spread">' +
+          '<div>' +
+            (isGM ? '<button type="button" class="btn btn-danger-ghost btn-sm" id="dl-delete">Excluir</button>' : '') +
+          '</div>' +
+          '<div class="modal-actions-group">' +
+            '<button type="button" class="btn btn-secondary btn-sm" id="dl-close">Fechar</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="dl-pickup">Pegar</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    root.querySelector('#dl-title').textContent = live.name || 'Fonte de Luz';
+    root.classList.remove('hidden');
+    root.setAttribute('aria-hidden', 'false');
+
+    document.getElementById('dl-close').onclick = close;
+
+    document.getElementById('dl-toggle-lit').onclick = () => {
+      updateDroppedLight(sceneId, live.id, { lit: !live.lit });
+      if (board) board.requestRender();
+      render();
+    };
+
+    const rotBtn = document.getElementById('dl-rotate');
+    if (rotBtn) {
+      rotBtn.onclick = () => {
+        const cur = Number.isFinite(Number(live.angle)) ? Number(live.angle) : 90;
+        updateDroppedLight(sceneId, live.id, { angle: (cur + 45) % 360 });
+        if (board) board.requestRender();
+      };
+    }
+
+    const hoodBtn = document.getElementById('dl-hood');
+    if (hoodBtn) {
+      hoodBtn.onclick = () => {
+        updateDroppedLight(sceneId, live.id, { hooded: !live.hooded });
+        if (board) board.requestRender();
+        render();
+      };
+    }
+
+    const delBtn = document.getElementById('dl-delete');
+    if (delBtn) {
+      delBtn.onclick = () => {
+        removeDroppedLight(sceneId, live.id);
+        close();
+        if (board) board.requestRender();
+        showToast('"' + live.name + '" removida do cenário.');
+      };
+    }
+
+    document.getElementById('dl-pickup').onclick = () => {
+      const receiverId = isGM
+        ? document.getElementById('dl-receiver-sel')?.value
+        : state.activePlayerPinId;
+      const targetPin = (getSceneById(sceneId)?.pins || []).find((p) => p.id === receiverId);
+
+      if (!targetPin) {
+        showToast(
+          isGM
+            ? 'Nenhum personagem neste mapa para pegar o item.'
+            : 'Assuma seu personagem antes de pegar o item do chão.',
+          'error'
+        );
+        return;
+      }
+
+      if (!targetPin.bag) {
+        targetPin.bag = { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] };
+      }
+      if (!Array.isArray(targetPin.bag.items)) targetPin.bag.items = [];
+      const eq = ensureEquipmentMap(targetPin);
+
+      const snap = live.itemSnapshot
+        ? JSON.parse(JSON.stringify(live.itemSnapshot))
+        : {
+            name: live.name || 'Fonte de Luz',
+            catalogId: live.catalogId || null,
+            imageId: live.imageId || null,
+            category: 'gear',
+            slotType: 'hand',
+            hands: 1,
+            light: cfg
+          };
+
+      const restored = {
+        ...snap,
+        id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        qty: 1,
+        slotType: 'hand',
+        hands: snap.hands || 1,
+        light: cfg || snap.light || null,
+        hooded: Boolean(live.hooded),
+        lit: false,
+        equipped: false
+      };
+
+      const freeHand = !eq.rightHand ? 'rightHand' : !eq.leftHand ? 'leftHand' : null;
+      targetPin.bag.items.push(restored);
+
+      let msg;
+      if (freeHand) {
+        const res = equipItemToBodySlot(targetPin, restored.id, freeHand);
+        if (res?.ok) {
+          restored.lit = Boolean(live.lit);
+          msg =
+            '"' +
+            restored.name +
+            '" pega na ' +
+            (freeHand === 'rightHand' ? 'Mão Direita' : 'Mão Esquerda') +
+            (restored.lit ? ' (acesa)!' : '.');
+        } else {
+          msg = '"' + restored.name + '" guardada na mochila.';
+        }
+      } else {
+        msg =
+          '"' +
+          restored.name +
+          '" guardada na mochila' +
+          (live.lit ? ' (apagada, pois as duas mãos estão ocupadas).' : '.');
+      }
+
+      updatePin(sceneId, targetPin.id, {
+        bag: targetPin.bag,
+        equipment: targetPin.equipment
+      });
+      removeDroppedLight(sceneId, live.id);
+      window.dispatchEvent(
+        new CustomEvent('vtt:bag-updated', { detail: { sceneId, pinId: targetPin.id } })
+      );
+      close();
+      if (board) board.requestRender();
+      showToast(msg);
+    };
+  };
+
+  const close = () => {
+    root.classList.add('hidden');
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = '';
+  };
+
+  render();
 }
 // FIM DO LIGHTING.JS
