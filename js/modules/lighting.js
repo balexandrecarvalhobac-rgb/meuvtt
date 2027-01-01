@@ -13,6 +13,10 @@ import {
   addActiveLightingZone,
   removeActiveLightingZone,
   clearActiveLightingZones,
+  addActiveLightingWall,
+  setActiveLightingWalls,
+  removeActiveLightingWall,
+  clearActiveLightingWalls,
   addDroppedLight,
   updateDroppedLight,
   removeDroppedLight,
@@ -28,7 +32,7 @@ import {
   unequipItemFromBody
 } from './catalog.js';
 import { resolvePinDarkvision } from './players.js';
-import { showToast } from './ui.js';
+import { showToast, showModalConfirm } from './ui.js';
 
 const droppedLightImgCache = new Map();
 window.addEventListener('vtt:media-arrived', (e) => {
@@ -75,6 +79,8 @@ let offCanvas = null;
 let offCtx = null;
 let gmPreviewAsPlayer = false;
 let drawSession = null; // { tool: 'rect'|'poly', sceneId, board, pointerId, startWorld, curWorld, points: [] }
+let wallSession = null; // { tool: 'wall'|'door'|'window'|'erase', sceneId, board, pointerId, anchorWorld, startWorld, curWorld, snapPoint, hitWallId, hoverWallId }
+let wallSnapEnabled = true;
 let escBound = false;
 
 function ensureOffscreen(viewW, viewH) {
@@ -614,10 +620,12 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
   }
 
   // 2. Brilhos sutis, tom frio da Visão no Escuro e guias visuais do Mestre (em espaço de mundo)
-  const needsWorldOverlay =
+    const needsWorldOverlay =
     hasDarkness ||
     (isGmView && lighting.scope === 'partial' && lighting.zones.length > 0) ||
-    Boolean(drawSession);
+    (isGmView && lighting.walls.length > 0) ||
+    Boolean(drawSession) ||
+    Boolean(wallSession);
 
   if (!needsWorldOverlay) return;
 
@@ -760,6 +768,11 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     ctx.restore();
   }
 
+    // 2F. Paredes, Portas, Janelas e prévia ao vivo (Mestre)
+  if (isGmView) {
+    drawGmWallsOverlay(ctx, board, scene, lighting);
+  }
+
   ctx.restore(); // fim clip scene
   ctx.restore(); // fim transform câmera
 }
@@ -885,6 +898,7 @@ export function startLightingZoneDrawing(tool, board) {
     updateActiveLighting({ scope: 'partial' });
   }
 
+    cancelWallDrawing();
   board.setPlacementMode(null);
   drawSession = {
     tool: tool === 'poly' ? 'poly' : 'rect',
@@ -898,22 +912,37 @@ export function startLightingZoneDrawing(tool, board) {
   board.canvas.classList.add('placing-pin');
   updateDrawBanner();
   board.requestRender();
+  ensureLightingKeysBound();
+}
 
-  if (!escBound) {
-    escBound = true;
-    window.addEventListener('keydown', (e) => {
-      if (!drawSession) return;
+function ensureLightingKeysBound() {
+  if (escBound) return;
+  escBound = true;
+  window.addEventListener('keydown', (e) => {
+    if (drawSession) {
       if (e.key === 'Escape') {
         cancelLightingDrawing();
         showToast('Desenho de área cancelado.');
       } else if (e.key === 'Enter' && drawSession.tool === 'poly' && drawSession.points.length >= 3) {
         finishPolygonZone();
       }
-    });
-  }
+      return;
+    }
+    if (wallSession) {
+      if (e.key === 'Escape') {
+        cancelWallDrawing();
+        showToast('Modo de paredes encerrado.');
+      } else if (e.key === 'Enter' && wallSession.tool === 'wall' && wallSession.anchorWorld) {
+        wallSession.anchorWorld = null;
+        updateWallBanner();
+        wallSession.board?.requestRender();
+      }
+    }
+  });
 }
 
 export function handleLightingPointerDown(e, worldPos, board) {
+  if (handleWallPointerDown(e, worldPos, board)) return true;
   if (!drawSession) return false;
   const scene = getActiveScene();
   if (!scene || drawSession.sceneId !== scene.id || state.role !== 'gm') {
@@ -957,6 +986,7 @@ export function handleLightingPointerDown(e, worldPos, board) {
 }
 
 export function handleLightingPointerMove(e, worldPos, board) {
+  if (handleWallPointerMove(e, worldPos, board)) return true;
   if (!drawSession) return false;
   const scene = getActiveScene();
   if (!scene || drawSession.sceneId !== scene.id) return false;
@@ -984,6 +1014,7 @@ export function handleLightingPointerMove(e, worldPos, board) {
 }
 
 export function handleLightingPointerUp(e, worldPos, board) {
+  if (handleWallPointerUp(e, worldPos, board)) return true;
   if (!drawSession) return false;
   if (drawSession.tool !== 'rect' || drawSession.pointerId !== e.pointerId) return false;
 
@@ -1062,14 +1093,19 @@ export function bindLightingSidebar(board) {
       setGmPreviewAsPlayer(chkPreview.checked, board);
     };
   }
+
+  bindWallSidebarControls(board);
 }
 
 export function syncLightingSidebar(board) {
   const scene = getActiveScene();
   if (!scene) return;
 
-  if (drawSession && (drawSession.sceneId !== scene.id || state.role !== 'gm')) {
+    if (drawSession && (drawSession.sceneId !== scene.id || state.role !== 'gm')) {
     cancelLightingDrawing();
+  }
+  if (wallSession && (wallSession.sceneId !== scene.id || state.role !== 'gm')) {
+    cancelWallDrawing();
   }
 
   const sec = document.getElementById('sidebar-lighting-section');
@@ -1129,11 +1165,13 @@ export function syncLightingSidebar(board) {
   const statusEl = document.getElementById('light-active-sources-hint');
   if (statusEl) {
     const activeLights = collectSceneLightSources(scene, 'gm');
-    statusEl.textContent =
+        statusEl.textContent =
       activeLights.length > 0
         ? `${activeLights.length} fonte${activeLights.length === 1 ? '' : 's'} de luz acesa${activeLights.length === 1 ? '' : 's'} neste mapa.`
         : 'Nenhuma tocha ou lanterna acesa neste mapa.';
   }
+
+  syncWallSidebarUI(lighting);
 }
 // ========================================================
 // EQUIPAMENTOS DE LUZ SOLTOS NO CENÁRIO (DESENHO, SOLTAR E PEGAR)
@@ -1555,5 +1593,700 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
   };
 
   render();
+}
+// ========================================================
+// PAREDES, PORTAS E JANELAS — DESENHO, IMÃ, AUTO-CORTE E COLISÃO
+// ========================================================
+function pointToSegmentInfo(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) {
+    return { dist: Math.hypot(px - x1, py - y1), t: 0, x: x1, y: y1, len: 0 };
+  }
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  const cx = x1 + t * dx;
+  const cy = y1 + t * dy;
+  return { dist: Math.hypot(px - cx, py - cy), t, x: cx, y: cy, len: Math.sqrt(lenSq) };
+}
+
+function findSnapPoint(worldPos, scene, zoom) {
+  if (!wallSnapEnabled || !scene) return null;
+  const walls = normalizeSceneLighting(scene.lighting).walls;
+  const maxDist = 14 / Math.max(0.25, zoom || 1);
+  let best = null;
+  let bestDist = maxDist;
+
+  for (const w of walls) {
+    const d1 = Math.hypot(worldPos.x - w.x1, worldPos.y - w.y1);
+    if (d1 < bestDist) {
+      bestDist = d1;
+      best = { x: w.x1, y: w.y1 };
+    }
+    const d2 = Math.hypot(worldPos.x - w.x2, worldPos.y - w.y2);
+    if (d2 < bestDist) {
+      bestDist = d2;
+      best = { x: w.x2, y: w.y2 };
+    }
+  }
+  return best;
+}
+
+function findClosestWall(worldPos, walls, maxWorldDist, onlyType = null) {
+  let best = null;
+  let bestInfo = null;
+  let bestDist = maxWorldDist;
+
+  for (const w of walls || []) {
+    if (onlyType && w.type !== onlyType) continue;
+    const info = pointToSegmentInfo(worldPos.x, worldPos.y, w.x1, w.y1, w.x2, w.y2);
+    if (info.dist < bestDist) {
+      bestDist = info.dist;
+      best = w;
+      bestInfo = info;
+    }
+  }
+  return best ? { wall: best, info: bestInfo } : null;
+}
+
+function splitWallWithOpening(scene, wallId, clickWorld, openingType) {
+  const lighting = normalizeSceneLighting(scene.lighting);
+  const idx = lighting.walls.findIndex((w) => w.id === wallId);
+  if (idx < 0) return false;
+
+  const target = lighting.walls[idx];
+  const info = pointToSegmentInfo(
+    clickWorld.x,
+    clickWorld.y,
+    target.x1,
+    target.y1,
+    target.x2,
+    target.y2
+  );
+  if (info.len < 12) return false;
+
+  const { cell } = getPxPerMeter(scene);
+  const ux = (target.x2 - target.x1) / info.len;
+  const uy = (target.y2 - target.y1) / info.len;
+
+  const openWidth = Math.min(cell, info.len * 0.92);
+  const half = openWidth / 2;
+  const projDist = info.t * info.len;
+  const centerDist = Math.max(half, Math.min(info.len - half, projDist));
+  const d1 = centerDist - half;
+  const d2 = centerDist + half;
+
+  const p1x = Math.round(target.x1 + ux * d1);
+  const p1y = Math.round(target.y1 + uy * d1);
+  const p2x = Math.round(target.x1 + ux * d2);
+  const p2y = Math.round(target.y1 + uy * d2);
+
+  const pieces = [];
+  if (d1 > 8) {
+    pieces.push({
+      id: `lw_${Date.now()}_a_${Math.random().toString(36).slice(2, 5)}`,
+      type: 'wall',
+      x1: target.x1,
+      y1: target.y1,
+      x2: p1x,
+      y2: p1y,
+      open: false,
+      locked: false
+    });
+  }
+
+  pieces.push({
+    id: `lw_${Date.now()}_o_${Math.random().toString(36).slice(2, 5)}`,
+    type: openingType,
+    x1: d1 > 8 ? p1x : target.x1,
+    y1: d1 > 8 ? p1y : target.y1,
+    x2: info.len - d2 > 8 ? p2x : target.x2,
+    y2: info.len - d2 > 8 ? p2y : target.y2,
+    open: false,
+    locked: false
+  });
+
+  if (info.len - d2 > 8) {
+    pieces.push({
+      id: `lw_${Date.now()}_b_${Math.random().toString(36).slice(2, 5)}`,
+      type: 'wall',
+      x1: p2x,
+      y1: p2y,
+      x2: target.x2,
+      y2: target.y2,
+      open: false,
+      locked: false
+    });
+  }
+
+  const nextWalls = [...lighting.walls];
+  nextWalls.splice(idx, 1, ...pieces);
+  setActiveLightingWalls(nextWalls);
+  return true;
+}
+
+function updateWallBanner() {
+  const banner = getOrCreateDrawBanner();
+  if (!wallSession) {
+    if (!drawSession) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+    }
+    return;
+  }
+
+  const tool = wallSession.tool;
+  const dotColor =
+    tool === 'wall'
+      ? '#f97316'
+      : tool === 'door'
+      ? '#eab308'
+      : tool === 'window'
+      ? '#38bdf8'
+      : '#ef4444';
+
+  if (tool === 'wall') {
+    const hasAnchor = Boolean(wallSession.anchorWorld);
+    banner.innerHTML =
+      '<span class="pcat-place-dot" style="background:' + dotColor + '"></span>' +
+      '<span class="pcat-place-text">' +
+        (hasAnchor
+          ? 'Clique no próximo ponto para continuar a <strong>Parede</strong>'
+          : 'Clique no mapa para iniciar uma <strong>Parede</strong>') +
+      '</span>' +
+      (hasAnchor ? '<button type="button" class="btn btn-secondary btn-sm" id="lw-break">Nova Linha</button>' : '') +
+      '<button type="button" class="btn btn-primary btn-sm" id="lw-done">Concluir</button>';
+  } else if (tool === 'door' || tool === 'window') {
+    const lbl = tool === 'door' ? 'Porta' : 'Janela';
+    banner.innerHTML =
+      '<span class="pcat-place-dot" style="background:' + dotColor + '"></span>' +
+      '<span class="pcat-place-text">Clique sobre uma parede para cortar uma <strong>' + lbl + '</strong> (ou arraste livre)</span>' +
+      '<button type="button" class="btn btn-primary btn-sm" id="lw-done">Concluir</button>';
+  } else {
+    banner.innerHTML =
+      '<span class="pcat-place-dot" style="background:' + dotColor + '"></span>' +
+      '<span class="pcat-place-text">Clique em qualquer <strong>Parede, Porta ou Janela</strong> para apagar</span>' +
+      '<button type="button" class="btn btn-primary btn-sm" id="lw-done">Concluir</button>';
+  }
+
+  banner.classList.remove('hidden');
+
+  const breakBtn = banner.querySelector('#lw-break');
+  if (breakBtn) {
+    breakBtn.onclick = () => {
+      if (wallSession) {
+        wallSession.anchorWorld = null;
+        updateWallBanner();
+        wallSession.board?.requestRender();
+      }
+    };
+  }
+  const doneBtn = banner.querySelector('#lw-done');
+  if (doneBtn) {
+    doneBtn.onclick = () => cancelWallDrawing();
+  }
+}
+
+export function cancelWallDrawing() {
+  const b = wallSession?.board;
+  wallSession = null;
+  if (b?.canvas && !drawSession) b.canvas.classList.remove('placing-pin');
+  const banner = document.getElementById('light-draw-banner');
+  if (banner && !drawSession) {
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+  }
+  const sc = getActiveScene();
+  if (sc) syncWallSidebarUI(normalizeSceneLighting(sc.lighting));
+  if (b) b.requestRender();
+}
+
+export function startWallDrawing(tool, board) {
+  const scene = getActiveScene();
+  if (!scene || !board || state.role !== 'gm') return;
+
+  if (wallSession && wallSession.tool === tool) {
+    cancelWallDrawing();
+    return;
+  }
+
+  cancelLightingDrawing();
+  board.setPlacementMode(null);
+
+  wallSession = {
+    tool,
+    sceneId: scene.id,
+    board,
+    pointerId: null,
+    anchorWorld: null,
+    startWorld: null,
+    curWorld: null,
+    snapPoint: null,
+    hitWallId: null,
+    hoverWallId: null
+  };
+
+  board.canvas.classList.add('placing-pin');
+  updateWallBanner();
+  syncWallSidebarUI(normalizeSceneLighting(scene.lighting));
+  board.requestRender();
+  ensureLightingKeysBound();
+}
+
+function handleWallPointerDown(e, worldPos, board) {
+  if (!wallSession) return false;
+  const scene = getActiveScene();
+  if (!scene || wallSession.sceneId !== scene.id || state.role !== 'gm') {
+    cancelWallDrawing();
+    return false;
+  }
+
+  const clamped = {
+    x: Math.max(0, Math.min(scene.width, worldPos.x)),
+    y: Math.max(0, Math.min(scene.height, worldPos.y))
+  };
+  const lighting = normalizeSceneLighting(scene.lighting);
+
+  if (wallSession.tool === 'erase') {
+    const hit = findClosestWall(clamped, lighting.walls, 15 / Math.max(0.25, board.camera.zoom));
+    if (hit) {
+      removeActiveLightingWall(hit.wall.id);
+      wallSession.hoverWallId = null;
+      board.requestRender();
+      showToast('Segmento removido.');
+    }
+    return true;
+  }
+
+  const snap = findSnapPoint(clamped, scene, board.camera.zoom);
+  const pt = snap || clamped;
+
+  if (wallSession.tool === 'wall') {
+    if (!wallSession.anchorWorld) {
+      wallSession.anchorWorld = pt;
+      wallSession.curWorld = pt;
+      wallSession.snapPoint = snap;
+      updateWallBanner();
+      board.requestRender();
+      return true;
+    }
+
+    const dist = Math.hypot(pt.x - wallSession.anchorWorld.x, pt.y - wallSession.anchorWorld.y);
+    if (dist >= 6) {
+      addActiveLightingWall({
+        type: 'wall',
+        x1: wallSession.anchorWorld.x,
+        y1: wallSession.anchorWorld.y,
+        x2: pt.x,
+        y2: pt.y
+      });
+      wallSession.anchorWorld = pt;
+      wallSession.curWorld = pt;
+      wallSession.snapPoint = snap;
+      updateWallBanner();
+      board.requestRender();
+    }
+    return true;
+  }
+
+  if (wallSession.tool === 'door' || wallSession.tool === 'window') {
+    const hitWall = findClosestWall(
+      clamped,
+      lighting.walls,
+      16 / Math.max(0.25, board.camera.zoom),
+      'wall'
+    );
+    wallSession.pointerId = e.pointerId;
+    wallSession.startWorld = snap || clamped;
+    wallSession.curWorld = snap || clamped;
+    wallSession.rawClickWorld = clamped;
+    wallSession.hitWallId = hitWall ? hitWall.wall.id : null;
+    board.canvas.setPointerCapture?.(e.pointerId);
+    board.requestRender();
+    return true;
+  }
+
+  return false;
+}
+
+function handleWallPointerMove(e, worldPos, board) {
+  if (!wallSession) return false;
+  const scene = getActiveScene();
+  if (!scene || wallSession.sceneId !== scene.id) return false;
+
+  const clamped = {
+    x: Math.max(0, Math.min(scene.width, worldPos.x)),
+    y: Math.max(0, Math.min(scene.height, worldPos.y))
+  };
+  const lighting = normalizeSceneLighting(scene.lighting);
+
+  if (wallSession.tool === 'erase') {
+    const hit = findClosestWall(clamped, lighting.walls, 15 / Math.max(0.25, board.camera.zoom));
+    const nextHover = hit ? hit.wall.id : null;
+    if (nextHover !== wallSession.hoverWallId) {
+      wallSession.hoverWallId = nextHover;
+      board.requestRender();
+    }
+    return false;
+  }
+
+  const snap = findSnapPoint(clamped, scene, board.camera.zoom);
+  wallSession.snapPoint = snap;
+  wallSession.curWorld = snap || clamped;
+
+  if (wallSession.tool === 'wall') {
+    board.requestRender();
+    return false;
+  }
+
+  if (wallSession.tool === 'door' || wallSession.tool === 'window') {
+    if (wallSession.pointerId === e.pointerId) {
+      board.requestRender();
+      return true;
+    }
+    board.requestRender();
+    return false;
+  }
+
+  return false;
+}
+
+function handleWallPointerUp(e, worldPos, board) {
+  if (!wallSession) return false;
+  if (wallSession.tool !== 'door' && wallSession.tool !== 'window') return false;
+  if (wallSession.pointerId !== e.pointerId) return false;
+
+  const scene = getActiveScene();
+  const start = wallSession.startWorld;
+  const rawClick = wallSession.rawClickWorld || start;
+  const hitWallId = wallSession.hitWallId;
+
+  const clamped = scene
+    ? {
+        x: Math.max(0, Math.min(scene.width, worldPos.x)),
+        y: Math.max(0, Math.min(scene.height, worldPos.y))
+      }
+    : wallSession.curWorld;
+
+  const snap = scene ? findSnapPoint(clamped, scene, board.camera.zoom) : null;
+  const end = snap || clamped;
+
+  wallSession.pointerId = null;
+  wallSession.startWorld = null;
+  wallSession.hitWallId = null;
+  wallSession.rawClickWorld = null;
+
+  if (!scene || !start || !end) {
+    board.requestRender();
+    return true;
+  }
+
+  const screenDrag = Math.hypot(end.x - start.x, end.y - start.y) * board.camera.zoom;
+  const lbl = wallSession.tool === 'door' ? 'Porta' : 'Janela';
+
+  if (screenDrag < 12 && hitWallId) {
+    const ok = splitWallWithOpening(scene, hitWallId, rawClick, wallSession.tool);
+    if (ok) {
+      showToast(lbl + ' inserida na parede!');
+    }
+  } else if (screenDrag >= 12) {
+    addActiveLightingWall({
+      type: wallSession.tool,
+      x1: start.x,
+      y1: start.y,
+      x2: end.x,
+      y2: end.y,
+      open: false,
+      locked: false
+    });
+    showToast(lbl + ' criada!');
+  } else {
+    showToast('Clique sobre uma parede existente ou arraste para desenhar a ' + lbl.toLowerCase() + '.');
+  }
+
+  board.requestRender();
+  return true;
+}
+
+function drawGmWallsOverlay(ctx, board, scene, lighting) {
+  const walls = lighting.walls || [];
+  const invZ = 1 / Math.max(0.25, board.camera.zoom);
+  const lineW = Math.max(2, 3.2 * invZ);
+
+  for (const w of walls) {
+    const isEraseHover = wallSession?.tool === 'erase' && wallSession.hoverWallId === w.id;
+    const strokeCol = isEraseHover
+      ? '#ef4444'
+      : w.type === 'door'
+      ? '#eab308'
+      : w.type === 'window'
+      ? '#38bdf8'
+      : '#f97316';
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = isEraseHover ? lineW * 1.6 : lineW;
+    if (isEraseHover) {
+      ctx.shadowColor = '#ef4444';
+      ctx.shadowBlur = 8 * invZ;
+    }
+    if ((w.type === 'door' || w.type === 'window') && w.open) {
+      ctx.setLineDash([6 * invZ, 5 * invZ]);
+      ctx.globalAlpha = 0.65;
+    }
+    ctx.beginPath();
+    ctx.moveTo(w.x1, w.y1);
+    ctx.lineTo(w.x2, w.y2);
+    ctx.stroke();
+
+    // Pontos dos vértices
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+    const dotR = Math.max(2.6, 3.4 * invZ);
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = Math.max(1, 1.4 * invZ);
+    for (const [px, py] of [[w.x1, w.y1], [w.x2, w.y2]]) {
+      ctx.beginPath();
+      ctx.arc(px, py, dotR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Marcador central em Portas e Janelas
+    if (w.type === 'door' || w.type === 'window') {
+      const mx = (w.x1 + w.x2) / 2;
+      const my = (w.y1 + w.y2) / 2;
+      const badgeR = Math.max(6, 7.5 * invZ);
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(mx, my, badgeR, 0, Math.PI * 2);
+      ctx.fillStyle = w.open ? 'rgba(16, 185, 129, 0.92)' : 'rgba(15, 23, 42, 0.92)';
+      ctx.fill();
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = Math.max(1.2, 1.6 * invZ);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${Math.max(7, 8.5 * invZ)}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(w.type === 'door' ? 'P' : 'J', mx, my + 0.5 * invZ);
+    }
+
+    ctx.restore();
+  }
+
+  // Prévia ao vivo durante o desenho
+  if (wallSession && wallSession.sceneId === scene.id) {
+    const tool = wallSession.tool;
+    const prevCol =
+      tool === 'door' ? '#eab308' : tool === 'window' ? '#38bdf8' : '#f97316';
+
+    const pStart = tool === 'wall' ? wallSession.anchorWorld : wallSession.startWorld;
+    const pEnd = wallSession.curWorld;
+
+    if (pStart && pEnd) {
+      ctx.save();
+      ctx.strokeStyle = prevCol;
+      ctx.lineWidth = lineW;
+      ctx.setLineDash([6 * invZ, 4 * invZ]);
+      ctx.beginPath();
+      ctx.moveTo(pStart.x, pStart.y);
+      ctx.lineTo(pEnd.x, pEnd.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (wallSession.snapPoint && tool !== 'erase') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(wallSession.snapPoint.x, wallSession.snapPoint.y, Math.max(6, 7.5 * invZ), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
+      ctx.fill();
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = Math.max(1.5, 2 * invZ);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+// ========================================================
+// BLOQUEIO DE MOVIMENTO EM PAREDES E PORTAS/JANELAS FECHADAS
+// ========================================================
+function segmentIntersectT(ax, ay, bx, by, cx, cy, dx, dy) {
+  const rx = bx - ax;
+  const ry = by - ay;
+  const sx = dx - cx;
+  const sy = dy - cy;
+  const denom = rx * sy - ry * sx;
+  if (Math.abs(denom) < 1e-8) return null;
+  const qpx = cx - ax;
+  const qpy = cy - ay;
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * ry - qpy * rx) / denom;
+  if (t >= 0 && t <= 1 && u >= -0.002 && u <= 1.002) {
+    return t;
+  }
+  return null;
+}
+
+function getBlockingWalls(scene) {
+  const lighting = normalizeSceneLighting(scene?.lighting);
+  if (!lighting.blockMovement || !lighting.walls.length) return [];
+  return lighting.walls.filter((w) => w.type === 'wall' || !w.open);
+}
+
+function findFirstBlockingHit(ax, ay, bx, by, blockers) {
+  let minT = Infinity;
+  let hitWall = null;
+  for (const w of blockers) {
+    const t = segmentIntersectT(ax, ay, bx, by, w.x1, w.y1, w.x2, w.y2);
+    if (t !== null && t < minT) {
+      minT = t;
+      hitWall = w;
+    }
+  }
+  return hitWall ? { t: minT, wall: hitWall } : null;
+}
+
+/**
+ * Impede tokens de jogadores de atravessarem paredes ou portas/janelas fechadas,
+ * deslizando suavemente ao longo da parede quando arrastados na diagonal.
+ */
+export function constrainMovementByWalls(scene, fromX, fromY, toX, toY) {
+  if (state.role === 'gm' || !scene) {
+    return { x: toX, y: toY, blocked: false };
+  }
+
+  const blockers = getBlockingWalls(scene);
+  if (!blockers.length) {
+    return { x: toX, y: toY, blocked: false };
+  }
+
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  const moveDist = Math.hypot(dx, dy);
+  if (moveDist < 0.01) {
+    return { x: fromX, y: fromY, blocked: false };
+  }
+
+  const pad = 4;
+  const hit = findFirstBlockingHit(fromX, fromY, toX, toY, blockers);
+
+  if (!hit) {
+    // Evita encostar exatamente sobre a linha da parede (previne vazamento no frame seguinte)
+    for (const w of blockers) {
+      const dTo = pointToSegmentInfo(toX, toY, w.x1, w.y1, w.x2, w.y2).dist;
+      if (dTo < pad) {
+        const dFrom = pointToSegmentInfo(fromX, fromY, w.x1, w.y1, w.x2, w.y2).dist;
+        if (dTo < dFrom) {
+          return { x: fromX, y: fromY, blocked: true };
+        }
+      }
+    }
+    return { x: toX, y: toY, blocked: false };
+  }
+
+  const safeT = Math.max(0, hit.t - pad / moveDist);
+  const stopX = fromX + dx * safeT;
+  const stopY = fromY + dy * safeT;
+
+  // Tenta deslizar ao longo da tangente da parede atingida
+  const wx = hit.wall.x2 - hit.wall.x1;
+  const wy = hit.wall.y2 - hit.wall.y1;
+  const wLen = Math.hypot(wx, wy);
+  if (wLen > 1) {
+    const tx = wx / wLen;
+    const ty = wy / wLen;
+    const remX = toX - stopX;
+    const remY = toY - stopY;
+    const proj = remX * tx + remY * ty;
+    const slideX = Math.max(0, Math.min(scene.width, stopX + tx * proj));
+    const slideY = Math.max(0, Math.min(scene.height, stopY + ty * proj));
+
+    const slideHit = findFirstBlockingHit(stopX, stopY, slideX, slideY, blockers);
+    if (!slideHit) {
+      const tooClose = blockers.some((w) => {
+        const dSlide = pointToSegmentInfo(slideX, slideY, w.x1, w.y1, w.x2, w.y2).dist;
+        const dStop = pointToSegmentInfo(stopX, stopY, w.x1, w.y1, w.x2, w.y2).dist;
+        return dSlide < pad * 0.8 && dSlide < dStop;
+      });
+      if (!tooClose) {
+        return { x: slideX, y: slideY, blocked: true };
+      }
+    }
+  }
+
+  return { x: stopX, y: stopY, blocked: true };
+}
+
+function bindWallSidebarControls(board) {
+  const submenu = document.getElementById('light-walls-submenu');
+  if (!submenu) return;
+
+  submenu.querySelectorAll('[data-wall-tool]').forEach((btn) => {
+    btn.onclick = () => startWallDrawing(btn.dataset.wallTool, board);
+  });
+
+  const chkSnap = document.getElementById('chk-wall-snap');
+  if (chkSnap) {
+    chkSnap.checked = wallSnapEnabled;
+    chkSnap.onchange = () => {
+      wallSnapEnabled = chkSnap.checked;
+    };
+  }
+
+  const chkBlock = document.getElementById('chk-wall-block-move');
+  if (chkBlock) {
+    chkBlock.onchange = () => {
+      updateActiveLighting({ blockMovement: chkBlock.checked });
+      showToast(
+        chkBlock.checked
+          ? 'Bloqueio de passagem em paredes e portas fechadas ativado.'
+          : 'Passagem livre em paredes ativada.'
+      );
+    };
+  }
+
+  const btnClear = document.getElementById('btn-light-clear-walls');
+  if (btnClear) {
+    btnClear.onclick = async () => {
+      const ok = await showModalConfirm({
+        title: 'Limpar Paredes do Mapa',
+        message: 'Remover todas as paredes, portas e janelas deste mapa?',
+        confirmText: 'Limpar Tudo'
+      });
+      if (ok) {
+        cancelWallDrawing();
+        clearActiveLightingWalls();
+        board.requestRender();
+        showToast('Paredes removidas deste mapa.');
+      }
+    };
+  }
+}
+
+function syncWallSidebarUI(lighting) {
+  const submenu = document.getElementById('light-walls-submenu');
+  if (!submenu || !lighting) return;
+
+  const countEl = document.getElementById('light-walls-count');
+  if (countEl) countEl.textContent = String((lighting.walls || []).length);
+
+  submenu.querySelectorAll('[data-wall-tool]').forEach((btn) => {
+    btn.classList.toggle('is-drawing', wallSession?.tool === btn.dataset.wallTool);
+  });
+
+  const chkSnap = document.getElementById('chk-wall-snap');
+  if (chkSnap) chkSnap.checked = wallSnapEnabled;
+
+  const chkBlock = document.getElementById('chk-wall-block-move');
+  if (chkBlock) chkBlock.checked = lighting.blockMovement !== false;
+
+  const btnClear = document.getElementById('btn-light-clear-walls');
+  if (btnClear) btnClear.classList.toggle('hidden', (lighting.walls || []).length === 0);
 }
 // FIM DO LIGHTING.JS
