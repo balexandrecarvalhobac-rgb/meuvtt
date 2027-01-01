@@ -3847,5 +3847,94 @@ body[data-net-role="guest"] .role-switch {
   gap: 8px;
   flex-wrap: wrap;
 }
-/* FIM DO MODALS.CSS */
+/* =========================================================
+   MODO DE ROLAGEM NA FICHA E SELOS AUTOMÁTICOS DE DESVANTAGEM
+   ========================================================= */
+.dnd-roll-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+}
 
+.dnd-roll-mode-lbl {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.dnd-roll-mode-group {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 4px;
+}
+
+.dnd-roll-mode-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.dnd-roll-mode-btn.active {
+  border-color: var(--accent-bright);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.dnd-roll-mode-btn[data-rmode="adv"].active {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+
+.dnd-roll-mode-btn[data-rmode="dis"].active {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.16);
+  color: #ef4444;
+}
+
+.dnd-auto-dis-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 1px 4px;
+  margin-left: 4px;
+  border-radius: 4px;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  color: #f87171;
+  flex-shrink: 0;
+}
+
+[data-theme="light"] .dnd-auto-dis-tag {
+  color: #b91c1c;
+}
+
+.dnd-has-auto-dis {
+  border-color: rgba(239, 68, 68, 0.55) !important;
+}
+
+.dnd-ab-mod.dnd-has-auto-dis {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.dnd-ab-mod .dnd-auto-dis-tag {
+  margin-left: 0;
+}
+/* FIM DO MODALS.CSS */
