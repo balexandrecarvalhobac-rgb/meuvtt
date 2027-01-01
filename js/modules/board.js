@@ -240,9 +240,12 @@ export class BoardEngine {
         el.classList.remove('dragging');
       }
 
-      if (pinAction && e.type === 'pointerup') {
+            if (pinAction && e.type === 'pointerup') {
         if (pinAction.moved) {
           this.onPinMoved(pinAction.pin);
+        } else if (state.role !== 'gm' && pinAction.pin.type === 'npc' && pinAction.pin.roleTag !== 'player') {
+          setSelectedPin(pinAction.pin.id);
+          this.requestRender();
         } else {
           this.onPinClick(pinAction.pin);
         }
