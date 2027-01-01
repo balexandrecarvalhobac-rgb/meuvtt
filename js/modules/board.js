@@ -25,6 +25,7 @@ import {
 import { initCombatTracker } from './combat.js';
 import {
   drawSceneLighting,
+  drawPlayerAwareGrid,
   hasAnimatedLights,
   isPointVisibleToPlayer,
   handleLightingPointerDown,
@@ -437,20 +438,20 @@ export class BoardEngine {
     ctx.lineWidth = Math.max(1, 1.5 / this.camera.zoom);
     ctx.strokeRect(0, 0, scene.width, scene.height);
 
-    // 4. Camada do Grid (chapado ou isométrico, quadrado ou hex)
-    drawGrid(ctx, scene.grid, scene.width, scene.height, viewRect, this.camera.zoom);
-
-        // 5. Destaque de snap da célula sob o cursor
-    if (this.hoveredCell) {
-      drawCellHighlight(
-        ctx,
-        scene.grid,
-        this.hoveredCell,
-        scene.width,
-        scene.height,
-        this.camera.zoom
-      );
-    }
+        // 4 e 5. Camada do Grid e destaque da célula (ocultos nas áreas escuras para jogadores)
+    drawPlayerAwareGrid(ctx, scene, () => {
+      drawGrid(ctx, scene.grid, scene.width, scene.height, viewRect, this.camera.zoom);
+      if (this.hoveredCell) {
+        drawCellHighlight(
+          ctx,
+          scene.grid,
+          this.hoveredCell,
+          scene.width,
+          scene.height,
+          this.camera.zoom
+        );
+      }
+    });
 
         const now = performance.now();
     const dtSec = this._lastFrameTime ? (now - this._lastFrameTime) / 1000 : 0.016;
