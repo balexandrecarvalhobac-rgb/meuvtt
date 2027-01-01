@@ -74,17 +74,39 @@ export async function deleteMediaRecord(id) {
 
 export async function exportBundleJSON(projectData) {
   const mediaIds = new Set();
+  const addId = (id) => {
+    if (id && typeof id === 'string') mediaIds.add(id);
+  };
+
   for (const scene of projectData.scenes || []) {
-    if (scene.imageId) mediaIds.add(scene.imageId);
-      for (const pin of scene.pins || []) {
-      if (pin.imageId) mediaIds.add(pin.imageId);
-      if (pin.dialogueImageId) mediaIds.add(pin.dialogueImageId);
-      if (pin.sprites) {
-        for (const sid of Object.values(pin.sprites)) {
-          if (sid) mediaIds.add(sid);
+    addId(scene.imageId);
+    for (const pin of scene.pins || []) {
+      addId(pin.imageId);
+      addId(pin.dialogueImageId);
+      if (pin.sprites && typeof pin.sprites === 'object') {
+        for (const sid of Object.values(pin.sprites)) addId(sid);
+      }
+      for (const bagItem of pin.bag?.items || []) {
+        addId(bagItem?.imageId);
+      }
+      if (pin.equipment && typeof pin.equipment === 'object') {
+        for (const slot of Object.values(pin.equipment)) {
+          if (slot && typeof slot === 'object') addId(slot.imageId);
         }
       }
     }
+  }
+
+  for (const invItem of projectData.inventory || []) {
+    addId(invItem?.imageId);
+  }
+
+  if (projectData.catalogImages && typeof projectData.catalogImages === 'object') {
+    for (const mid of Object.values(projectData.catalogImages)) addId(mid);
+  }
+
+  for (const customItem of projectData.customCatalog || []) {
+    addId(customItem?.imageId);
   }
 
   const mediaBundle = {};
@@ -92,9 +114,9 @@ export async function exportBundleJSON(projectData) {
     const rec = await getMediaRecord(id);
     if (rec?.blob) {
       mediaBundle[id] = {
-        width: rec.width,
-        height: rec.height,
-        mime: rec.mime,
+        width: rec.width || 0,
+        height: rec.height || 0,
+        mime: rec.mime || rec.mimeType || rec.blob.type || 'image/webp',
         dataUrl: await blobToDataURL(rec.blob)
       };
     }
@@ -128,12 +150,15 @@ export async function importBundleJSON(file) {
     for (const [id, entry] of Object.entries(parsed.media)) {
       if (entry?.dataUrl) {
         const blob = await dataURLToBlob(entry.dataUrl);
+        const resolvedMime = entry.mime || entry.mimeType || blob.type || 'image/webp';
         await saveMediaRecord({
           id,
           blob,
           width: entry.width || 0,
           height: entry.height || 0,
-          mime: entry.mime || blob.type,
+          mime: resolvedMime,
+          mimeType: resolvedMime,
+          originalSize: blob.size,
           compressedSize: blob.size
         });
       }
