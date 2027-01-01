@@ -82,26 +82,31 @@ function getOrderedCombatants(scene) {
 
 function sortCombatOrderByInitiative(scene, keepActivePinId = null) {
   const arr = getCombatArray();
-  if (!arr || arr.length <= 1 || !scene) return;
+  if (!arr || !scene) return;
   const initMap = getInitMap();
 
-  arr.sort((a, b) => {
-    const idA = getEntryPinId(a);
-    const idB = getEntryPinId(b);
-    const initA = initMap[idA] ?? -999;
-    const initB = initMap[idB] ?? -999;
-    if (initB !== initA) return initB - initA;
+  if (arr.length > 1) {
+    arr.sort((a, b) => {
+      const idA = getEntryPinId(a);
+      const idB = getEntryPinId(b);
+      const initA = initMap[idA] ?? -999;
+      const initB = initMap[idB] ?? -999;
+      if (initB !== initA) return initB - initA;
 
-    const pinA = scene.pins.find((p) => p.id === idA);
-    const pinB = scene.pins.find((p) => p.id === idB);
-    const dexA = Number(pinA?.sheet?.abilities?.dex ?? 10);
-    const dexB = Number(pinB?.sheet?.abilities?.dex ?? 10);
-    return dexB - dexA;
-  });
+      const pinA = scene.pins.find((p) => p.id === idA);
+      const pinB = scene.pins.find((p) => p.id === idB);
+      const dexA = Number(pinA?.sheet?.abilities?.dex ?? 10);
+      const dexB = Number(pinB?.sheet?.abilities?.dex ?? 10);
+      return dexB - dexA;
+    });
+  }
 
-  if (keepActivePinId) {
+  // Durante a montagem inicial do combate (antes de clicar em "Próximo"),
+  // a estrela sempre fica no 1º da iniciativa (índice 0).
+  const hasAdvancedManually = Boolean(state.combat?.hasAdvancedTurn);
+  if (hasAdvancedManually && keepActivePinId) {
     const newIdx = arr.findIndex((e) => getEntryPinId(e) === keepActivePinId);
-    if (newIdx >= 0) state.combat.turnIndex = newIdx;
+    state.combat.turnIndex = newIdx >= 0 ? newIdx : 0;
   } else {
     state.combat.turnIndex = 0;
   }
@@ -194,6 +199,7 @@ export function advanceCombatTurn(board) {
 
   const nextIdx = ((Number(state.combat.turnIndex) || 0) + 1) % list.length;
   state.combat.turnIndex = nextIdx;
+  state.combat.hasAdvancedTurn = true;
   if (nextIdx === 0) {
     state.combat.round = (Number(state.combat.round) || 1) + 1;
   }
@@ -218,6 +224,7 @@ function clearAllCombat(board) {
     state.combat.turnIndex = 0;
     state.combat.round = 1;
     state.combat.initiatives = {};
+    state.combat.hasAdvancedTurn = false;
   }
   renderCombatTrackerHud(board || boundBoard);
   if (board || boundBoard) (board || boundBoard).requestRender();
