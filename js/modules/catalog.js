@@ -1239,7 +1239,8 @@ export function openCatalogModal({
   const isGM = state.role === 'gm';
   let activeTab = initialTab || 'weapon';
   let searchTerm = '';
-  let subFilter = 'all';
+    let subFilter = 'all';
+  let creatorOpen = false;
 
   const tempUrls = [];
   const modalThumbUrlCache = new Map();
@@ -1259,35 +1260,39 @@ export function openCatalogModal({
   };
 
   const scene = getActiveScene();
-    const scenePlayers = (scene?.pins || []).filter(
+  const scenePlayers = (scene?.pins || []).filter(
     (p) => p.type === 'player' || p.type === 'npc'
   );
   let targetPin = pin || (scenePlayers.length === 1 ? scenePlayers[0] : null);
 
   root.classList.remove('minimized');
   root.innerHTML =
-    '<div class="modal-card catalog-popup-card">' +
-      '<div class="pin-viewer-header player-hub-header" id="cat-drag-handle" title="Arraste para mover o catálogo">' +
-        '<div class="pin-avatar doc-avatar">' +
-          '<span class="pin-avatar-svg" style="color:var(--accent-bright)">' + getUiIcon('swords', 24) + '</span>' +
-        '</div>' +
-        '<div class="pin-viewer-title">' +
-          '<h3>Catálogo de Armas e Itens</h3>' +
-          '<div class="pin-badges">' +
-            '<span class="mini-badge">D&D 5e (2014) Completo</span>' +
-            '<span class="mini-badge" id="cat-target-badge"></span>' +
-          '</div>' +
+    '<div class="modal-card catalog-popup-card cat-compact">' +
+      '<div class="pin-viewer-header player-hub-header cat-compact-header" id="cat-drag-handle" title="Arraste para mover o catálogo">' +
+        '<div class="cat-head-inline">' +
+          '<span class="cat-head-icon">' + getUiIcon('swords', 15) + '</span>' +
+          '<h3>Catálogo 5e</h3>' +
+          '<span class="mini-badge" id="cat-target-badge"></span>' +
         '</div>' +
         '<div class="player-hub-win-controls">' +
-          '<button type="button" class="mini-btn" id="cat-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 14) + '</button>' +
-          '<button type="button" class="mini-btn" id="cat-close-top" title="Fechar">' + getUiIcon('close', 14) + '</button>' +
+          '<button type="button" class="mini-btn" id="cat-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 13) + '</button>' +
+          '<button type="button" class="mini-btn" id="cat-close-top" title="Fechar">' + getUiIcon('close', 13) + '</button>' +
         '</div>' +
       '</div>' +
 
-      (!pin && isGM && scenePlayers.length > 0
-        ? '<div class="cat-gm-target-row">' +
-            '<span class="hint-text">Enviar itens adicionados para:</span>' +
-            '<select id="cat-target-select" class="modal-select">' +
+      '<div class="catalog-tabs" role="tablist">' +
+        '<button type="button" class="modal-tab" data-cat="weapon">Armas</button>' +
+        '<button type="button" class="modal-tab" data-cat="armor">Armaduras</button>' +
+        '<button type="button" class="modal-tab" data-cat="wearable">Vestuário</button>' +
+        '<button type="button" class="modal-tab" data-cat="gear">Aventura</button>' +
+        '<button type="button" class="modal-tab" data-cat="custom">' + getUiIcon('plus', 11) + '<span>Criados</span></button>' +
+      '</div>' +
+
+      '<div class="catalog-toolbar" id="cat-toolbar">' +
+        '<input type="text" id="cat-search-input" class="modal-input" placeholder="Buscar item, dano, 2 mãos..." />' +
+        '<select id="cat-sub-filter" class="modal-select"></select>' +
+        (!pin && isGM && scenePlayers.length > 0
+          ? '<select id="cat-target-select" class="modal-select cat-target-inline" title="Enviar itens para a mochila de...">' +
               scenePlayers
                 .map(
                   (p) =>
@@ -1295,26 +1300,13 @@ export function openCatalogModal({
                     p.id +
                     '"' +
                     (targetPin && targetPin.id === p.id ? ' selected' : '') +
-                    '>' +
+                    '>→ ' +
                     (p.name || 'Jogador') +
                     '</option>'
                 )
                 .join('') +
-            '</select>' +
-          '</div>'
-        : '') +
-
-      '<div class="catalog-tabs" role="tablist">' +
-        '<button type="button" class="modal-tab" data-cat="weapon">Armas</button>' +
-        '<button type="button" class="modal-tab" data-cat="armor">Armaduras & Escudos</button>' +
-        '<button type="button" class="modal-tab" data-cat="wearable">Vestuário</button>' +
-        '<button type="button" class="modal-tab" data-cat="gear">Aventura & Kits</button>' +
-        '<button type="button" class="modal-tab" data-cat="custom">' + getUiIcon('plus', 12) + '<span>Itens Criados</span></button>' +
-      '</div>' +
-
-      '<div class="catalog-toolbar" id="cat-toolbar">' +
-        '<input type="text" id="cat-search-input" class="modal-input" placeholder="Buscar por nome, dano, 2 mãos, escudo, poção..." />' +
-        '<select id="cat-sub-filter" class="modal-select"></select>' +
+            '</select>'
+          : '') +
       '</div>' +
 
       '<div class="modal-scroll-body catalog-scroll-body">' +
@@ -1324,12 +1316,11 @@ export function openCatalogModal({
 
       '<input type="file" id="cat-item-img-file" accept="image/png,image/webp,image/jpeg,image/*" hidden />' +
 
-      '<div class="modal-actions modal-actions-spread">' +
+      '<div class="modal-actions modal-actions-spread cat-compact-footer">' +
         '<span class="hint-text" id="cat-count-hint"></span>' +
-        '<button type="button" class="btn btn-primary btn-sm" id="cat-close-btn">Fechar</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="cat-close-btn">Fechar</button>' +
       '</div>' +
     '</div>';
-
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
 
@@ -1402,7 +1393,7 @@ export function openCatalogModal({
     subFilterEl.value = 'all';
   };
 
-  const renderGmCreator = () => {
+    const renderGmCreator = () => {
     if (activeTab !== 'custom' || !isGM) {
       gmCreatorEl.classList.add('hidden');
       gmCreatorEl.innerHTML = '';
@@ -1410,9 +1401,27 @@ export function openCatalogModal({
     }
 
     gmCreatorEl.classList.remove('hidden');
+    if (!creatorOpen) {
+      gmCreatorEl.innerHTML =
+        '<div class="cat-creator-collapsed">' +
+          '<span class="hint-text">Itens exclusivos desta campanha (salvos no .json)</span>' +
+          '<button type="button" class="btn btn-primary btn-sm" id="cc-btn-expand">' +
+            getUiIcon('plus', 12) + '<span>Novo Item</span>' +
+          '</button>' +
+        '</div>';
+      gmCreatorEl.querySelector('#cc-btn-expand').onclick = () => {
+        creatorOpen = true;
+        renderGmCreator();
+      };
+      return;
+    }
+
     gmCreatorEl.innerHTML =
       '<div class="dnd-card cat-create-card">' +
-        '<div class="dnd-card-title">' + getUiIcon('plus', 14) + '<span>Criar Novo Item Personalizado (Mestre)</span></div>' +
+        '<div class="dnd-card-title dnd-title-spread">' +
+          '<span>' + getUiIcon('plus', 13) + ' Novo Item Personalizado</span>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="cc-btn-collapse">Recolher</button>' +
+        '</div>' +
 
         '<div class="cat-create-img-row">' +
           '<div class="cat-item-thumb cat-create-thumb doc-thumb-checkered" id="cc-img-prev">' +
@@ -1515,6 +1524,14 @@ export function openCatalogModal({
           '<button type="button" class="btn btn-primary btn-sm" id="cc-btn-save">' + getUiIcon('plus', 13) + '<span>Salvar em Itens Criados</span></button>' +
         '</div>' +
       '</div>';
+
+    const collapseBtn = document.getElementById('cc-btn-collapse');
+    if (collapseBtn) {
+      collapseBtn.onclick = () => {
+        creatorOpen = false;
+        renderGmCreator();
+      };
+    }
 
     const ccImgFile = document.getElementById('cc-img-file');
     const ccImgPrev = document.getElementById('cc-img-prev');
@@ -1620,6 +1637,7 @@ export function openCatalogModal({
       }
       draftCustomImageId = null;
       draftCustomImageUrl = null;
+      creatorOpen = false;
       showToast('Item "' + name + '" criado e salvo em Itens Criados!');
       renderGmCreator();
       renderCatalogList();
@@ -1679,16 +1697,16 @@ export function openCatalogModal({
       const currentImgId = getCatalogItemImageId(it);
       const placeholderIcon = it.category === 'weapon' ? 'swords' : it.category === 'armor' ? 'shield' : 'backpack';
 
-      card.innerHTML =
+            card.innerHTML =
         '<div class="cat-thumb-col">' +
-          '<div class="cat-item-thumb doc-thumb-checkered' + (isGM ? ' is-clickable' : '') + '" title="' + (isGM ? 'Clique para colocar imagem (.png) neste item' : '') + '">' +
-            '<span class="cat-thumb-ph">' + getUiIcon(placeholderIcon, 20) + '</span>' +
+          '<div class="cat-item-thumb doc-thumb-checkered' + (isGM ? ' is-clickable' : '') + '" title="' + (isGM ? 'Clique para subir imagem (.png)' : '') + '">' +
+            '<span class="cat-thumb-ph">' + getUiIcon(placeholderIcon, 16) + '</span>' +
           '</div>' +
           (isGM
             ? '<div class="cat-thumb-gm-btns">' +
                 '<button type="button" class="cat-img-mini-btn cat-img-up" title="Subir imagem (.png)">Img</button>' +
                 (currentImgId
-                  ? '<button type="button" class="cat-img-mini-btn cat-img-clr" title="Remover imagem">' + getUiIcon('close', 10) + '</button>'
+                  ? '<button type="button" class="cat-img-mini-btn cat-img-clr" title="Remover imagem">' + getUiIcon('close', 9) + '</button>'
                   : '') +
               '</div>'
             : '') +
@@ -1696,15 +1714,14 @@ export function openCatalogModal({
         '<div class="catalog-item-main">' +
           '<div class="catalog-item-head">' +
             '<strong class="catalog-item-name"></strong>' +
-            '<span class="mini-badge catalog-subcat"></span>' +
           '</div>' +
           '<div class="catalog-item-stats"></div>' +
           '<p class="catalog-item-props"></p>' +
         '</div>' +
         '<div class="catalog-item-actions">' +
-          '<button type="button" class="btn btn-primary btn-sm cat-add-btn">' + getUiIcon('plus', 12) + '<span>Mochila</span></button>' +
+          '<button type="button" class="btn btn-primary btn-sm cat-add-btn" title="Adicionar à mochila">' + getUiIcon('plus', 13) + '</button>' +
           (activeTab === 'custom' && isGM
-            ? '<button type="button" class="mini-btn cat-del-custom" title="Excluir do catálogo">' + getUiIcon('trash', 12) + '</button>'
+            ? '<button type="button" class="mini-btn cat-del-custom" title="Excluir do catálogo">' + getUiIcon('trash', 11) + '</button>'
             : '') +
         '</div>';
 
@@ -1743,8 +1760,10 @@ export function openCatalogModal({
         }
       }
 
-      card.querySelector('.catalog-item-name').textContent = it.name;
-      card.querySelector('.catalog-subcat').textContent = it.subcat || 'Item';
+      const nameEl = card.querySelector('.catalog-item-name');
+      nameEl.textContent = it.name;
+      nameEl.title = it.name + (it.subcat ? ' • ' + it.subcat : '');
+
       const statsEl = card.querySelector('.catalog-item-stats');
       statsBadges.forEach((b) => {
         const sp = document.createElement('span');
@@ -1755,6 +1774,7 @@ export function openCatalogModal({
       const propsEl = card.querySelector('.catalog-item-props');
       if (it.props && it.props !== '—') {
         propsEl.textContent = it.props;
+        propsEl.title = it.props;
       } else {
         propsEl.style.display = 'none';
       }
