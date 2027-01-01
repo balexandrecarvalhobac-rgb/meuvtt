@@ -45,6 +45,7 @@ export const state = {
   inventory: [],
   customCatalog: [],
   catalogImages: {},
+  pinCatalog: { albums: [], templates: [] },
   scenes: [],
   sheets: [] // Reservado para o módulo de fichas genéricas
 };
@@ -101,17 +102,28 @@ export function hydrateProject(data) {
     data.catalogImages && typeof data.catalogImages === 'object'
       ? { ...data.catalogImages }
       : {};
-  state.targets =
+    state.targets =
     data.targets && typeof data.targets === 'object'
       ? { ...data.targets }
       : {};
+  state.pinCatalog =
+    data.pinCatalog && typeof data.pinCatalog === 'object'
+      ? {
+          albums: Array.isArray(data.pinCatalog.albums) ? data.pinCatalog.albums : [],
+          templates: Array.isArray(data.pinCatalog.templates) ? data.pinCatalog.templates : []
+        }
+      : { albums: [], templates: [] };
   } else {
     const initial = createDefaultScene('Mapa Principal');
     state.scenes = [initial];
     state.activeSceneId = initial.id;
     state.sheets = [];
-    state.combat = { order: [], turnIndex: 0 };
+    state.combat = { order: [], turnIndex: 0, round: 1, started: false, turnMovement: {} };
     state.inventory = [];
+    state.customCatalog = [];
+    state.catalogImages = {};
+    state.targets = {};
+    state.pinCatalog = { albums: [], templates: [] };
   }
   state.selectedPinId = null;
   notify('hydrate');
@@ -172,6 +184,7 @@ export function getSerializableProject() {
     inventory: state.inventory,
     customCatalog: state.customCatalog || [],
     catalogImages: state.catalogImages || {},
+    pinCatalog: state.pinCatalog || { albums: [], templates: [] },
     targets: state.targets || {},
     scenes: state.scenes,
     sheets: state.sheets
@@ -736,10 +749,216 @@ export function resetPinTurnMovement(pinId = null) {
   if (!state.combat.turnMovement || typeof state.combat.turnMovement !== 'object') {
     state.combat.turnMovement = {};
   }
-  if (pinId) {
+    if (pinId) {
     delete state.combat.turnMovement[pinId];
   } else {
     state.combat.turnMovement = {};
   }
   notify('combat');
+}
+
+// ========================================================
+// CATÁLOGO DE PINS DO MESTRE (MOLDES & ÁLBUNS)
+// ========================================================
+function ensurePinCatalog() {
+  if (!state.pinCatalog || typeof state.pinCatalog !== 'object') {
+    state.pinCatalog = { albums: [], templates: [] };
+  }
+  if (!Array.isArray(state.pinCatalog.albums)) state.pinCatalog.albums = [];
+  if (!Array.isArray(state.pinCatalog.templates)) state.pinCatalog.templates = [];
+  return state.pinCatalog;
+}
+
+function deepCloneSafe(obj) {
+  if (obj === null || obj === undefined) return obj;
+  try {
+    return typeof structuredClone === 'function'
+      ? structuredClone(obj)
+      : JSON.parse(JSON.stringify(obj));
+  } catch {
+    return JSON.parse(JSON.stringify(obj));
+  }
+}
+
+export function resolvePinCatalogCategory(pin) {
+  if (!pin) return 'local';
+  if (pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player')) return 'player';
+  if (pin.type === 'npc') return 'npc';
+  if (pin.type === 'document') return 'document';
+  return 'local';
+}
+
+export function sanitizePinForCatalog(pin, forcedCategory = null) {
+  const category = forcedCategory || resolvePinCatalogCategory(pin);
+  const data = deepCloneSafe(pin || {});
+
+  delete data.id;
+  delete data.x;
+  delete data.y;
+  delete data.targetSceneId;
+  delete data.collected;
+
+  data.type = category;
+
+  if (category === 'npc' || category === 'player') {
+    const maxHp = Math.max(1, Number(data.maxHp ?? data.hp ?? 20));
+    data.maxHp = maxHp;
+    data.hp = maxHp;
+    data.facing = 'front';
+    if (!data.sprites || typeof data.sprites !== 'object') {
+      data.sprites = { front: null, back: null, left: null, right: null };
+    }
+    if (category === 'player') {
+      data.roleTag = 'player';
+      data.accessPin = '';
+      data.hidden = false;
+    }
+  } else if (category === 'document') {
+    data.collected = false;
+  }
+
+  return { category, data };
+}
+
+export function getPinCatalog() {
+  return ensurePinCatalog();
+}
+
+export function addPinCatalogAlbum(name, color = '#d4a64f') {
+  const cat = ensurePinCatalog();
+  const cleanName = String(name || '').trim();
+  if (!cleanName) return null;
+
+  const album = {
+    id: `alb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    color: color || '#d4a64f'
+  };
+  cat.albums.push(album);
+  notify('pinCatalog');
+  return album;
+}
+
+export function updatePinCatalogAlbum(albumId, patch = {}) {
+  const cat = ensurePinCatalog();
+  const album = cat.albums.find((a) => a.id === albumId);
+  if (!album) return null;
+  if (typeof patch.name === 'string' && patch.name.trim()) {
+    album.name = patch.name.trim();
+  }
+  if (typeof patch.color === 'string' && patch.color.trim()) {
+    album.color = patch.color.trim();
+  }
+  notify('pinCatalog');
+  return album;
+}
+
+export function removePinCatalogAlbum(albumId) {
+  const cat = ensurePinCatalog();
+  const prevLen = cat.albums.length;
+  cat.albums = cat.albums.filter((a) => a.id !== albumId);
+  if (cat.albums.length === prevLen) return false;
+
+  // Regra de segurança: excluir um álbum nunca apaga os pins — move para "Sem Álbum"
+  cat.templates.forEach((tpl) => {
+    if (tpl.albumId === albumId) tpl.albumId = null;
+  });
+  notify('pinCatalog');
+  return true;
+}
+
+export function addPinCatalogTemplate({ pin, category = null, albumId = null }) {
+  const cat = ensurePinCatalog();
+  const sanitized = sanitizePinForCatalog(pin, category);
+  const validAlbumId =
+    albumId && cat.albums.some((a) => a.id === albumId) ? albumId : null;
+
+  const template = {
+    id: `tpl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    albumId: validAlbumId,
+    category: sanitized.category,
+    name: String(sanitized.data.name || 'Pin sem nome').trim(),
+    createdAt: Date.now(),
+    data: sanitized.data
+  };
+
+  cat.templates.unshift(template);
+  notify('pinCatalog');
+  return template;
+}
+
+export function updatePinCatalogTemplate(templateId, patch = {}) {
+  const cat = ensurePinCatalog();
+  const tpl = cat.templates.find((t) => t.id === templateId);
+  if (!tpl) return null;
+
+  if (patch.pin) {
+    const sanitized = sanitizePinForCatalog(patch.pin, patch.category || tpl.category);
+    tpl.category = sanitized.category;
+    tpl.data = sanitized.data;
+    tpl.name = String(sanitized.data.name || tpl.name || 'Pin sem nome').trim();
+  }
+  if (typeof patch.name === 'string' && patch.name.trim()) {
+    tpl.name = patch.name.trim();
+    if (tpl.data) tpl.data.name = tpl.name;
+  }
+  if (patch.albumId !== undefined) {
+    tpl.albumId =
+      patch.albumId && cat.albums.some((a) => a.id === patch.albumId)
+        ? patch.albumId
+        : null;
+  }
+
+  notify('pinCatalog');
+  return tpl;
+}
+
+export function removePinCatalogTemplate(templateId) {
+  const cat = ensurePinCatalog();
+  const prevLen = cat.templates.length;
+  cat.templates = cat.templates.filter((t) => t.id !== templateId);
+  if (cat.templates.length === prevLen) return false;
+  notify('pinCatalog');
+  return true;
+}
+
+export function spawnPinFromCatalogTemplate(sceneId, templateId, position = null) {
+  const cat = ensurePinCatalog();
+  const tpl = cat.templates.find((t) => t.id === templateId);
+  const scene = getSceneById(sceneId);
+  if (!tpl || !scene) return null;
+
+  const cloned = deepCloneSafe(tpl.data || {});
+  const x = position?.x ?? scene.width / 2;
+  const y = position?.y ?? scene.height / 2;
+  const cfg = { ...cloned, x, y };
+
+  let createdPin = null;
+
+  if (tpl.category === 'player') {
+    createdPin = addPlayerPin(sceneId, cfg);
+    if (createdPin) {
+      if (cloned.equipment) createdPin.equipment = deepCloneSafe(cloned.equipment);
+      if (cloned.damageAffinities) {
+        createdPin.damageAffinities = deepCloneSafe(cloned.damageAffinities);
+      }
+      notify('pins');
+    }
+  } else if (tpl.category === 'npc') {
+    createdPin = addNpcPin(sceneId, cfg);
+    if (createdPin) {
+      if (cloned.dialogueImageId) createdPin.dialogueImageId = cloned.dialogueImageId;
+      if (cloned.sheet) createdPin.sheet = deepCloneSafe(cloned.sheet);
+      if (cloned.bag) createdPin.bag = deepCloneSafe(cloned.bag);
+      if (cloned.equipment) createdPin.equipment = deepCloneSafe(cloned.equipment);
+      notify('pins');
+    }
+  } else if (tpl.category === 'document') {
+    createdPin = addDocumentPin(sceneId, cfg);
+  } else {
+    const res = addLocalPin(sceneId, cfg);
+    createdPin = res?.pin || null;
+  }
+
+  return createdPin;
 }
