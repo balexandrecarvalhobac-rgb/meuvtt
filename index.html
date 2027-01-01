@@ -39,23 +39,23 @@
         </button>
       </div>
 
-      <span class="topbar-divider" aria-hidden="true"></span>
+            <span class="topbar-divider player-only" aria-hidden="true"></span>
 
-            <div class="topbar-cluster" aria-label="Ferramentas da Partida">
+      <div class="topbar-cluster player-only" aria-label="Ferramentas da Partida">
         <div class="topbar-player-group" role="group" aria-label="Inventário e Diário de Campanha">
-          <button id="btn-open-inventory" class="btn btn-secondary btn-sm" title="Abrir Inventário de Documentos">
-            <svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-9z"/><path d="M9 6V4a3 3 0 0 1 6 0v2"/><path d="M4 13h16"/><path d="M9 13v3h6v-3"/></svg>
+          <button id="btn-open-inventory" class="btn btn-secondary btn-sm" title="Abrir Documentos e Pistas Guardadas">
+            <svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/></svg>
             <span class="tb-label">Inventário</span>
             <span id="inventory-count-badge" class="inv-badge">0</span>
           </button>
-          <span class="topbar-group-sep player-only" aria-hidden="true"></span>
-          <button id="btn-open-journal" class="btn btn-secondary btn-sm player-only" title="Abrir Diário de Campanha">
+          <span class="topbar-group-sep" aria-hidden="true"></span>
+          <button id="btn-open-journal" class="btn btn-secondary btn-sm" title="Abrir Diário de Campanha">
             <svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v18H4.5A2.5 2.5 0 0 1 2 18.5v-13z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v18h7.5a2.5 2.5 0 0 0 2.5-2.5v-13z"/></svg>
             <span class="tb-label">Diário</span>
             <span id="journal-count-badge" class="inv-badge">0</span>
           </button>
         </div>
-        <button id="btn-player-character" class="btn btn-primary btn-sm player-only" title="Criar ou abrir seu Personagem">
+        <button id="btn-player-character" class="btn btn-primary btn-sm" title="Criar ou abrir seu Personagem">
           <svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
           <span id="player-char-btn-label">Criar Personagem</span>
         </button>
