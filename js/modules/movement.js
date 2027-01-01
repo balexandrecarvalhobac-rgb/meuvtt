@@ -93,13 +93,23 @@ function computeTrailGeometry(points, maxSpeed, scene) {
   const cell = Math.max(24, Number(scene?.grid?.size || scene?.grid?.cellSize || 70));
   const gridType = scene?.grid?.type || 'square-flat';
   const isIso = gridType === 'square-iso' || gridType === 'hex-iso';
+  const dashLimit = maxSpeed * 2;
 
   const blueSegs = [];
+  const orangeSegs = [];
   const redSegs = [];
   const ticks = [];
-  let splitPoint = null;
+  let splitDashPoint = null;
+  let splitOverPoint = null;
   let totalMeters = 0;
   let nextTick = 1.5;
+
+  const pushSubSeg = (p1, p2, d1, d2) => {
+    const midD = (d1 + d2) / 2;
+    if (midD <= maxSpeed) blueSegs.push([p1, p2]);
+    else if (midD <= dashLimit) orangeSegs.push([p1, p2]);
+    else redSegs.push([p1, p2]);
+  };
 
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i];
@@ -113,27 +123,38 @@ function computeTrailGeometry(points, maxSpeed, scene) {
     // Marcações a cada 1,5m (1 quadrado D&D)
     while (nextTick <= accAfter - 0.05) {
       const tTick = (nextTick - accBefore) / segM;
+      const zone =
+        nextTick > dashLimit + 0.01
+          ? 'red'
+          : nextTick > maxSpeed + 0.01
+          ? 'orange'
+          : 'blue';
       ticks.push({
         x: a.x + (b.x - a.x) * tTick,
         y: a.y + (b.y - a.y) * tTick,
-        over: nextTick > maxSpeed + 0.01
+        zone
       });
       nextTick += 1.5;
     }
 
-    if (accAfter <= maxSpeed) {
-      blueSegs.push([a, b]);
-    } else if (accBefore >= maxSpeed) {
-      redSegs.push([a, b]);
-    } else {
-      const t = (maxSpeed - accBefore) / segM;
-      const mid = {
-        x: a.x + (b.x - a.x) * t,
-        y: a.y + (b.y - a.y) * t
-      };
-      splitPoint = mid;
-      blueSegs.push([a, mid]);
-      redSegs.push([mid, b]);
+    // Divide o segmento nos pontos exatos de maxSpeed (Disparada) e dashLimit (Além)
+    const cuts = [{ d: accBefore, pt: a }];
+    if (accBefore < maxSpeed && accAfter > maxSpeed) {
+      const t1 = (maxSpeed - accBefore) / segM;
+      const p1 = { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1 };
+      splitDashPoint = p1;
+      cuts.push({ d: maxSpeed, pt: p1 });
+    }
+    if (accBefore < dashLimit && accAfter > dashLimit) {
+      const t2 = (dashLimit - accBefore) / segM;
+      const p2 = { x: a.x + (b.x - a.x) * t2, y: a.y + (b.y - a.y) * t2 };
+      splitOverPoint = p2;
+      cuts.push({ d: dashLimit, pt: p2 });
+    }
+    cuts.push({ d: accAfter, pt: b });
+
+    for (let c = 0; c < cuts.length - 1; c++) {
+      pushSubSeg(cuts[c].pt, cuts[c + 1].pt, cuts[c].d, cuts[c + 1].d);
     }
 
     totalMeters = accAfter;
@@ -141,15 +162,17 @@ function computeTrailGeometry(points, maxSpeed, scene) {
 
   return {
     blueSegs,
+    orangeSegs,
     redSegs,
     ticks,
-    splitPoint,
+    splitDashPoint,
+    splitOverPoint,
+    dashLimit,
     totalMeters,
     squares: totalMeters / 1.5,
     cell
   };
 }
-
 function resolveActiveTrail(scene) {
   if (!pointerDown || !scene || !Array.isArray(scene.pins)) return null;
 
@@ -302,7 +325,7 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
   ctx.fillStyle = '#e0f2fe';
   ctx.fill();
 
-  // 2. Trecho Azul (dentro do deslocamento padrão configurado)
+    // 2. Trecho Azul (deslocamento normal)
   strokeSegments(
     ctx,
     geom.blueSegs,
@@ -312,29 +335,39 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
     dash
   );
 
-  // 3. Trecho Vermelho (acima do limite de deslocamento)
+  // 3. Trecho Laranja (Disparada — até 2x o deslocamento)
   strokeSegments(
     ctx,
-    geom.redSegs,
-    '#ef4444',
-    'rgba(220, 38, 38, 0.42)',
+    geom.orangeSegs,
+    '#f59e0b',
+    'rgba(245, 158, 11, 0.38)',
     lineW,
     dash
   );
 
-  // 4. Pontos de marcação a cada 1,5m (1 quadrado)
+  // 4. Trecho Vermelho (além da Disparada)
+  strokeSegments(
+    ctx,
+    geom.redSegs,
+    '#ef4444',
+    'rgba(220, 38, 38, 0.44)',
+    lineW,
+    dash
+  );
+
+  // 5. Pontos de marcação a cada 1,5m (1 quadrado)
   const tickR = Math.max(2.2, 3.2 / safeZoom);
   geom.ticks.forEach((tk) => {
     ctx.beginPath();
     ctx.arc(tk.x, tk.y, tickR, 0, Math.PI * 2);
-    ctx.fillStyle = tk.over ? '#fecaca' : '#e0f2fe';
+    ctx.fillStyle = tk.zone === 'red' ? '#fecaca' : tk.zone === 'orange' ? '#fef3c7' : '#e0f2fe';
     ctx.fill();
     ctx.lineWidth = Math.max(1, 1.3 / safeZoom);
-    ctx.strokeStyle = tk.over ? '#dc2626' : '#0284c7';
+    ctx.strokeStyle = tk.zone === 'red' ? '#dc2626' : tk.zone === 'orange' ? '#d97706' : '#0284c7';
     ctx.stroke();
   });
 
-  // 5. Pontos de curva fixados com Espaço (se houver)
+  // 6. Pontos de curva fixados com Espaço (se houver)
   for (let i = 1; i < points.length - 1; i++) {
     ctx.beginPath();
     ctx.arc(points[i].x, points[i].y, Math.max(4, 5 / safeZoom), 0, Math.PI * 2);
@@ -345,39 +378,52 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
     ctx.stroke();
   }
 
-  // 6. Marcador visual exato onde o rastro azul termina e começa o vermelho
-  if (geom.splitPoint) {
-    const sp = geom.splitPoint;
+  const drawSplitMarker = (sp, dotColor, borderColor, textColor, label) => {
+    if (!sp) return;
     const splitR = Math.max(5.5, 7 / safeZoom);
     ctx.beginPath();
     ctx.arc(sp.x, sp.y, splitR, 0, Math.PI * 2);
-    ctx.fillStyle = '#ef4444';
+    ctx.fillStyle = dotColor;
     ctx.fill();
     ctx.lineWidth = Math.max(1.6, 2.2 / safeZoom);
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
 
-    // Etiqueta discreta com o limite (ex.: "9m")
     const limFs = Math.max(8.5, 10 / safeZoom);
     ctx.font = '800 ' + limFs + 'px Inter, system-ui, sans-serif';
-    const limTxt = formatMeters(speedInfo.effective);
-    const limW = ctx.measureText(limTxt).width + 10 / safeZoom;
+    const limW = ctx.measureText(label).width + 10 / safeZoom;
     const limH = limFs + 6 / safeZoom;
     const lx = sp.x - limW / 2;
     const ly = sp.y - splitR - limH - 4 / safeZoom;
 
     drawRoundRect(ctx, lx, ly, limW, limH, limH / 2);
-    ctx.fillStyle = 'rgba(12, 16, 24, 0.9)';
+    ctx.fillStyle = 'rgba(12, 16, 24, 0.92)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+    ctx.strokeStyle = borderColor;
     ctx.lineWidth = Math.max(1, 1.2 / safeZoom);
     ctx.stroke();
 
-    ctx.fillStyle = '#fca5a5';
+    ctx.fillStyle = textColor;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(limTxt, sp.x, ly + limH / 2 + 0.5 / safeZoom);
-  }
+    ctx.fillText(label, sp.x, ly + limH / 2 + 0.5 / safeZoom);
+  };
+
+  // 7. Marcadores visuais dos limites (Normal → Disparada e Disparada → Além)
+  drawSplitMarker(
+    geom.splitDashPoint,
+    '#f59e0b',
+    'rgba(245, 158, 11, 0.9)',
+    '#fde68a',
+    formatMeters(speedInfo.effective)
+  );
+  drawSplitMarker(
+    geom.splitOverPoint,
+    '#ef4444',
+    'rgba(239, 68, 68, 0.9)',
+    '#fca5a5',
+    formatMeters(geom.dashLimit)
+  );
 
   ctx.restore();
 }
@@ -392,20 +438,39 @@ export function drawPinMovementBadge(ctx, scene, zoom) {
   const { points, speedInfo, geom, alpha } = data;
   const safeZoom = Math.max(0.25, Number(zoom) || 1);
   const endPt = points[points.length - 1];
-  const isOver = geom.totalMeters > speedInfo.effective + 0.05;
-  const overMeters = Math.max(0, geom.totalMeters - speedInfo.effective);
+  const isBeyondDash = geom.totalMeters > geom.dashLimit + 0.05;
+  const isDash = !isBeyondDash && geom.totalMeters > speedInfo.effective + 0.05;
+  const overDashMeters = Math.max(0, geom.totalMeters - geom.dashLimit);
+
   const quadCount = Math.round(geom.squares * 10) / 10;
   const quadTxt =
     Math.abs(quadCount - Math.round(quadCount)) < 0.05
       ? String(Math.round(quadCount))
       : quadCount.toFixed(1).replace('.', ',');
 
-  const mainText = isOver
-    ? formatMeters(geom.totalMeters) + ' / ' + formatMeters(speedInfo.effective) + ' (+' + formatMeters(overMeters) + ')'
-    : formatMeters(geom.totalMeters) + ' / ' + formatMeters(speedInfo.effective);
+  let mainText;
+  let stateNote = '';
+  if (isBeyondDash) {
+    mainText =
+      formatMeters(geom.totalMeters) +
+      ' / ' +
+      formatMeters(geom.dashLimit) +
+      ' (+' +
+      formatMeters(overDashMeters) +
+      ')';
+    stateNote = ' • Além da Disparada';
+  } else if (isDash) {
+    mainText = formatMeters(geom.totalMeters) + ' / ' + formatMeters(geom.dashLimit);
+    stateNote = ' • Disparada';
+  } else {
+    mainText = formatMeters(geom.totalMeters) + ' / ' + formatMeters(speedInfo.effective);
+  }
 
   const subText =
-    quadTxt + ' quad.' + (speedInfo.penalty > 0 ? ' • −' + speedInfo.penalty + 'm FOR' : '');
+    quadTxt +
+    ' quad.' +
+    stateNote +
+    (speedInfo.penalty > 0 ? ' • −' + speedInfo.penalty + 'm FOR' : '');
 
   const fsMain = Math.max(10.5, 13 / safeZoom);
   const fsSub = Math.max(8.5, 10 / safeZoom);
@@ -423,31 +488,43 @@ export function drawPinMovementBadge(ctx, scene, zoom) {
 
   const boxW = Math.max(wMain, wSub) + padX * 2;
   const boxH = fsMain + fsSub + gap + padY * 2;
-
-  // Posiciona logo abaixo da base do token (ou ao lado) sem cobrir o personagem
   const bx = endPt.x - boxW / 2;
   const by = endPt.y + geom.cell * 0.62;
 
-  ctx.shadowColor = isOver ? 'rgba(220, 38, 38, 0.45)' : 'rgba(37, 99, 235, 0.42)';
+  const shadowCol = isBeyondDash
+    ? 'rgba(220, 38, 38, 0.45)'
+    : isDash
+    ? 'rgba(245, 158, 11, 0.42)'
+    : 'rgba(37, 99, 235, 0.42)';
+  const bgCol = isBeyondDash
+    ? 'rgba(38, 12, 16, 0.94)'
+    : isDash
+    ? 'rgba(38, 24, 8, 0.94)'
+    : 'rgba(11, 20, 36, 0.94)';
+  const strokeCol = isBeyondDash ? '#ef4444' : isDash ? '#f59e0b' : '#38bdf8';
+  const mainCol = isBeyondDash ? '#fca5a5' : isDash ? '#fde68a' : '#bae6fd';
+  const subCol = isBeyondDash ? '#fecaca' : isDash ? '#fef3c7' : '#cbd5e1';
+
+  ctx.shadowColor = shadowCol;
   ctx.shadowBlur = 10 / safeZoom;
   drawRoundRect(ctx, bx, by, boxW, boxH, 9 / safeZoom);
-  ctx.fillStyle = isOver ? 'rgba(38, 12, 16, 0.94)' : 'rgba(11, 20, 36, 0.94)';
+  ctx.fillStyle = bgCol;
   ctx.fill();
   ctx.shadowBlur = 0;
 
   ctx.lineWidth = Math.max(1.3, 1.8 / safeZoom);
-  ctx.strokeStyle = isOver ? '#ef4444' : '#38bdf8';
+  ctx.strokeStyle = strokeCol;
   ctx.stroke();
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   ctx.font = '800 ' + fsMain + 'px Inter, system-ui, sans-serif';
-  ctx.fillStyle = isOver ? '#fca5a5' : '#bae6fd';
+  ctx.fillStyle = mainCol;
   ctx.fillText(mainText, endPt.x, by + padY + fsMain / 2);
 
   ctx.font = '600 ' + fsSub + 'px Inter, system-ui, sans-serif';
-  ctx.fillStyle = isOver ? '#fecaca' : '#cbd5e1';
+  ctx.fillStyle = subCol;
   ctx.fillText(subText, endPt.x, by + padY + fsMain + gap + fsSub / 2);
 
   ctx.restore();
