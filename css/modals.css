@@ -5268,5 +5268,504 @@ body[data-role="gm"] .topbar .player-only {
     flex-wrap: wrap;
   }
 }
-/* FIM DO MODALS.CSS */
+/* =========================================================
+   FICHA 5e, INVENTÁRIO, CORPO HUMANO E MOEDAS COMPACTOS
+   ========================================================= */
+/* Cabeçalho, abas e corpo do pop-up do personagem / NPC mais enxutos */
+.player-hub-card .player-hub-header {
+  padding: 8px 10px !important;
+  gap: 8px !important;
+}
 
+.player-hub-card .player-hub-header .pin-avatar {
+  width: 36px !important;
+  height: 36px !important;
+  flex-shrink: 0;
+}
+
+.player-hub-card .player-hub-header h3 {
+  font-size: 14px !important;
+  margin: 0 !important;
+}
+
+.player-hub-card .player-hub-header .pin-badges {
+  gap: 4px !important;
+  margin-top: 2px;
+}
+
+.player-hub-card .player-hub-header .mini-badge {
+  font-size: 9.5px !important;
+  padding: 1px 6px !important;
+}
+
+.player-hub-card .modal-tabs {
+  padding: 4px 8px !important;
+  gap: 4px !important;
+}
+
+.player-hub-card .modal-tabs .modal-tab {
+  padding: 5px 6px !important;
+  font-size: 11px !important;
+  min-height: 28px !important;
+  gap: 4px !important;
+}
+
+.player-hub-card .modal-scroll-body {
+  padding: 8px 10px !important;
+  gap: 7px !important;
+}
+
+.player-hub-card .modal-actions {
+  padding: 6px 10px !important;
+}
+
+/* Ficha 5e — Identidade + Detalhes recolhíveis */
+.dnd-header-grid.dnd-header-compact {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 64px !important;
+  gap: 6px !important;
+}
+
+.dnd-header-compact .field,
+.dnd-extra-grid .field,
+.dnd-hp-inputs .field {
+  gap: 2px !important;
+}
+
+.dnd-header-compact .field > span,
+.dnd-extra-grid .field > span,
+.dnd-hp-inputs .field > span {
+  font-size: 10px !important;
+  line-height: 1.15;
+}
+
+.dnd-header-compact .modal-select,
+.dnd-header-compact .modal-input,
+.dnd-extra-grid .modal-input,
+.dnd-hp-inputs .modal-input {
+  height: 28px !important;
+  padding: 3px 7px !important;
+  font-size: 11.5px !important;
+}
+
+.dnd-extra-details {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--input-bg);
+  padding: 3px 8px;
+}
+
+.dnd-extra-details summary {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 0;
+}
+
+.dnd-extra-details[open] summary {
+  margin-bottom: 5px;
+  color: var(--text-strong);
+}
+
+.dnd-extra-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 78px;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+
+/* Vitais (Prof, CA, Init, Desloc, Perc, Insp) */
+.dnd-vitals-strip {
+  gap: 5px !important;
+}
+
+.dnd-stat-box {
+  padding: 5px 4px !important;
+  border-radius: 8px !important;
+  gap: 2px !important;
+}
+
+.dnd-stat-label {
+  font-size: 9.5px !important;
+}
+
+.dnd-stat-big {
+  font-size: 15px !important;
+  line-height: 1.15 !important;
+}
+
+.dnd-stat-input {
+  font-size: 13.5px !important;
+  height: 22px !important;
+  padding: 1px 3px !important;
+}
+
+/* Caixa de regra da CA */
+.dnd-ac-rule-box {
+  padding: 5px 8px !important;
+  gap: 3px !important;
+  border-radius: 8px !important;
+}
+
+.dnd-ac-rule-info strong {
+  font-size: 11.5px !important;
+}
+
+.dnd-ac-rule-info .hint-text,
+.dnd-race-trait-line {
+  font-size: 10.5px !important;
+  line-height: 1.25 !important;
+}
+
+.dnd-ac-alerts:empty {
+  display: none !important;
+}
+
+.dnd-rule-alert {
+  font-size: 10.5px !important;
+  padding: 2px 6px !important;
+}
+
+.dnd-ac-misc-wrap input {
+  width: 44px !important;
+  height: 24px !important;
+  font-size: 11.5px !important;
+}
+
+/* Painel de HP e Testes contra a Morte */
+.dnd-hp-panel {
+  padding: 6px 8px !important;
+  gap: 6px !important;
+  border-radius: 9px !important;
+}
+
+.dnd-hp-inputs {
+  gap: 6px !important;
+}
+
+.dnd-death-row {
+  gap: 8px !important;
+  padding-top: 4px !important;
+}
+
+.dnd-death-group > span {
+  font-size: 10px !important;
+}
+
+/* Modo de Rolagem (Normal / Vantagem / Desvantagem) */
+.dnd-roll-mode-bar {
+  padding: 4px 8px !important;
+  border-radius: 8px !important;
+}
+
+.dnd-roll-mode-lbl {
+  font-size: 10.5px !important;
+}
+
+.dnd-roll-mode-btn {
+  padding: 3px 8px !important;
+  font-size: 10.5px !important;
+}
+
+/* 6 Atributos */
+.dnd-abilities-grid {
+  gap: 5px !important;
+}
+
+.dnd-ability-card {
+  padding: 5px 4px !important;
+  gap: 2px !important;
+  border-radius: 8px !important;
+}
+
+.dnd-ab-short {
+  font-size: 9.5px !important;
+}
+
+.dnd-ab-mod {
+  font-size: 15px !important;
+  padding: 1px 4px !important;
+}
+
+.dnd-ab-score {
+  height: 22px !important;
+  font-size: 11.5px !important;
+  padding: 1px 2px !important;
+}
+
+/* Cards de Salvaguardas, Ataques e Perícias */
+.dnd-columns-2 {
+  gap: 7px !important;
+}
+
+.dnd-card {
+  padding: 8px 9px !important;
+  gap: 6px !important;
+  border-radius: 10px !important;
+}
+
+.dnd-card-title {
+  font-size: 11.5px !important;
+  margin-bottom: 2px !important;
+}
+
+.dnd-check-list {
+  gap: 2px !important;
+}
+
+.dnd-check-row {
+  padding: 1px 3px !important;
+  min-height: 22px !important;
+}
+
+.dnd-check-roll {
+  padding: 2px 5px !important;
+  font-size: 11.5px !important;
+}
+
+.dnd-prof-dot {
+  width: 12px !important;
+  height: 12px !important;
+}
+
+.macro-roll-btn {
+  padding: 5px 7px !important;
+  font-size: 11.5px !important;
+}
+
+.macro-formula-lbl {
+  font-size: 10.5px !important;
+}
+
+.dnd-quick-atk {
+  gap: 4px !important;
+}
+
+.dnd-quick-atk .modal-input {
+  height: 28px !important;
+  padding: 3px 6px !important;
+  font-size: 11px !important;
+}
+
+.dnd-columns-2 .modal-textarea {
+  font-size: 11.5px !important;
+  padding: 5px 7px !important;
+  min-height: 54px !important;
+}
+
+/* =========================================================
+   INVENTÁRIO: CORPO HUMANO, MOEDAS E MOCHILA COMPACTOS
+   ========================================================= */
+.body-equip-card {
+  gap: 6px !important;
+}
+
+.body-doll-stage {
+  padding: 4px 2px !important;
+  min-height: 195px !important;
+}
+
+.body-silhouette-svg {
+  max-height: 195px !important;
+}
+
+.body-main-slots {
+  gap: 5px !important;
+}
+
+.body-slot-card {
+  padding: 5px 6px !important;
+  gap: 2px !important;
+  border-radius: 8px !important;
+  min-height: 52px !important;
+}
+
+.body-slot-card.body-slot-acc {
+  min-height: 44px !important;
+  padding: 4px 6px !important;
+}
+
+.bs-label {
+  font-size: 9.5px !important;
+}
+
+.bs-item-name {
+  font-size: 11px !important;
+  line-height: 1.15 !important;
+}
+
+.bs-item-meta {
+  font-size: 9.5px !important;
+  line-height: 1.15 !important;
+}
+
+.bs-empty-pick {
+  padding: 3px 5px !important;
+  font-size: 10px !important;
+}
+
+.bs-btn-row {
+  gap: 3px !important;
+  margin-top: 2px !important;
+}
+
+.bs-atk-btn,
+.bs-swap-btn {
+  padding: 2px 5px !important;
+  font-size: 9.5px !important;
+}
+
+.body-acc-section {
+  gap: 4px !important;
+}
+
+.body-acc-title {
+  font-size: 10px !important;
+}
+
+.body-acc-slots {
+  gap: 5px !important;
+}
+
+.body-ac-bar {
+  padding: 5px 8px !important;
+  gap: 3px !important;
+}
+
+.body-ac-bar .hint-text {
+  font-size: 10.5px !important;
+}
+
+/* Moedas em barra única horizontal */
+.bag-coins-bar {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 6px 8px !important;
+}
+
+.bag-coins-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-strong);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.bag-coins-bar .bag-coins-grid {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 5px !important;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bag-coin-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border-radius: 7px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.bag-coin-chip > span {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.bag-coin-chip .bag-coin-input {
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 22px !important;
+  padding: 0 2px !important;
+  border: none !important;
+  background: transparent !important;
+  font-size: 11.5px !important;
+  font-weight: 700;
+  text-align: right;
+  box-shadow: none !important;
+}
+
+/* Mochila em linhas finas */
+.bag-add-row {
+  gap: 4px !important;
+}
+
+.bag-add-row .modal-input {
+  height: 28px !important;
+  padding: 3px 7px !important;
+  font-size: 11.5px !important;
+}
+
+.bag-items-list {
+  gap: 4px !important;
+}
+
+.bag-item-row {
+  padding: 5px 7px !important;
+  gap: 6px !important;
+  border-radius: 8px !important;
+}
+
+.bag-item-title-line strong {
+  font-size: 11.5px !important;
+}
+
+.bag-item-row .hint-text {
+  font-size: 10px !important;
+}
+
+.bag-slot-tag,
+.bag-eq-badge {
+  font-size: 9px !important;
+  padding: 1px 5px !important;
+}
+
+.bag-row-controls {
+  gap: 3px !important;
+}
+
+.bag-row-controls .mini-btn {
+  width: 24px !important;
+  height: 24px !important;
+  padding: 0 !important;
+}
+
+.bag-row-controls .bag-atk-btn {
+  padding: 3px 7px !important;
+  font-size: 10.5px !important;
+}
+
+.bag-qty-pill {
+  font-size: 11px !important;
+  min-width: 18px !important;
+}
+
+@media (max-width: 560px) {
+  .dnd-header-grid.dnd-header-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .dnd-extra-grid {
+    grid-template-columns: 1fr;
+  }
+  .bag-coins-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 5px !important;
+  }
+  .bag-coins-bar .bag-coins-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+/* FIM DO MODALS.CSS */
