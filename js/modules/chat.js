@@ -1661,7 +1661,8 @@ function renderChatFeed() {
         body.appendChild(healBox);
       }
 
-      card.appendChild(body);
+            card.appendChild(body);
+    }
 
     feed.appendChild(card);
   });
