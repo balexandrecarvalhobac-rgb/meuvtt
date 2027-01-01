@@ -40,7 +40,7 @@ export const state = {
   selectedPinId: null,
   lastMovedPlayerId: null,
     activePlayerPinId: null,
-  combat: { order: [], turnIndex: 0 },
+    combat: { order: [], turnIndex: 0, round: 1, started: false },
   inventory: [],
   customCatalog: [],
   catalogImages: {},
@@ -82,7 +82,14 @@ export function hydrateProject(data) {
       ? data.activeSceneId
       : state.scenes[0].id;
         state.sheets = Array.isArray(data.sheets) ? data.sheets : [];
-    state.combat = data.combat?.order ? data.combat : { order: [], turnIndex: 0 };
+        state.combat = data.combat?.order
+      ? {
+          order: Array.isArray(data.combat.order) ? data.combat.order : [],
+          turnIndex: Number(data.combat.turnIndex) || 0,
+          round: Math.max(1, Number(data.combat.round) || 1),
+          started: Boolean(data.combat.started)
+        }
+      : { order: [], turnIndex: 0, round: 1, started: false };
     state.inventory = Array.isArray(data.inventory) ? data.inventory : [];
     state.customCatalog = Array.isArray(data.customCatalog) ? data.customCatalog : [];
   state.catalogImages =
@@ -272,7 +279,20 @@ export function removePin(sceneId, pinId) {
   const pin = scene.pins.find((p) => p.id === pinId);
   if (!pin) return;
 
-  scene.pins = scene.pins.filter((p) => p.id !== pinId);
+    scene.pins = scene.pins.filter((p) => p.id !== pinId);
+
+  if (Array.isArray(state.combat?.order) && state.combat.order.length > 0) {
+    state.combat.order = state.combat.order.filter(
+      (item) => !(item.sceneId === sceneId && item.pinId === pinId)
+    );
+    if (state.combat.order.length === 0) {
+      state.combat.turnIndex = 0;
+      state.combat.round = 1;
+      state.combat.started = false;
+    } else if (state.combat.turnIndex >= state.combat.order.length) {
+      state.combat.turnIndex = 0;
+    }
+  }
 
   if (pin.targetSceneId) {
     const toDelete = new Set();
@@ -339,6 +359,16 @@ export function adjustPinHp(sceneId, pinId, delta) {
   notify('pins');
 }
 
+function pruneCombatOrderForScene(sceneId) {
+  if (!Array.isArray(state.combat.order)) state.combat.order = [];
+  const scene = getSceneById(sceneId);
+  if (!scene) return;
+  const validIds = new Set((scene.pins || []).map((p) => p.id));
+  state.combat.order = state.combat.order.filter(
+    (item) => item.sceneId === sceneId && validIds.has(item.pinId)
+  );
+}
+
 export function getPinCombatIndex(sceneId, pinId) {
   const idx = state.combat.order.findIndex(
     (item) => item.sceneId === sceneId && item.pinId === pinId
@@ -346,32 +376,82 @@ export function getPinCombatIndex(sceneId, pinId) {
   return idx >= 0 ? idx + 1 : 0;
 }
 
-export function togglePinCombat(sceneId, pinId) {
+export function togglePinCombat(sceneId, pinId, initiative = null, dex = 10) {
+  pruneCombatOrderForScene(sceneId);
+
+  const prevActive = state.combat.order[state.combat.turnIndex] || null;
   const idx = state.combat.order.findIndex(
     (item) => item.sceneId === sceneId && item.pinId === pinId
   );
+
   if (idx >= 0) {
     state.combat.order.splice(idx, 1);
-    if (state.combat.turnIndex >= state.combat.order.length) {
+    if (state.combat.order.length === 0) {
+      state.combat.turnIndex = 0;
+      state.combat.round = 1;
+      state.combat.started = false;
+    } else if (state.combat.started && prevActive && prevActive.pinId !== pinId) {
+      const keptIdx = state.combat.order.findIndex(
+        (item) => item.sceneId === prevActive.sceneId && item.pinId === prevActive.pinId
+      );
+      state.combat.turnIndex = keptIdx >= 0 ? keptIdx : 0;
+    } else {
       state.combat.turnIndex = 0;
     }
     notify('combat');
     return false;
   }
-  state.combat.order.push({ sceneId, pinId });
+
+  const parsedInit = Number(initiative);
+  state.combat.order.push({
+    sceneId,
+    pinId,
+    initiative: Number.isFinite(parsedInit) ? parsedInit : null,
+    dex: Number.isFinite(Number(dex)) ? Number(dex) : 10
+  });
+
+  // Ordena do maior valor de iniciativa para o menor (desempate por Destreza)
+  state.combat.order.sort((a, b) => {
+    const initA = a.initiative !== null && a.initiative !== undefined ? Number(a.initiative) : -999;
+    const initB = b.initiative !== null && b.initiative !== undefined ? Number(b.initiative) : -999;
+    if (initB !== initA) return initB - initA;
+    return (Number(b.dex) || 10) - (Number(a.dex) || 10);
+  });
+
+  if (!state.combat.round || state.combat.round < 1) {
+    state.combat.round = 1;
+  }
+
+  // Antes do Mestre clicar em "Próximo", a estrela SEMPRE vai para o #1 (maior iniciativa)
+  if (state.combat.started && prevActive) {
+    const keptIdx = state.combat.order.findIndex(
+      (item) => item.sceneId === prevActive.sceneId && item.pinId === prevActive.pinId
+    );
+    state.combat.turnIndex = keptIdx >= 0 ? keptIdx : 0;
+  } else {
+    state.combat.turnIndex = 0;
+  }
+
   notify('combat');
   return true;
 }
 
 export function nextCombatTurn() {
   if (!state.combat.order.length) return;
-  state.combat.turnIndex = (state.combat.turnIndex + 1) % state.combat.order.length;
+  const nextIdx = (state.combat.turnIndex + 1) % state.combat.order.length;
+  state.combat.turnIndex = nextIdx;
+  state.combat.started = true;
+  if (nextIdx === 0) {
+    state.combat.round = Math.max(1, Number(state.combat.round) || 1) + 1;
+  }
   notify('combat');
 }
 
 export function clearCombat() {
   state.combat.order = [];
   state.combat.turnIndex = 0;
+  state.combat.round = 1;
+  state.combat.started = false;
   notify('combat');
 }
 export function addDocumentPin(sceneId, config) {
