@@ -730,22 +730,13 @@ export function syncGmPinFloatBar(board) {
           '</button>'
         : '';
 
-      const rightControlsHtml = isGM
-        ? (pin.type === 'npc' && pin.roleTag !== 'player'
-            ? '<button type="button" class="float-pill" id="fp-npc-sheet-btn" title="Abrir Ficha D&D 5e e Inventário do NPC">' +
-                getUiIcon('fileText', 14) + '<span>Ficha 5e</span>' +
-              '</button>'
-            : '') +
-          '<button type="button" class="float-btn" id="fp-open-btn" title="Abrir perfil / sprites / editar">' +
+        const rightControlsHtml = isGM
+        ? '<button type="button" class="float-btn" id="fp-open-btn" title="Abrir perfil / sprites / editar">' +
             getUiIcon('settings', 14) +
           '</button>'
-        : '<button type="button" class="float-pill" id="fp-open-btn" title="Abrir Ficha, Inventário e Diário">' +
-            getUiIcon('fileText', 14) + '<span>Ficha</span>' +
-          '</button>' +
-          '<button type="button" class="float-btn" id="fp-close-bar-btn" title="Fechar barra">' +
+        : '<button type="button" class="float-btn" id="fp-close-bar-btn" title="Fechar barra">' +
             getUiIcon('close', 13) +
           '</button>';
-
       bar.innerHTML =
         '<div id="fp-macros-tray" class="fp-macros-tray glass hidden"></div>' +
         '<div class="float-group">' +
