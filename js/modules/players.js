@@ -236,7 +236,7 @@ function getOrCreatePlayerPopupRoot() {
  * Monta a Ficha Automática D&D 5e (2014) completa — idêntica para Jogadores e NPCs.
  * Todas as rolagens vão direto para o Chat & Dados 3D com rastreamento estrito de regras.
  */
-function mountDnd5eSheet({
+export function mountDnd5eSheet({
   container,
   pin,
   sceneId,
@@ -1096,7 +1096,7 @@ function mountDnd5eSheet({
 /**
  * Monta a subaba Inventário & Corpo Humano (compartilhada entre Jogadores e NPCs).
  */
-function mountInventoryAndBody({
+export function mountInventoryAndBody({
   container,
   pin,
   sceneId,
