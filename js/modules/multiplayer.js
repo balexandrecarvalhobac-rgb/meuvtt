@@ -14,7 +14,8 @@ import {
   getSerializableProject,
   subscribe,
   canPinBeHidden,
-  updatePin
+  updatePin,
+  addPinTurnMovement
 } from '../core/state.js';
 import { getMediaRecord, saveMediaRecord } from '../core/storage.js';
 import { showToast } from './ui.js';
@@ -445,6 +446,16 @@ function handleHostIncoming(conn, msg) {
 
     if (msg.type === 'PIN_STATS') {
     applyRemotePinStats(msg, senderId);
+    return;
+  }
+
+    if (msg.type === 'TURN_MOVE' && msg.sceneId && msg.pinId) {
+    const sc = getSceneById(msg.sceneId);
+    const pin = sc?.pins?.find((p) => p.id === msg.pinId);
+    const isPlayerPin = pin && (pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player'));
+    if (isPlayerPin) {
+      addPinTurnMovement(msg.sceneId, msg.pinId, msg.meters);
+    }
     return;
   }
 
@@ -1182,7 +1193,19 @@ export function initMultiplayer(board) {
     }
   });
 
-      window.addEventListener('vtt:target-changed', (ev) => {
+    window.addEventListener('vtt:turn-move-added', (ev) => {
+    if (net.status !== 'online' || net.mode !== 'guest') return;
+    const d = ev.detail || {};
+    if (!d.sceneId || !d.pinId || !(d.meters > 0)) return;
+    safeSend(net.hostConn, {
+      type: 'TURN_MOVE',
+      sceneId: d.sceneId,
+      pinId: d.pinId,
+      meters: d.meters
+    });
+  });
+
+  window.addEventListener('vtt:target-changed', (ev) => {
     if (net.status !== 'online') return;
     const { sourceKey, target } = ev.detail || {};
     if (!sourceKey) return;
