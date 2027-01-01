@@ -307,14 +307,15 @@ function hasDiceTerm(formula) {
 }
 
 function postSpellCardToChat({ speaker, color, label, detailText, summary, secret = false }) {
-  const text = speaker + ' conjurou ' + label + (detailText ? ' → ' + detailText : '');
+  const body = [detailText, summary].filter(Boolean).join(' — ');
+  const text = speaker + ' conjurou ' + label + (body ? ': ' + body : '');
   window.dispatchEvent(
     new CustomEvent('vtt:legacy-roll', {
       detail: {
         speaker,
         color,
         label,
-        detailText: [detailText, summary].filter(Boolean).join(' • '),
+        detailText: body,
         text,
         secret
       }
@@ -346,6 +347,30 @@ export function castSpellFromData(spell, {
   const targetNote = target?.pin ? 'Alvo: ' + target.pin.name + ' (CA ' + (target.pin.ac ?? 10) + ')' : '';
   const saveNote = spell.save ? 'CD ' + stats.saveDc + ' ' + spell.save : '';
 
+  const descMeta = [
+    lvlTag,
+    spell.school,
+    saveNote,
+    extraNote,
+    spell.range,
+    spell.duration
+  ].filter(Boolean).join(' • ');
+
+  const emitDescription = (delayMs = 0) => {
+    const run = () => {
+      postSpellCardToChat({
+        speaker,
+        color,
+        label: spellTitle + ' — Descrição',
+        detailText: descMeta,
+        summary: spell.summary,
+        secret
+      });
+    };
+    if (delayMs > 0) setTimeout(run, delayMs);
+    else run();
+  };
+
   // 1. ATAQUE MÁGICO (atk)
   if (spell.action === 'atk') {
     const atkFormula = '1d20' + (stats.attackBonus !== 0 ? fmtSigned(stats.attackBonus) : '');
@@ -361,6 +386,7 @@ export function castSpellFromData(spell, {
         },
         { color, secret }
       );
+      emitDescription(160);
     } else {
       const atkEntry = rollD20ToChat({
         speaker,
@@ -384,15 +410,9 @@ export function castSpellFromData(spell, {
             secret
           });
         }, 120);
-      } else if (saveNote || spell.summary) {
-        postSpellCardToChat({
-          speaker,
-          color,
-          label: spellTitle + ' (' + lvlTag + ')',
-          detailText: [saveNote, spell.duration, spell.range].filter(Boolean).join(' • '),
-          summary: spell.summary,
-          secret
-        });
+        emitDescription(260);
+      } else {
+        emitDescription(120);
       }
     }
     showToast('Conjurou ' + spellTitle + '!');
@@ -410,12 +430,13 @@ export function castSpellFromData(spell, {
         formula,
         secret
       });
+      emitDescription(160);
     } else {
       postSpellCardToChat({
         speaker,
         color,
-        label: spellTitle + ' (' + lvlTag + ')',
-        detailText: [saveNote, formula ? formula + ' ' + (spell.damageType || '') : '', spell.range, spell.duration]
+        label: spellTitle,
+        detailText: [lvlTag, spell.school, saveNote, formula ? formula + ' ' + (spell.damageType || '') : '', spell.range, spell.duration]
           .filter(Boolean)
           .join(' • '),
         summary: spell.summary,
@@ -437,12 +458,13 @@ export function castSpellFromData(spell, {
         formula,
         secret
       });
+      emitDescription(160);
     } else {
       postSpellCardToChat({
         speaker,
         color,
         label: healLabel,
-        detailText: (formula ? '+' + formula + ' PV' : 'Cura') + ' • ' + spell.range,
+        detailText: [lvlTag, formula ? '+' + formula + ' PV' : 'Cura', spell.range, spell.duration].filter(Boolean).join(' • '),
         summary: spell.summary,
         secret
       });
@@ -466,12 +488,13 @@ export function castSpellFromData(spell, {
         formula,
         secret
       });
+      emitDescription(160);
     } else {
       postSpellCardToChat({
         speaker,
         color,
         label: autoLabel,
-        detailText: [formula, spell.range, spell.duration].filter(Boolean).join(' • '),
+        detailText: [lvlTag, spell.school, formula, spell.range, spell.duration].filter(Boolean).join(' • '),
         summary: spell.summary,
         secret
       });
@@ -605,7 +628,7 @@ export function openSpellCatalogModal({
   let searchTerm = '';
   let advMode = 'normal';
   let secretCast = false;
-  let expandedSpellId = null;
+  const selectedCastLevels = new Map();
   let showCreatorForm = levelFilter === 'custom' && getCustomSpells().length === 0 && isGM;
 
   const LEVEL_TABS = [
@@ -863,58 +886,68 @@ export function openSpellCatalogModal({
 
     const frag = document.createDocumentFragment();
 
+        const buildActionTag = (sp, castLvl) => {
+      const { formula } = computeScaledSpellFormula(sp, castLvl, stats);
+      if (sp.action === 'atk') {
+        return 'Atq ' + fmtSigned(stats.attackBonus) + (formula ? ' • ' + formula : '');
+      }
+      if (sp.action === 'save') {
+        return 'CD ' + stats.saveDc + ' ' + (sp.save || '') + (formula ? ' • ' + formula : '');
+      }
+      if (sp.action === 'heal') {
+        return 'Cura ' + (formula || 'Total');
+      }
+      if (sp.action === 'auto') {
+        return formula || 'Auto';
+      }
+      return 'Efeito';
+    };
+
     filtered.forEach((sp) => {
-      const isExpanded = expandedSpellId === sp.id;
       const inGrimoire = Boolean(activePin && Array.isArray(activePin.spells) && activePin.spells.includes(sp.id));
-      const { formula: baseFormula } = computeScaledSpellFormula(sp, sp.level, stats);
-
-      const actionTag =
-        sp.action === 'atk'
-          ? 'Atq ' + fmtSigned(stats.attackBonus) + (baseFormula ? ' • ' + baseFormula : '')
-          : sp.action === 'save'
-          ? 'CD ' + stats.saveDc + ' ' + (sp.save || '') + (baseFormula ? ' • ' + baseFormula : '')
-          : sp.action === 'heal'
-          ? 'Cura ' + (baseFormula || 'Total')
-          : sp.action === 'auto'
-          ? (baseFormula || 'Auto')
-          : 'Efeito';
-
-      const card = document.createElement('div');
-      card.className = 'catalog-item-card spcat-item-card' + (isExpanded ? ' is-expanded' : '');
+      const canUpcast = sp.level > 0 && sp.level < 9 && Boolean(sp.scale && sp.scale.trim());
+      const chosenLevel = canUpcast
+        ? Math.max(sp.level, Math.min(9, Number(selectedCastLevels.get(sp.id)) || sp.level))
+        : sp.level;
+      const actionTag = buildActionTag(sp, chosenLevel);
 
       let upcastSelectHtml = '';
-      if (isExpanded && sp.level > 0 && sp.level < 9) {
+      if (canUpcast) {
         const opts = [];
         for (let lv = sp.level; lv <= 9; lv++) {
-          opts.push('<option value="' + lv + '">' + lv + 'º Círculo' + (lv === sp.level ? ' (Base)' : '') + '</option>');
+          opts.push(
+            '<option value="' + lv + '"' + (lv === chosenLevel ? ' selected' : '') + '>' +
+              lv + 'º' +
+            '</option>'
+          );
         }
         upcastSelectHtml =
-          '<label class="spcat-upcast-row">' +
-            '<span>Conjurar no:</span>' +
-            '<select class="modal-select spcat-upcast-sel">' + opts.join('') + '</select>' +
-          '</label>';
+          '<select class="spcat-upcast-sel" title="Círculo de conjuração (' + escHtml(sp.scale) + ')">' +
+            opts.join('') +
+          '</select>';
       }
 
-      const classesText = sp.classes.map((c) => SPELL_CLASS_MAP[c] || c).join(', ');
+      const card = document.createElement('div');
+      card.className = 'spcat-item-card';
 
       card.innerHTML =
         '<div class="spcat-card-top">' +
           '<div class="spcat-card-info">' +
-            '<div class="catalog-item-head">' +
-              '<strong class="catalog-item-name"></strong>' +
+            '<div class="spcat-head-row">' +
+              '<strong class="spcat-spell-name"></strong>' +
               '<span class="spcat-lvl-pill">' + (sp.level === 0 ? 'Truque' : sp.level + 'º') + '</span>' +
               (sp.concentration ? '<span class="spcat-flag-pill" title="Requer Concentração">C</span>' : '') +
               (sp.ritual ? '<span class="spcat-flag-pill is-ritual" title="Ritual">R</span>' : '') +
               (sp.emitsLight ? '<span class="spcat-flag-pill is-light" title="Emite Luz">☀</span>' : '') +
             '</div>' +
-            '<div class="catalog-item-stats">' +
+            '<div class="spcat-stats-row">' +
               '<span class="cat-stat-pill">' + escHtml(sp.school) + '</span>' +
               '<span class="cat-stat-pill spcat-act-pill is-' + escHtml(sp.action) + '">' + escHtml(actionTag) + '</span>' +
-              '<span class="cat-stat-pill">' + escHtml(sp.castingTime) + ' • ' + escHtml(sp.range) + '</span>' +
+              '<span class="cat-stat-pill">' + escHtml(sp.castingTime) + ' • ' + escHtml(sp.range) + ' • ' + escHtml(sp.duration) + '</span>' +
             '</div>' +
-            '<p class="catalog-item-props spcat-summary"></p>' +
           '</div>' +
           '<div class="spcat-card-actions">' +
+            upcastSelectHtml +
             '<button type="button" class="btn btn-primary btn-sm spcat-cast-btn" title="Conjurar magia (rola no Chat 3D)">' +
               SVG_CAST + '<span>Conjurar</span>' +
             '</button>' +
@@ -929,35 +962,30 @@ export function openSpellCatalogModal({
               : '') +
           '</div>' +
         '</div>' +
-        (isExpanded
-          ? '<div class="spcat-details">' +
-              '<div class="spcat-detail-meta">' +
-                '<span><strong>Duração:</strong> ' + escHtml(sp.duration) + '</span>' +
-                '<span><strong>Comp.:</strong> ' + escHtml(sp.components) + '</span>' +
-                (sp.damageType ? '<span><strong>Tipo:</strong> ' + escHtml(sp.damageType) + '</span>' : '') +
-                (sp.scale ? '<span><strong>Círculo Superior:</strong> ' + escHtml(sp.scale) + '</span>' : '') +
-              '</div>' +
-              '<p class="spcat-detail-classes"><strong>Classes:</strong> ' + escHtml(classesText) + '</p>' +
-              upcastSelectHtml +
-            '</div>'
+        '<p class="spcat-summary"></p>' +
+        (sp.scale
+          ? '<span class="spcat-scale-hint">Círculo superior: ' + escHtml(sp.scale) + '</span>'
           : '');
 
-      const nameEl = card.querySelector('.catalog-item-name');
+      const nameEl = card.querySelector('.spcat-spell-name');
       nameEl.textContent = sp.name;
       nameEl.title = sp.name;
 
-      const sumEl = card.querySelector('.spcat-summary');
-      sumEl.textContent = sp.summary;
+      card.querySelector('.spcat-summary').textContent = sp.summary;
 
-      // Clicar na área de texto expande / recolhe detalhes completos e opção de Círculo Superior
-      card.querySelector('.spcat-card-info').onclick = () => {
-        expandedSpellId = expandedSpellId === sp.id ? null : sp.id;
-        renderList();
-      };
+      const upSel = card.querySelector('.spcat-upcast-sel');
+      if (upSel) {
+        upSel.onchange = (e) => {
+          e.stopPropagation();
+          const nextLvl = Math.max(sp.level, Math.min(9, Number(upSel.value) || sp.level));
+          selectedCastLevels.set(sp.id, nextLvl);
+          const actPill = card.querySelector('.spcat-act-pill');
+          if (actPill) actPill.textContent = buildActionTag(sp, nextLvl);
+        };
+      }
 
       card.querySelector('.spcat-cast-btn').onclick = (e) => {
         e.stopPropagation();
-        const upSel = card.querySelector('.spcat-upcast-sel');
         const castLvl = upSel ? Number(upSel.value) : sp.level;
         castSpellFromData(sp, {
           pin: getSelectedPin(),
