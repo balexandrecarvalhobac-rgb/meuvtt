@@ -509,10 +509,31 @@ function formatAppliedModeLabel(mode) {
   return 'Normal';
 }
 
+function canCurrentUserResolveDamage(ar) {
+  if (!ar || !ar.hit || ar.status !== 'pending' || !(ar.damageAmount > 0)) return false;
+
+  // Alvo Jogador -> apenas o dono daquele personagem aprova ou recusa (nunca o Mestre)
+  if (ar.targetIsPlayer) {
+    if (state.role === 'gm') return false;
+    if (state.activePlayerPinId) {
+      return state.activePlayerPinId === ar.targetPinId;
+    }
+    // Fallback para teste local ao alternar para Visão Jogador quando há só 1 jogador no mapa
+    const scene = getSceneById(ar.sceneId) || getActiveScene();
+    const players = (scene?.pins || []).filter(
+      (p) => p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player')
+    );
+    return players.length === 1 && players[0].id === ar.targetPinId;
+  }
+
+  // Alvo NPC / Inimigo -> apenas o Mestre aprova ou recusa
+  return state.role === 'gm';
+}
+
 function enrichAttackAffinityForGm(entry) {
   if (state.role !== 'gm') return;
   const ar = entry?.attackResolution;
-  if (!ar || !ar.hit || !(ar.damageAmount > 0) || ar.status !== 'pending') return;
+  if (!ar || ar.targetIsPlayer || !ar.hit || !(ar.damageAmount > 0) || ar.status !== 'pending') return;
 
   const scene = getSceneById(ar.sceneId) || getActiveScene();
   const targetPin = scene?.pins?.find((p) => p.id === ar.targetPinId);
@@ -527,10 +548,9 @@ function enrichAttackAffinityForGm(entry) {
 }
 
 function resolveAttackDamage(entryId, decision) {
-  if (state.role !== 'gm') return;
   const entry = chatState.entries.find((e) => e.id === entryId);
   const ar = entry?.attackResolution;
-  if (!ar || ar.status !== 'pending') {
+  if (!canCurrentUserResolveDamage(ar)) {
     dismissGmDamageCard(entryId);
     return;
   }
@@ -540,7 +560,11 @@ function resolveAttackDamage(entryId, decision) {
     ar.appliedDamage = 0;
     ar.appliedMode = 'decline';
     ar.tempAbsorbed = 0;
-    showToast('Dano recusado — ajuste manual na barra ou ficha de ' + ar.targetName + '.');
+    showToast(
+      ar.targetIsPlayer
+        ? 'Dano recusado — ajuste sua vida manualmente na barra ou ficha.'
+        : 'Dano recusado — ajuste manual na barra ou ficha de ' + ar.targetName + '.'
+    );
   } else {
     const base = Math.max(0, Number(ar.damageAmount) || 0);
     const finalDmg =
@@ -594,16 +618,16 @@ function resolveAttackDamage(entryId, decision) {
         status: ar.status,
         appliedDamage: ar.appliedDamage,
         appliedMode: ar.appliedMode,
-        tempAbsorbed: ar.tempAbsorbed || 0
+        tempAbsorbed: ar.tempAbsorbed || 0,
+        targetIsPlayer: Boolean(ar.targetIsPlayer)
       }
     })
   );
 }
 
 function showGmDamageApprovalCard(entry) {
-  if (state.role !== 'gm') return;
   const ar = entry?.attackResolution;
-  if (!ar || !ar.hit || ar.status !== 'pending' || !(ar.damageAmount > 0)) return;
+  if (!canCurrentUserResolveDamage(ar)) return;
   if (document.querySelector('.gm-dmg-card[data-entry-id="' + entry.id + '"]')) return;
 
   const stack = getOrCreateGmDamageQueue();
@@ -612,7 +636,7 @@ function showGmDamageApprovalCard(entry) {
   const dbl = base * 2;
   const dmgTypeTxt = ar.damageType ? ' ' + ar.damageType : '';
 
-  const isAuto = Boolean(ar.autoResolved);
+  const isAuto = !ar.targetIsPlayer && Boolean(ar.autoResolved);
   const sugDmg = Number.isFinite(Number(ar.suggestedDamage)) ? Number(ar.suggestedDamage) : base;
   const sugMode = ar.suggestedMode || 'full';
 
@@ -633,12 +657,16 @@ function showGmDamageApprovalCard(entry) {
       '<button type="button" class="btn btn-secondary btn-sm" data-dec="double" title="Fraqueza (dobro)">2× (−' + dbl + ')</button>' +
       '<button type="button" class="btn btn-danger-ghost btn-sm" data-dec="decline" title="Não aplicar automaticamente (ajuste manual)">Recusar</button>';
 
+  const titleTxt = ar.targetIsPlayer
+    ? 'Você foi atingido! Confirmar Dano'
+    : 'Confirmar Dano Automático';
+
   const card = document.createElement('div');
   card.className = 'gm-dmg-card glass' + (ar.isCrit ? ' is-crit' : '');
   card.dataset.entryId = entry.id;
   card.innerHTML =
     '<div class="gm-dmg-head">' +
-      '<strong>' + getUiIcon('swords', 14) + '<span>Confirmar Dano Automático</span></strong>' +
+      '<strong>' + getUiIcon('swords', 14) + '<span>' + titleTxt + '</span></strong>' +
       (ar.isCrit ? '<span class="gm-dmg-crit-pill">CRÍTICO 2×</span>' : '') +
     '</div>' +
     '<div class="gm-dmg-summary"></div>' +
@@ -666,6 +694,16 @@ function showGmDamageApprovalCard(entry) {
   stack.appendChild(card);
 }
 
+function syncPendingApprovalCards() {
+  const stack = document.getElementById('gm-dmg-approval-stack');
+  if (stack) stack.innerHTML = '';
+  chatState.entries.forEach((entry) => {
+    if (canCurrentUserResolveDamage(entry.attackResolution)) {
+      showGmDamageApprovalCard(entry);
+    }
+  });
+}
+
 function syncUnreadBadge() {
   const badge = document.getElementById('chat-unread-badge');
   if (!badge) return;
@@ -680,12 +718,10 @@ function syncGmSecretControls() {
     chatState.secretMode = false;
     const chk = document.getElementById('chat-secret-check');
     if (chk) chk.checked = false;
-    const stack = document.getElementById('gm-dmg-approval-stack');
-    if (stack) stack.innerHTML = '';
   }
+  syncPendingApprovalCards();
   renderChatFeed();
 }
-
 function buildRollBreakdownHtml(terms = []) {
   if (!terms.length) return '';
   return terms
@@ -816,7 +852,8 @@ function renderChatFeed() {
         if (ar) {
           const verdict = document.createElement('div');
           verdict.className = 'chat-target-verdict ' + (ar.hit ? 'is-hit' : 'is-miss');
-          const acDetail = isGM ? ' (' + (entry.total ?? 0) + ' vs CA ' + ar.targetAc + ')' : '';
+                    const showAc = isGM || Boolean(ar.targetIsPlayer);
+          const acDetail = showAc ? ' (' + (entry.total ?? 0) + ' vs CA ' + ar.targetAc + ')' : '';
           verdict.textContent =
             'Alvo: ' +
             ar.targetName +
@@ -826,7 +863,7 @@ function renderChatFeed() {
           body.appendChild(verdict);
         }
 
-        // Linha de dano (com tag "(Rejeitado)" se errou ou controles do Mestre se acertou)
+        // Linha de dano (com tag "(Rejeitado)" se errou ou controles de aprovação se acertou)
         if (entry.damageResult) {
           const isRejected = Boolean(ar && !ar.hit);
           const dmgBox = document.createElement('div');
@@ -860,17 +897,17 @@ function renderChatFeed() {
           body.appendChild(dmgNote);
         }
 
-        // Status / Botões de confirmação de dano automático
+        // Status / Botões de confirmação de dano automático (Jogador se alvo for Jogador; Mestre se for NPC)
         if (ar && ar.hit && ar.damageAmount > 0) {
           const statusRow = document.createElement('div');
           statusRow.className = 'chat-dmg-status-row';
 
-                    if (ar.status === 'pending') {
-            if (isGM) {
+          if (ar.status === 'pending') {
+            if (canCurrentUserResolveDamage(ar)) {
               const base = Math.max(0, Number(ar.damageAmount) || 0);
               const half = Math.floor(base / 2);
               const dbl = base * 2;
-              const isAuto = Boolean(ar.autoResolved);
+              const isAuto = !ar.targetIsPlayer && Boolean(ar.autoResolved);
               const sugDmg = Number.isFinite(Number(ar.suggestedDamage)) ? Number(ar.suggestedDamage) : base;
               const sugMode = ar.suggestedMode || 'full';
 
@@ -896,10 +933,13 @@ function renderChatFeed() {
                 btn.onclick = () => resolveAttackDamage(entry.id, btn.dataset.dec);
               });
             } else {
-              statusRow.innerHTML = '<span class="chat-dmg-status-pill is-pending">Aguardando confirmação do Mestre...</span>';
+              const waitTxt = ar.targetIsPlayer
+                ? 'Aguardando ' + ar.targetName + ' confirmar o dano...'
+                : 'Aguardando confirmação do Mestre...';
+              statusRow.innerHTML = '<span class="chat-dmg-status-pill is-pending">' + waitTxt + '</span>';
             }
-                    } else if (ar.status === 'accepted') {
-            if (isGM) {
+          } else if (ar.status === 'accepted') {
+            if (isGM || ar.targetIsPlayer) {
               const modePart =
                 ar.appliedMode && ar.appliedMode !== 'full'
                   ? ' • ' + formatAppliedModeLabel(ar.appliedMode)
@@ -919,8 +959,11 @@ function renderChatFeed() {
                 ' PV</span>';
             }
           } else if (ar.status === 'declined') {
+            const decTxt = ar.targetIsPlayer
+              ? 'Recusado por ' + ar.targetName + ' (ajuste manual)'
+              : 'Recusado pelo Mestre (aplicar manualmente)';
             statusRow.innerHTML =
-              '<span class="chat-dmg-status-pill is-declined">Recusado pelo Mestre (aplicar manualmente)</span>';
+              '<span class="chat-dmg-status-pill is-declined">' + decTxt + '</span>';
           }
 
           body.appendChild(statusRow);
@@ -950,14 +993,20 @@ function appendEntry(entry, { broadcast = true, animate3d = false } = {}) {
     syncUnreadBadge();
   }
 
-    // Calcula automaticamente Resistência / Fraqueza / Imunidade apenas no navegador do Mestre
-  if (state.role === 'gm' && entry.attackResolution?.hit && entry.attackResolution.status === 'pending') {
+      // Calcula automaticamente Resistência / Fraqueza / Imunidade de NPCs apenas no navegador do Mestre
+  if (
+    state.role === 'gm' &&
+    entry.attackResolution &&
+    !entry.attackResolution.targetIsPlayer &&
+    entry.attackResolution.hit &&
+    entry.attackResolution.status === 'pending'
+  ) {
     enrichAttackAffinityForGm(entry);
   }
 
   renderChatFeed();
 
-  if (state.role === 'gm' && entry.attackResolution?.hit && entry.attackResolution.status === 'pending') {
+  if (canCurrentUserResolveDamage(entry.attackResolution)) {
     showGmDamageApprovalCard(entry);
   }
 
@@ -1115,6 +1164,9 @@ export function rollMacroToChat(
         sceneId: activeScene.id,
         targetPinId: targetPin.id,
         targetName: targetPin.name || 'Alvo',
+        targetIsPlayer: Boolean(
+          targetPin.type === 'player' || (targetPin.type === 'npc' && targetPin.roleTag === 'player')
+        ),
         targetAc,
         hit,
         isCrit,
@@ -1479,7 +1531,7 @@ export function initChat() {
     const entry = chatState.entries.find((e) => e.id === d.entryId);
     if (!entry?.attackResolution) return;
     entry.attackResolution.status = d.status;
-    if (state.role === 'gm') {
+      if (state.role === 'gm' || entry.attackResolution.targetIsPlayer) {
       entry.attackResolution.appliedDamage = d.appliedDamage ?? entry.attackResolution.damageAmount ?? 0;
       entry.attackResolution.appliedMode = d.appliedMode || 'full';
       entry.attackResolution.tempAbsorbed = d.tempAbsorbed || 0;
