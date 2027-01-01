@@ -929,12 +929,56 @@ export function applyDamageToPin(sceneId, pinId, rawDamage) {
   pin.hp = Math.max(0, curHp - hpLoss);
 
   notify('pins');
-  return {
+    return {
     applied: dmg,
     absorbed,
     hpLoss,
     newHp: pin.hp,
     maxHp: Math.max(1, Number(pin.maxHp) || 1),
+    ac: Number(pin.ac ?? 10)
+  };
+}
+
+/**
+ * Aplica cura, PV Temporários (D&D 5e: mantém o maior) ou aumento de PV Máximo em um pin.
+ */
+export function applyHealToPin(sceneId, pinId, rawAmount, { isTempHp = false, isMaxHpBoost = false } = {}) {
+  const scene = getSceneById(sceneId);
+  const pin = scene?.pins?.find((p) => p.id === pinId);
+  if (!pin) return null;
+
+  const amount = Math.max(0, Math.floor(Number(rawAmount) || 0));
+  let maxHp = Math.max(1, Number(pin.maxHp) || 1);
+  let curHp = Math.max(0, Number(pin.hp) || 0);
+  let tempHp = Math.max(0, Number(pin.sheet?.tempHp) || 0);
+  let gained = 0;
+
+  if (isTempHp) {
+    if (!pin.sheet) pin.sheet = {};
+    const nextTemp = Math.max(tempHp, amount);
+    gained = Math.max(0, nextTemp - tempHp);
+    pin.sheet.tempHp = nextTemp;
+    tempHp = nextTemp;
+  } else if (isMaxHpBoost) {
+    maxHp += amount;
+    curHp += amount;
+    pin.maxHp = maxHp;
+    pin.hp = curHp;
+    gained = amount;
+  } else {
+    const nextHp = Math.min(maxHp, curHp + amount);
+    gained = Math.max(0, nextHp - curHp);
+    pin.hp = nextHp;
+    curHp = nextHp;
+  }
+
+  notify('pins');
+  return {
+    applied: amount,
+    gained,
+    newHp: curHp,
+    maxHp,
+    tempHp,
     ac: Number(pin.ac ?? 10)
   };
 }
