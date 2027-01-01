@@ -14,8 +14,9 @@ import {
   updatePinFacing,
   updateNpcFollowers,
   hasActiveFollowers,
-  syncGmPinFloatBar
+    syncGmPinFloatBar
 } from './npcs.js';
+import { drawEquippedWeaponOrbs } from './catalog.js';
 
 export class BoardEngine {
   constructor(canvas, { onCameraChange, onCellHover, onPinClick, onPinMoved, onPlacePin } = {}) {
@@ -45,6 +46,7 @@ export class BoardEngine {
 
     this._bindEvents();
     this._setupResize();
+    window.addEventListener('vtt:catalog-image-updated', () => this.requestRender());
   }
 
   _setupResize() {
@@ -433,9 +435,11 @@ export class BoardEngine {
     // 6.5. Camada de PINs Documento
     drawDocumentPins(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
 
-    // 7. Camada de PINs Personagens / NPCs / Inimigos
+        // 7. Camada de PINs Personagens / NPCs / Inimigos
     drawNpcPins(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
 
+    // 7.5. Esferas de armas equipadas ao redor do token (.png transparente)
+    drawEquippedWeaponOrbs(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
     ctx.restore();
 
     // Sincroniza barra flutuante do Mestre acima do pin selecionado
