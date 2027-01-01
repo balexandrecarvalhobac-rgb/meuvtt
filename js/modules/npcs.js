@@ -68,6 +68,7 @@ import {
 } from './catalog.js';
 
 import { dropLightItemToScene } from './lighting.js';
+import { mountGrimoireTab, isPinSpellcaster, ensureSpellbookData } from './spells.js';
 
 const FLOAT_FLAME_SVG =
   '<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -970,10 +971,11 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
   const activeTab = isGM ? initialTab : 'overview';
   let npcSecretRoll = isGM;
 
-    const tabsHtml = isGM
-    ? '<div class="modal-tabs modal-tabs-4" role="tablist">' +
+        const tabsHtml = isGM
+    ? '<div class="modal-tabs modal-tabs-auto" role="tablist">' +
         '<button type="button" class="modal-tab ' + (activeTab === 'overview' ? 'active' : '') + '" data-tab="overview">' + getUiIcon('user', 14) + '<span>Resumo</span></button>' +
         '<button type="button" class="modal-tab ' + (activeTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
+        '<button type="button" class="modal-tab ' + (activeTab === 'grimoire' ? 'active' : '') + (isPinSpellcaster(pin) ? '' : ' hidden') + '" data-tab="grimoire" id="npc-v-tab-grimoire">' + getUiIcon('bookOpen', 14) + '<span>Grimório</span></button>' +
         '<button type="button" class="modal-tab ' + (activeTab === 'inventory' ? 'active' : '') + '" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
         '<button type="button" class="modal-tab ' + (activeTab === 'affinities' ? 'active' : '') + '" data-tab="affinities">' + getUiIcon('shield', 14) + '<span>Resistências</span></button>' +
       '</div>' +
@@ -1027,8 +1029,9 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
             ? '<div class="macro-viewer-section"><span class="cp-label">Macros / Habilidades</span><div class="macro-roll-list" id="npc-view-macros"></div></div>'
             : '') +
         '</div>' +
-                (isGM
+        (isGM
           ? '<div class="tab-pane ' + (activeTab === 'sheet' ? 'active' : '') + '" data-pane="sheet" id="npc-v-sheet-mount"></div>' +
+            '<div class="tab-pane ' + (activeTab === 'grimoire' ? 'active' : '') + '" data-pane="grimoire" id="npc-v-grim-mount"></div>' +
             '<div class="tab-pane ' + (activeTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="npc-v-inv-mount"></div>' +
             '<div class="tab-pane ' + (activeTab === 'affinities' ? 'active' : '') + '" data-pane="affinities" id="npc-v-aff-mount"></div>'
           : '') +
@@ -1105,15 +1108,30 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
       };
     }
 
+        let vGrimHandle = null;
+    const syncVGrim = () => {
+      const tBtn = document.getElementById('npc-v-tab-grimoire');
+      if (!tBtn) return;
+      const show = isPinSpellcaster(pin);
+      tBtn.classList.toggle('hidden', !show);
+      if (!show && tBtn.classList.contains('active')) {
+        root.querySelector('[data-tab="sheet"]')?.click();
+      }
+      if (show) vGrimHandle?.refresh();
+    };
+
     const persistNpc = (extra = {}) => {
       updatePin(sceneId, pin.id, {
         sheet: pin.sheet,
         bag: pin.bag,
         equipment: pin.equipment,
         macros: pin.macros,
+        spells: pin.spells,
+        spellbook: pin.spellbook,
         ...extra
       });
       syncHeaderBadges();
+      syncVGrim();
       if (board) board.requestRender();
     };
 
@@ -1124,9 +1142,22 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
       isNpc: true,
       getSecret: () => npcSecretRoll && state.role === 'gm',
       onPersist: (extra) => persistNpc(extra),
-      onHeaderRefresh: syncHeaderBadges
+      onHeaderRefresh: () => {
+        syncHeaderBadges();
+        syncVGrim();
+      }
     });
 
+    vGrimHandle = mountGrimoireTab({
+      container: document.getElementById('npc-v-grim-mount'),
+      pin,
+      sceneId,
+      board,
+      getRollMode: () => sheetHandle.getRollMode?.() || 'normal',
+      getSecret: () => npcSecretRoll && state.role === 'gm',
+      onPersist: (extra) => persistNpc(extra)
+    });
+    syncVGrim();
     const invHandle = mountInventoryAndBody({
       container: document.getElementById('npc-v-inv-mount'),
       pin,
@@ -1252,9 +1283,12 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       items: []
     }),
     equipment: deepCloneSafe(isEdit ? pin.equipment : null, undefined),
-    macros: deepCloneSafe(isEdit && Array.isArray(pin.macros) ? pin.macros : [], []),
+        macros: deepCloneSafe(isEdit && Array.isArray(pin.macros) ? pin.macros : [], []),
+    spells: deepCloneSafe(isEdit && Array.isArray(pin.spells) ? pin.spells : [], []),
+    spellbook: deepCloneSafe(isEdit ? pin.spellbook : null, undefined),
     damageAffinities: deepCloneSafe(isEdit ? pin.damageAffinities : null, {})
   };
+  ensureSpellbookData(draftPin);
 
   const tempUrls = [];
   const previewUrls = {
@@ -1292,9 +1326,10 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
     '<div class="modal-card modal-card-wide">' +
       '<h3>' + (isEdit ? 'Editar Pin Personagem / Inimigo' : 'Novo Pin Personagem / Inimigo') + '</h3>' +
 
-        '<div class="modal-tabs modal-tabs-4" role="tablist">' +
+        '<div class="modal-tabs modal-tabs-auto" role="tablist">' +
         '<button type="button" class="modal-tab active" data-tab="general">' + getUiIcon('user', 14) + '<span>Geral & Sprites</span></button>' +
         '<button type="button" class="modal-tab" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
+        '<button type="button" class="modal-tab' + (isPinSpellcaster(draftPin) ? '' : ' hidden') + '" data-tab="grimoire" id="npc-ed-tab-grimoire">' + getUiIcon('bookOpen', 14) + '<span>Grimório</span></button>' +
         '<button type="button" class="modal-tab" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
         '<button type="button" class="modal-tab" data-tab="affinities">' + getUiIcon('shield', 14) + '<span>Resistências</span></button>' +
       '</div>' +
@@ -1363,6 +1398,9 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
         '<!-- SUBABA 2: Ficha 5e (igual à dos jogadores) -->' +
         '<div class="tab-pane" data-pane="sheet" id="npc-ed-sheet-mount"></div>' +
 
+        '<!-- SUBABA 2.5: Grimório (quando classe for mágica) -->' +
+        '<div class="tab-pane" data-pane="grimoire" id="npc-ed-grim-mount"></div>' +
+
           '<!-- SUBABA 3: Inventário & Corpo Humano (igual ao dos jogadores) -->' +
         '<div class="tab-pane" data-pane="inventory" id="npc-ed-inv-mount"></div>' +
 
@@ -1428,6 +1466,18 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
   colorInput.onchange = syncDraftColor;
 
   // Monta Ficha 5e e Inventário (Corpo Humano) idênticos aos jogadores sobre o draftPin
+    let edGrimHandle = null;
+  const syncEdGrim = () => {
+    const tBtn = document.getElementById('npc-ed-tab-grimoire');
+    if (!tBtn) return;
+    const show = isPinSpellcaster(draftPin);
+    tBtn.classList.toggle('hidden', !show);
+    if (!show && tBtn.classList.contains('active')) {
+      root.querySelector('[data-tab="sheet"]')?.click();
+    }
+    if (show) edGrimHandle?.refresh();
+  };
+
   const sheetHandle = mountDnd5eSheet({
     container: document.getElementById('npc-ed-sheet-mount'),
     pin: draftPin,
@@ -1436,9 +1486,23 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
     getSecret: () => state.role === 'gm',
     onPersist: (extra = {}) => {
       Object.assign(draftPin, extra);
-    }
+      syncEdGrim();
+    },
+    onHeaderRefresh: syncEdGrim
   });
 
+  edGrimHandle = mountGrimoireTab({
+    container: document.getElementById('npc-ed-grim-mount'),
+    pin: draftPin,
+    sceneId,
+    board,
+    getRollMode: () => sheetHandle.getRollMode?.() || 'normal',
+    getSecret: () => state.role === 'gm',
+    onPersist: (extra = {}) => {
+      Object.assign(draftPin, extra);
+    }
+  });
+  syncEdGrim();
   const invHandle = mountInventoryAndBody({
     container: document.getElementById('npc-ed-inv-mount'),
     pin: draftPin,
@@ -1556,6 +1620,8 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       bag: draftPin.bag,
       equipment: draftPin.equipment,
       macros: (draftPin.macros || []).map((m) => ({ ...m })),
+      spells: [...(draftPin.spells || [])],
+      spellbook: deepCloneSafe(draftPin.spellbook, undefined),
       damageAffinities: { ...(draftPin.damageAffinities || {}) },
       recruitable: recruitCheck.checked,
       ...(recruitCheck.checked ? {} : { recruited: false }),
@@ -1576,6 +1642,8 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
           sheet: payload.sheet,
           bag: payload.bag,
           equipment: payload.equipment,
+          spells: payload.spells,
+          spellbook: payload.spellbook,
           damageAffinities: payload.damageAffinities
         });
         setSelectedPin(created.id);
