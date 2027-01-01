@@ -9,7 +9,8 @@ import {
   getActiveScene,
   getSceneById,
   getCombatTarget,
-  applyDamageToPin
+  applyDamageToPin,
+  applyHealToPin
 } from '../core/state.js';
 import { getUiIcon } from './icons.js';
 import { showToast } from './ui.js';
@@ -502,32 +503,65 @@ function dismissGmDamageCard(entryId) {
   if (card) card.remove();
 }
 
+const SAVE_AB_MAP = {
+  FOR: 'str',
+  DES: 'dex',
+  CON: 'con',
+  INT: 'int',
+  SAB: 'wis',
+  CAR: 'cha'
+};
+
 function formatAppliedModeLabel(mode) {
-  if (mode === 'half') return 'Resistência ½';
-  if (mode === 'double') return 'Fraqueza 2×';
-  if (mode === 'immune') return 'Imunidade 0';
-  return 'Normal';
+  if (mode === 'half') return 'Metade ½';
+  if (mode === 'double') return 'Dobro 2×';
+  if (mode === 'immune') return 'Imune 0';
+  if (mode === 'saved_none') return 'Anulado 0';
+  if (mode === 'manual') return 'Manual';
+  return 'Completo';
+}
+
+function isTargetOwnedByCurrentPlayer(sceneId, targetPinId) {
+  if (state.role === 'gm') return false;
+  if (state.activePlayerPinId) {
+    return state.activePlayerPinId === targetPinId;
+  }
+  const scene = getSceneById(sceneId) || getActiveScene();
+  const players = (scene?.pins || []).filter(
+    (p) => p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player')
+  );
+  return players.length === 1 && players[0].id === targetPinId;
 }
 
 function canCurrentUserResolveDamage(ar) {
   if (!ar || !ar.hit || ar.status !== 'pending' || !(ar.damageAmount > 0)) return false;
-
-  // Alvo Jogador -> apenas o dono daquele personagem aprova ou recusa (nunca o Mestre)
-  if (ar.targetIsPlayer) {
-    if (state.role === 'gm') return false;
-    if (state.activePlayerPinId) {
-      return state.activePlayerPinId === ar.targetPinId;
-    }
-    // Fallback para teste local ao alternar para Visão Jogador quando há só 1 jogador no mapa
-    const scene = getSceneById(ar.sceneId) || getActiveScene();
-    const players = (scene?.pins || []).filter(
-      (p) => p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player')
-    );
-    return players.length === 1 && players[0].id === ar.targetPinId;
-  }
-
-  // Alvo NPC / Inimigo -> apenas o Mestre aprova ou recusa
+  if (ar.targetIsPlayer) return isTargetOwnedByCurrentPlayer(ar.sceneId, ar.targetPinId);
   return state.role === 'gm';
+}
+
+function canCurrentUserActOnSpellSave(ss) {
+  if (!ss) return false;
+  if (ss.status !== 'awaiting_save' && ss.status !== 'awaiting_damage') return false;
+  if (ss.targetIsPlayer) return isTargetOwnedByCurrentPlayer(ss.sceneId, ss.targetPinId);
+  return state.role === 'gm';
+}
+
+function canCurrentUserApplySpellHeal(sh) {
+  if (!sh || sh.status !== 'pending' || !(sh.healAmount > 0)) return false;
+  if (state.role === 'gm') return true;
+  if (sh.targetIsPlayer && isTargetOwnedByCurrentPlayer(sh.sceneId, sh.targetPinId)) return true;
+  if (sh.casterPinId && state.activePlayerPinId === sh.casterPinId) return true;
+  return false;
+}
+
+function getPinSaveBonus(pin, abKey) {
+  const sheet = pin?.sheet || {};
+  const score = Number(sheet.abilities?.[abKey]);
+  const mod = Math.floor(((Number.isFinite(score) ? score : 10) - 10) / 2);
+  const lv = Math.max(1, Math.min(20, Math.floor(Number(sheet.level) || 1)));
+  const prof = Math.ceil(lv / 4) + 1;
+  const isProf = Boolean(sheet.saves?.[abKey]);
+  return { bonus: mod + (isProf ? prof : 0), isProf };
 }
 
 function enrichAttackAffinityForGm(entry) {
@@ -547,7 +581,46 @@ function enrichAttackAffinityForGm(entry) {
   ar.suggestedDamage = res.finalDamage;
 }
 
-function resolveAttackDamage(entryId, decision) {
+function computeSpellSaveSuggestedDamage(ss) {
+  const base = Math.max(0, Number(ss.baseDamage) || 0);
+  const success = Boolean(ss.saveRoll?.success);
+  let ruleDmg = base;
+  let ruleMode = 'full';
+
+  if (success) {
+    if (ss.saveEffect === 'half') {
+      ruleDmg = Math.floor(base / 2);
+      ruleMode = 'half';
+    } else if (ss.saveEffect === 'none') {
+      ruleDmg = 0;
+      ruleMode = 'saved_none';
+    }
+  }
+
+  let finalDmg = ruleDmg;
+  let affinityLabel = '';
+  let affinity = 'normal';
+
+  if (state.role === 'gm' && !ss.targetIsPlayer && ruleDmg > 0) {
+    const scene = getSceneById(ss.sceneId) || getActiveScene();
+    const targetPin = scene?.pins?.find((p) => p.id === ss.targetPinId);
+    if (targetPin) {
+      const aff = resolveTargetDamageAffinity(targetPin, ss.damageType || '', ruleDmg);
+      if (aff.autoResolved) {
+        finalDmg = aff.finalDamage;
+        affinity = aff.affinity || 'normal';
+        affinityLabel = aff.label || '';
+        if (aff.mode === 'immune') ruleMode = 'immune';
+        else if (aff.mode === 'half' && ruleMode === 'full') ruleMode = 'half';
+        else if (aff.mode === 'double' && ruleMode === 'full') ruleMode = 'double';
+      }
+    }
+  }
+
+  return { base, ruleDmg, finalDmg, ruleMode, affinity, affinityLabel };
+}
+
+function resolveAttackDamage(entryId, decision, manualAmount = null) {
   const entry = chatState.entries.find((e) => e.id === entryId);
   const ar = entry?.attackResolution;
   if (!canCurrentUserResolveDamage(ar)) {
@@ -568,7 +641,9 @@ function resolveAttackDamage(entryId, decision) {
   } else {
     const base = Math.max(0, Number(ar.damageAmount) || 0);
     const finalDmg =
-      decision === 'immune'
+      decision === 'manual' && manualAmount !== null
+        ? Math.max(0, Math.floor(Number(manualAmount) || 0))
+        : decision === 'immune'
         ? 0
         : decision === 'half'
         ? Math.floor(base / 2)
@@ -603,7 +678,7 @@ function resolveAttackDamage(entryId, decision) {
     const modeTxt = decision === 'full' ? '' : ' [' + formatAppliedModeLabel(decision) + ']';
     showToast(
       finalDmg === 0
-        ? ar.targetName + ' é imune — 0 de dano aplicado!'
+        ? ar.targetName + ' sofreu 0 de dano!'
         : 'Dano aplicado em ' + ar.targetName + ': −' + finalDmg + ' PV' + modeTxt + tempTxt
     );
   }
@@ -620,6 +695,257 @@ function resolveAttackDamage(entryId, decision) {
         appliedMode: ar.appliedMode,
         tempAbsorbed: ar.tempAbsorbed || 0,
         targetIsPlayer: Boolean(ar.targetIsPlayer)
+      }
+    })
+  );
+}
+
+function executeSpellSaveRoll(entryId, advMode = 'normal') {
+  const entry = chatState.entries.find((e) => e.id === entryId);
+  const ss = entry?.spellSave;
+  if (!ss || ss.status !== 'awaiting_save' || !canCurrentUserActOnSpellSave(ss)) return;
+
+  const scene = getSceneById(ss.sceneId) || getActiveScene();
+  const targetPin = scene?.pins?.find((p) => p.id === ss.targetPinId);
+  const abKey = ss.abilityKey || SAVE_AB_MAP[ss.abilityShort] || 'dex';
+  const { bonus, isProf } = getPinSaveBonus(targetPin, abKey);
+
+  const dicePart = advMode === 'adv' ? '2d20kh1' : advMode === 'dis' ? '2d20kl1' : '1d20';
+  const formula = dicePart + (bonus === 0 ? '' : fmtSigned(bonus));
+  const res = evaluateDiceFormula(formula);
+  if (!res) return;
+
+  const success = res.total >= Number(ss.dc || 10);
+  ss.saveRoll = {
+    total: res.total,
+    bonus,
+    isProf,
+    advMode,
+    formula: res.formula,
+    terms: res.terms,
+    hasCrit: res.hasCrit,
+    hasFumble: res.hasFumble,
+    success
+  };
+
+  // Anima o D20 em 3D no tabuleiro
+  if (Array.isArray(res.visualDice) && res.visualDice.length) {
+    const fakeEntry = {
+      speaker: ss.targetName,
+      label: 'Resistência ' + ss.abilityShort + ' (CD ' + ss.dc + ') — ' + (success ? 'SUCESSO!' : 'FALHA!'),
+      total: res.total,
+      hasCrit: res.hasCrit,
+      hasFumble: res.hasFumble
+    };
+    rollDiceOnBoard3D(res.visualDice, fakeEntry).then((ok) => {
+      if (!ok) {
+        animate3DDiceStage(res.visualDice);
+        animateBoard3DDice(res.visualDice, fakeEntry);
+      } else {
+        animate3DDiceStage(res.visualDice);
+      }
+    });
+  }
+
+  const hasDamage = Number(ss.baseDamage) > 0 && ss.saveEffect !== 'condition';
+  if (!hasDamage) {
+    ss.status = 'resolved';
+    ss.appliedDamage = 0;
+    ss.appliedMode = success ? 'saved_none' : 'effect';
+    showToast(
+      ss.targetName +
+        ': ' +
+        (success ? 'SUCESSO' : 'FALHA') +
+        ' na resistência de ' +
+        ss.abilityShort +
+        ' (' +
+        res.total +
+        ' vs CD ' +
+        ss.dc +
+        ')!'
+    );
+  } else {
+    ss.status = 'awaiting_damage';
+    const sug = computeSpellSaveSuggestedDamage(ss);
+    ss.suggestedDamage = sug.finalDmg;
+    ss.suggestedMode = sug.ruleMode;
+    ss.affinity = sug.affinity;
+    ss.affinityLabel = sug.affinityLabel;
+    showToast(
+      ss.targetName +
+        ': ' +
+        (success ? 'SUCESSO' : 'FALHA') +
+        ' (' +
+        res.total +
+        ' vs CD ' +
+        ss.dc +
+        ') — dano sugerido: ' +
+        sug.finalDmg +
+        ' PV.'
+    );
+  }
+
+  dismissGmDamageCard(entryId);
+  renderChatFeed();
+  if (canCurrentUserActOnSpellSave(ss)) {
+    showSpellActionFloatingCard(entry);
+  }
+
+  window.dispatchEvent(
+    new CustomEvent('vtt:chat-resolve', {
+      detail: {
+        entryId,
+        resolveKind: 'spellSave',
+        spellSave: {
+          ...ss,
+          affinity: 'normal',
+          affinityLabel: ''
+        }
+      }
+    })
+  );
+}
+
+function resolveSpellSaveDamage(entryId, decision, manualAmount = null) {
+  const entry = chatState.entries.find((e) => e.id === entryId);
+  const ss = entry?.spellSave;
+  if (!ss || ss.status !== 'awaiting_damage' || !canCurrentUserActOnSpellSave(ss)) {
+    dismissGmDamageCard(entryId);
+    return;
+  }
+
+  if (decision === 'decline') {
+    ss.status = 'declined';
+    ss.appliedDamage = 0;
+    ss.appliedMode = 'decline';
+    ss.tempAbsorbed = 0;
+    showToast('Dano da magia recusado (ajuste manual).');
+  } else {
+    const base = Math.max(0, Number(ss.baseDamage) || 0);
+    const finalDmg =
+      decision === 'manual' && manualAmount !== null
+        ? Math.max(0, Math.floor(Number(manualAmount) || 0))
+        : decision === 'saved_none' || decision === 'immune'
+        ? 0
+        : decision === 'half'
+        ? Math.floor(base / 2)
+        : decision === 'double'
+        ? base * 2
+        : decision === 'suggested'
+        ? Math.max(0, Number(ss.suggestedDamage ?? base))
+        : base;
+
+    const out = finalDmg > 0 ? applyDamageToPin(ss.sceneId, ss.targetPinId, finalDmg) : { absorbed: 0 };
+    if (finalDmg > 0 && !out) {
+      showToast('Alvo "' + ss.targetName + '" não encontrado no mapa.', 'error');
+      return;
+    }
+
+    ss.status = 'resolved';
+    ss.appliedDamage = finalDmg;
+    ss.appliedMode = decision === 'suggested' ? (ss.suggestedMode || 'full') : decision;
+    ss.tempAbsorbed = out?.absorbed || 0;
+
+    if (finalDmg > 0 && out) {
+      window.dispatchEvent(
+        new CustomEvent('vtt:pin-stats-changed', {
+          detail: {
+            sceneId: ss.sceneId,
+            pinId: ss.targetPinId,
+            hp: out.newHp,
+            maxHp: out.maxHp,
+            ac: out.ac
+          }
+        })
+      );
+    }
+
+    const tempTxt = out?.absorbed > 0 ? ' (' + out.absorbed + ' absorvido por HP Temp.)' : '';
+    showToast(
+      finalDmg === 0
+        ? ss.targetName + ' sofreu 0 de dano!'
+        : 'Dano de ' + ss.spellName + ' em ' + ss.targetName + ': −' + finalDmg + ' PV' + tempTxt
+    );
+  }
+
+  dismissGmDamageCard(entryId);
+  renderChatFeed();
+
+  window.dispatchEvent(
+    new CustomEvent('vtt:chat-resolve', {
+      detail: {
+        entryId,
+        resolveKind: 'spellSave',
+        spellSave: {
+          ...ss,
+          affinity: 'normal',
+          affinityLabel: ''
+        }
+      }
+    })
+  );
+}
+
+function resolveSpellHeal(entryId, decision, manualAmount = null) {
+  const entry = chatState.entries.find((e) => e.id === entryId);
+  const sh = entry?.spellHeal;
+  if (!sh || sh.status !== 'pending' || !canCurrentUserApplySpellHeal(sh)) {
+    dismissGmDamageCard(entryId);
+    return;
+  }
+
+  if (decision === 'decline') {
+    sh.status = 'declined';
+    sh.appliedHeal = 0;
+    showToast('Cura não aplicada automaticamente.');
+  } else {
+    const val =
+      decision === 'manual' && manualAmount !== null
+        ? Math.max(0, Math.floor(Number(manualAmount) || 0))
+        : Math.max(0, Number(sh.healAmount) || 0);
+
+    const out = applyHealToPin(sh.sceneId, sh.targetPinId, val, {
+      isTempHp: Boolean(sh.isTempHp),
+      isMaxHpBoost: Boolean(sh.isMaxHpBoost)
+    });
+    if (!out) {
+      showToast('Alvo "' + sh.targetName + '" não encontrado no mapa.', 'error');
+      return;
+    }
+
+    sh.status = 'accepted';
+    sh.appliedHeal = val;
+    sh.gainedHeal = out.gained;
+
+    window.dispatchEvent(
+      new CustomEvent('vtt:pin-stats-changed', {
+        detail: {
+          sceneId: sh.sceneId,
+          pinId: sh.targetPinId,
+          hp: out.newHp,
+          maxHp: out.maxHp,
+          ac: out.ac
+        }
+      })
+    );
+
+    const kindLbl = sh.isTempHp
+      ? 'PV Temporários'
+      : sh.isMaxHpBoost
+      ? 'PV Máx/Atual'
+      : 'PV';
+    showToast(sh.targetName + ' recebeu +' + val + ' ' + kindLbl + '!');
+  }
+
+  dismissGmDamageCard(entryId);
+  renderChatFeed();
+
+  window.dispatchEvent(
+    new CustomEvent('vtt:chat-resolve', {
+      detail: {
+        entryId,
+        resolveKind: 'spellHeal',
+        spellHeal: { ...sh }
       }
     })
   );
@@ -651,11 +977,11 @@ function showGmDamageApprovalCard(entry) {
     ? '<button type="button" class="btn btn-primary btn-sm" data-dec="' + sugMode + '">' +
         (sugDmg === 0 ? 'Aceitar (0 PV)' : 'Aceitar (−' + sugDmg + ')') +
       '</button>' +
-      '<button type="button" class="btn btn-danger-ghost btn-sm" data-dec="decline" title="Não aplicar automaticamente (ajuste manual)">Recusar</button>'
+      '<button type="button" class="btn btn-danger-ghost btn-sm" data-dec="decline" title="Não aplicar automaticamente">Recusar</button>'
     : '<button type="button" class="btn btn-primary btn-sm" data-dec="full">Aceitar (−' + base + ')</button>' +
       '<button type="button" class="btn btn-secondary btn-sm" data-dec="half" title="Resistência (metade)">½ (−' + half + ')</button>' +
       '<button type="button" class="btn btn-secondary btn-sm" data-dec="double" title="Fraqueza (dobro)">2× (−' + dbl + ')</button>' +
-      '<button type="button" class="btn btn-danger-ghost btn-sm" data-dec="decline" title="Não aplicar automaticamente (ajuste manual)">Recusar</button>';
+      '<button type="button" class="btn btn-danger-ghost btn-sm" data-dec="decline" title="Não aplicar automaticamente">Recusar</button>';
 
   const titleTxt = ar.targetIsPlayer
     ? 'Você foi atingido! Confirmar Dano'
@@ -672,7 +998,11 @@ function showGmDamageApprovalCard(entry) {
     '<div class="gm-dmg-summary"></div>' +
     '<div class="gm-dmg-meta"></div>' +
     autoPillHtml +
-    '<div class="gm-dmg-actions">' + actionsHtml + '</div>';
+    '<div class="gm-dmg-actions">' + actionsHtml + '</div>' +
+    '<div class="dmg-manual-row">' +
+      '<input type="number" class="dmg-manual-input" min="0" max="9999" value="' + sugDmg + '" title="Dano manual (modificadores/habilidades)" />' +
+      '<button type="button" class="btn btn-secondary btn-sm dmg-manual-apply">Aplicar Manual</button>' +
+    '</div>';
 
   card.querySelector('.gm-dmg-summary').textContent =
     (entry.speaker || 'Atacante') +
@@ -681,8 +1011,9 @@ function showGmDamageApprovalCard(entry) {
     ' • ' +
     (isAuto && sugDmg !== base ? base + ' → ' + sugDmg : base) +
     dmgTypeTxt;
-  card.querySelector('.gm-dmg-meta').textContent =
-    'Ataque ' + (entry.total ?? 0) + ' vs CA ' + ar.targetAc + (ar.isCrit ? ' (20 Natural)' : '');
+  card.querySelector('.gm-dmg-meta').textContent = ar.autoHit
+    ? 'Acerto Automático (' + (entry.label || 'Magia') + ')'
+    : 'Ataque ' + (entry.total ?? 0) + ' vs CA ' + ar.targetAc + (ar.isCrit ? ' (20 Natural)' : '');
 
   card.querySelectorAll('button[data-dec]').forEach((btn) => {
     btn.onclick = (e) => {
@@ -690,8 +1021,165 @@ function showGmDamageApprovalCard(entry) {
       resolveAttackDamage(entry.id, btn.dataset.dec);
     };
   });
+  const manInp = card.querySelector('.dmg-manual-input');
+  card.querySelector('.dmg-manual-apply').onclick = (e) => {
+    e.stopPropagation();
+    resolveAttackDamage(entry.id, 'manual', manInp.value);
+  };
 
   stack.appendChild(card);
+}
+
+function showSpellActionFloatingCard(entry) {
+  const ss = entry?.spellSave;
+  const sh = entry?.spellHeal;
+  if (document.querySelector('.gm-dmg-card[data-entry-id="' + entry.id + '"]')) return;
+  const stack = getOrCreateGmDamageQueue();
+
+  // 1. Card Flutuante de Teste de Resistência / Dano de Magia
+  if (ss && canCurrentUserActOnSpellSave(ss)) {
+    const card = document.createElement('div');
+    card.className = 'gm-dmg-card glass is-save';
+    card.dataset.entryId = entry.id;
+
+    if (ss.status === 'awaiting_save') {
+      const scene = getSceneById(ss.sceneId) || getActiveScene();
+      const targetPin = scene?.pins?.find((p) => p.id === ss.targetPinId);
+      const { bonus } = getPinSaveBonus(targetPin, ss.abilityKey || SAVE_AB_MAP[ss.abilityShort] || 'dex');
+      let localAdv = 'normal';
+
+      card.innerHTML =
+        '<div class="gm-dmg-head">' +
+          '<strong>' + getUiIcon('d20', 14) + '<span>Teste de Resistência (' + ss.abilityShort + ')</span></strong>' +
+          '<span class="mini-badge">CD ' + ss.dc + '</span>' +
+        '</div>' +
+        '<div class="gm-dmg-summary"></div>' +
+        '<div class="gm-dmg-meta"></div>' +
+        '<div class="gm-dmg-actions">' +
+          '<button type="button" class="btn btn-primary btn-sm" id="fl-roll-save-btn">Rolar ' + ss.abilityShort + ' (' + fmtSigned(bonus) + ')</button>' +
+          '<div class="spcat-adv-group">' +
+            '<button type="button" class="spcat-adv-btn active" data-sadv="normal" title="Normal">N</button>' +
+            '<button type="button" class="spcat-adv-btn" data-sadv="adv" title="Vantagem">V</button>' +
+            '<button type="button" class="spcat-adv-btn" data-sadv="dis" title="Desvantagem">D</button>' +
+          '</div>' +
+        '</div>';
+
+      card.querySelector('.gm-dmg-summary').textContent =
+        ss.targetName + ' atingido por ' + ss.spellName + ' (' + (entry.speaker || 'Conjurador') + ')';
+      const ruleTxt =
+        ss.baseDamage > 0
+          ? 'Dano base: ' + ss.baseDamage + (ss.damageType ? ' ' + ss.damageType : '') +
+            (ss.saveEffect === 'half' ? ' • Sucesso: metade' : ss.saveEffect === 'none' ? ' • Sucesso: anula' : '')
+          : 'Resistir ao efeito da magia';
+      card.querySelector('.gm-dmg-meta').textContent = ruleTxt;
+
+      card.querySelectorAll('[data-sadv]').forEach((b) => {
+        b.onclick = (e) => {
+          e.stopPropagation();
+          localAdv = b.dataset.sadv || 'normal';
+          card.querySelectorAll('[data-sadv]').forEach((x) => x.classList.toggle('active', x === b));
+        };
+      });
+      card.querySelector('#fl-roll-save-btn').onclick = (e) => {
+        e.stopPropagation();
+        executeSpellSaveRoll(entry.id, localAdv);
+      };
+      stack.appendChild(card);
+      return;
+    }
+
+    if (ss.status === 'awaiting_damage') {
+      const sug = computeSpellSaveSuggestedDamage(ss);
+      ss.suggestedDamage = sug.finalDmg;
+      ss.suggestedMode = sug.ruleMode;
+      const base = sug.base;
+      const half = Math.floor(base / 2);
+      const isSuccess = Boolean(ss.saveRoll?.success);
+
+      const affHtml = sug.affinityLabel
+        ? '<div class="gm-dmg-auto-pill aff-tag-' + sug.affinity + '">' + sug.affinityLabel + '</div>'
+        : '';
+
+      card.innerHTML =
+        '<div class="gm-dmg-head">' +
+          '<strong>' + getUiIcon('swords', 14) + '<span>' + (isSuccess ? '✓ SUCESSO' : '✕ FALHA') + ' — Aplicar Dano</span></strong>' +
+          '<span class="mini-badge">' + (ss.saveRoll?.total ?? 0) + ' vs CD ' + ss.dc + '</span>' +
+        '</div>' +
+        '<div class="gm-dmg-summary"></div>' +
+        affHtml +
+        '<div class="gm-dmg-actions">' +
+          '<button type="button" class="btn btn-primary btn-sm" data-sdec="suggested">' +
+            (sug.finalDmg === 0 ? 'Confirmar (0 PV)' : 'Aplicar (−' + sug.finalDmg + ')') +
+          '</button>' +
+          (sug.finalDmg !== base
+            ? '<button type="button" class="btn btn-secondary btn-sm" data-sdec="full">Cheio (−' + base + ')</button>'
+            : '') +
+          (sug.finalDmg !== half
+            ? '<button type="button" class="btn btn-secondary btn-sm" data-sdec="half">½ (−' + half + ')</button>'
+            : '') +
+          '<button type="button" class="btn btn-danger-ghost btn-sm" data-sdec="decline">Recusar</button>' +
+        '</div>' +
+        '<div class="dmg-manual-row">' +
+          '<input type="number" class="dmg-manual-input" min="0" max="9999" value="' + sug.finalDmg + '" title="Dano manual (modificadores/habilidades)" />' +
+          '<button type="button" class="btn btn-secondary btn-sm dmg-manual-apply">Aplicar Manual</button>' +
+        '</div>';
+
+      card.querySelector('.gm-dmg-summary').textContent =
+        ss.targetName + ' • ' + ss.spellName + ' (' + base + (ss.damageType ? ' ' + ss.damageType : '') + ')';
+
+      card.querySelectorAll('button[data-sdec]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          resolveSpellSaveDamage(entry.id, btn.dataset.sdec);
+        };
+      });
+      const manInp = card.querySelector('.dmg-manual-input');
+      card.querySelector('.dmg-manual-apply').onclick = (e) => {
+        e.stopPropagation();
+        resolveSpellSaveDamage(entry.id, 'manual', manInp.value);
+      };
+      stack.appendChild(card);
+      return;
+    }
+  }
+
+  // 2. Card Flutuante de Cura / PV Temporários no Alvo
+  if (sh && canCurrentUserApplySpellHeal(sh)) {
+    const val = Math.max(0, Number(sh.healAmount) || 0);
+    const kindLbl = sh.isTempHp ? 'PV Temp.' : sh.isMaxHpBoost ? 'PV Máx/Atual' : 'PV';
+    const card = document.createElement('div');
+    card.className = 'gm-dmg-card glass is-heal';
+    card.dataset.entryId = entry.id;
+    card.innerHTML =
+      '<div class="gm-dmg-head">' +
+        '<strong>' + getUiIcon('heart', 14) + '<span>Confirmar Cura em ' + sh.targetName + '</span></strong>' +
+      '</div>' +
+      '<div class="gm-dmg-summary"></div>' +
+      '<div class="gm-dmg-actions">' +
+        '<button type="button" class="btn btn-primary btn-sm" data-hdec="accept">Curar (+' + val + ' ' + kindLbl + ')</button>' +
+        '<button type="button" class="btn btn-danger-ghost btn-sm" data-hdec="decline">Ignorar</button>' +
+      '</div>' +
+      '<div class="dmg-manual-row">' +
+        '<input type="number" class="dmg-manual-input" min="0" max="9999" value="' + val + '" title="Ajuste manual de cura" />' +
+        '<button type="button" class="btn btn-secondary btn-sm dmg-manual-apply">Aplicar Manual</button>' +
+      '</div>';
+
+    card.querySelector('.gm-dmg-summary').textContent =
+      (entry.speaker || 'Conjurador') + ' conjurou ' + sh.spellName + ' em ' + sh.targetName;
+
+    card.querySelectorAll('button[data-hdec]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        resolveSpellHeal(entry.id, btn.dataset.hdec);
+      };
+    });
+    const manInp = card.querySelector('.dmg-manual-input');
+    card.querySelector('.dmg-manual-apply').onclick = (e) => {
+      e.stopPropagation();
+      resolveSpellHeal(entry.id, 'manual', manInp.value);
+    };
+    stack.appendChild(card);
+  }
 }
 
 function syncPendingApprovalCards() {
@@ -700,10 +1188,11 @@ function syncPendingApprovalCards() {
   chatState.entries.forEach((entry) => {
     if (canCurrentUserResolveDamage(entry.attackResolution)) {
       showGmDamageApprovalCard(entry);
+    } else if (canCurrentUserActOnSpellSave(entry.spellSave) || canCurrentUserApplySpellHeal(entry.spellHeal)) {
+      showSpellActionFloatingCard(entry);
     }
   });
 }
-
 function syncUnreadBadge() {
   const badge = document.getElementById('chat-unread-badge');
   if (!badge) return;
@@ -897,7 +1386,7 @@ function renderChatFeed() {
           body.appendChild(dmgNote);
         }
 
-        // Status / Botões de confirmação de dano automático (Jogador se alvo for Jogador; Mestre se for NPC)
+                // Status / Botões de confirmação de dano automático (+ campo manual)
         if (ar && ar.hit && ar.damageAmount > 0) {
           const statusRow = document.createElement('div');
           statusRow.className = 'chat-dmg-status-row';
@@ -928,10 +1417,19 @@ function renderChatFeed() {
                   '<button type="button" class="chat-ap-btn" data-dec="double" title="Fraqueza (2×)">2× (−' + dbl + ')</button>' +
                   '<button type="button" class="chat-ap-btn is-decline" data-dec="decline">Recusar</button>';
 
-              statusRow.innerHTML = autoTagHtml + '<div class="chat-gm-approve-bar">' + btnsHtml + '</div>';
+              statusRow.innerHTML =
+                autoTagHtml +
+                '<div class="chat-gm-approve-bar">' + btnsHtml + '</div>' +
+                '<div class="dmg-manual-row">' +
+                  '<input type="number" class="dmg-manual-input" min="0" max="9999" value="' + sugDmg + '" title="Dano manual" />' +
+                  '<button type="button" class="chat-ap-btn dmg-manual-apply">Manual</button>' +
+                '</div>';
               statusRow.querySelectorAll('button[data-dec]').forEach((btn) => {
                 btn.onclick = () => resolveAttackDamage(entry.id, btn.dataset.dec);
               });
+              const mInp = statusRow.querySelector('.dmg-manual-input');
+              statusRow.querySelector('.dmg-manual-apply').onclick = () =>
+                resolveAttackDamage(entry.id, 'manual', mInp.value);
             } else {
               const waitTxt = ar.targetIsPlayer
                 ? 'Aguardando ' + ar.targetName + ' confirmar o dano...'
@@ -970,8 +1468,200 @@ function renderChatFeed() {
         }
       }
 
+      // Descrição integrada da magia (quando houver)
+      if (entry.spellDescription) {
+        const descBox = document.createElement('div');
+        descBox.className = 'chat-spell-desc';
+        if (entry.spellMeta) {
+          const metaEl = document.createElement('span');
+          metaEl.className = 'chat-spell-meta';
+          metaEl.textContent = entry.spellMeta;
+          descBox.appendChild(metaEl);
+        }
+        const sumEl = document.createElement('p');
+        sumEl.textContent = entry.spellDescription;
+        descBox.appendChild(sumEl);
+        body.appendChild(descBox);
+      }
+
+      // Bloco de Teste de Resistência de Magia no Alvo Mirado
+      const ss = entry.spellSave;
+      if (ss) {
+        const saveBox = document.createElement('div');
+        saveBox.className = 'chat-save-box';
+
+        if (ss.status === 'awaiting_save') {
+          if (canCurrentUserActOnSpellSave(ss)) {
+            const scene = getSceneById(ss.sceneId) || getActiveScene();
+            const tPin = scene?.pins?.find((p) => p.id === ss.targetPinId);
+            const { bonus } = getPinSaveBonus(tPin, ss.abilityKey || SAVE_AB_MAP[ss.abilityShort] || 'dex');
+            let localAdv = 'normal';
+
+            saveBox.innerHTML =
+              '<div class="chat-save-prompt-head">' +
+                '<span>Alvo: <strong></strong> • CD ' + ss.dc + ' ' + ss.abilityShort + '</span>' +
+                '<div class="spcat-adv-group">' +
+                  '<button type="button" class="spcat-adv-btn active" data-csadv="normal">N</button>' +
+                  '<button type="button" class="spcat-adv-btn" data-csadv="adv">V</button>' +
+                  '<button type="button" class="spcat-adv-btn" data-csadv="dis">D</button>' +
+                '</div>' +
+              '</div>' +
+              '<button type="button" class="btn btn-primary btn-sm chat-save-roll-btn">' +
+                getUiIcon('d20', 13) + '<span>Rolar Resistência ' + ss.abilityShort + ' (' + fmtSigned(bonus) + ')</span>' +
+              '</button>';
+
+            saveBox.querySelector('.chat-save-prompt-head strong').textContent = ss.targetName;
+            saveBox.querySelectorAll('[data-csadv]').forEach((b) => {
+              b.onclick = () => {
+                localAdv = b.dataset.csadv || 'normal';
+                saveBox.querySelectorAll('[data-csadv]').forEach((x) => x.classList.toggle('active', x === b));
+              };
+            });
+            saveBox.querySelector('.chat-save-roll-btn').onclick = () =>
+              executeSpellSaveRoll(entry.id, localAdv);
+          } else {
+            const waitWho = ss.targetIsPlayer ? ss.targetName : 'o Mestre';
+            saveBox.innerHTML =
+              '<span class="chat-dmg-status-pill is-pending">Aguardando ' +
+              waitWho +
+              ' rolar resistência de ' +
+              ss.abilityShort +
+              ' (CD ' +
+              ss.dc +
+              ')...</span>';
+          }
+        } else {
+          // Mostra resultado analisado do teste (Sucesso ou Falha)
+          const sr = ss.saveRoll;
+          if (sr) {
+            const resLine = document.createElement('div');
+            resLine.className = 'chat-save-result ' + (sr.success ? 'is-success' : 'is-fail');
+            const advLbl = sr.advMode === 'adv' ? ' (V)' : sr.advMode === 'dis' ? ' (D)' : '';
+            resLine.innerHTML =
+              '<strong>' + (sr.success ? '✓ SUCESSO' : '✕ FALHA') + '</strong>' +
+              '<span></span>' +
+              '<div class="chat-roll-breakdown">' + buildRollBreakdownHtml(sr.terms || []) + '</div>';
+            resLine.querySelector('span').textContent =
+              ss.targetName + ' • ' + ss.abilityShort + advLbl + ': ' + sr.total + ' vs CD ' + ss.dc;
+            saveBox.appendChild(resLine);
+          }
+
+          if (ss.status === 'awaiting_damage') {
+            if (canCurrentUserActOnSpellSave(ss)) {
+              const sug = computeSpellSaveSuggestedDamage(ss);
+              ss.suggestedDamage = sug.finalDmg;
+              ss.suggestedMode = sug.ruleMode;
+              const base = sug.base;
+              const half = Math.floor(base / 2);
+
+              const dmgCtrl = document.createElement('div');
+              dmgCtrl.className = 'chat-dmg-status-row';
+              dmgCtrl.innerHTML =
+                (sug.affinityLabel
+                  ? '<div class="gm-dmg-auto-pill aff-tag-' + sug.affinity + '">' + sug.affinityLabel + '</div>'
+                  : '') +
+                '<div class="chat-gm-approve-bar">' +
+                  '<button type="button" class="chat-ap-btn is-accept" data-sdec="suggested">' +
+                    (sug.finalDmg === 0 ? 'Confirmar (0 PV)' : 'Aplicar (−' + sug.finalDmg + ')') +
+                  '</button>' +
+                  (sug.finalDmg !== base
+                    ? '<button type="button" class="chat-ap-btn" data-sdec="full">Cheio (−' + base + ')</button>'
+                    : '') +
+                  (sug.finalDmg !== half
+                    ? '<button type="button" class="chat-ap-btn" data-sdec="half">½ (−' + half + ')</button>'
+                    : '') +
+                  '<button type="button" class="chat-ap-btn is-decline" data-sdec="decline">Recusar</button>' +
+                '</div>' +
+                '<div class="dmg-manual-row">' +
+                  '<input type="number" class="dmg-manual-input" min="0" max="9999" value="' + sug.finalDmg + '" title="Dano manual" />' +
+                  '<button type="button" class="chat-ap-btn dmg-manual-apply">Manual</button>' +
+                '</div>';
+
+              dmgCtrl.querySelectorAll('button[data-sdec]').forEach((b) => {
+                b.onclick = () => resolveSpellSaveDamage(entry.id, b.dataset.sdec);
+              });
+              const mInp = dmgCtrl.querySelector('.dmg-manual-input');
+              dmgCtrl.querySelector('.dmg-manual-apply').onclick = () =>
+                resolveSpellSaveDamage(entry.id, 'manual', mInp.value);
+              saveBox.appendChild(dmgCtrl);
+            } else {
+              const p = document.createElement('span');
+              p.className = 'chat-dmg-status-pill is-pending';
+              p.textContent =
+                'Aguardando ' + (ss.targetIsPlayer ? ss.targetName : 'o Mestre') + ' confirmar o dano...';
+              saveBox.appendChild(p);
+            }
+          } else if (ss.status === 'resolved') {
+            const p = document.createElement('span');
+            p.className = 'chat-dmg-status-pill is-accepted';
+            if (ss.saveEffect === 'condition' && !(ss.baseDamage > 0)) {
+              p.textContent = sr?.success
+                ? '✓ ' + ss.targetName + ' resistiu ao efeito.'
+                : '⚠ ' + ss.targetName + ' sofreu o efeito de ' + ss.spellName + '.';
+            } else {
+              const modePart =
+                ss.appliedMode && ss.appliedMode !== 'full'
+                  ? ' • ' + formatAppliedModeLabel(ss.appliedMode)
+                  : '';
+              const tempPart = ss.tempAbsorbed > 0 ? ' (' + ss.tempAbsorbed + ' HP Temp.)' : '';
+              p.textContent =
+                ss.appliedDamage === 0
+                  ? '✓ 0 de dano aplicado em ' + ss.targetName + modePart
+                  : '✓ Dano aplicado em ' + ss.targetName + ': −' + ss.appliedDamage + ' PV' + modePart + tempPart;
+            }
+            saveBox.appendChild(p);
+          } else if (ss.status === 'declined') {
+            const p = document.createElement('span');
+            p.className = 'chat-dmg-status-pill is-declined';
+            p.textContent = 'Dano recusado (ajuste manual)';
+            saveBox.appendChild(p);
+          }
+        }
+
+        body.appendChild(saveBox);
+      }
+
+      // Bloco de Cura / PV Temporários no Alvo Mirado
+      const sh = entry.spellHeal;
+      if (sh) {
+        const healBox = document.createElement('div');
+        healBox.className = 'chat-heal-box';
+        const kindLbl = sh.isTempHp ? 'PV Temp.' : sh.isMaxHpBoost ? 'PV Máx/Atual' : 'PV';
+
+        if (sh.status === 'pending') {
+          if (canCurrentUserApplySpellHeal(sh)) {
+            const val = Math.max(0, Number(sh.healAmount) || 0);
+            healBox.innerHTML =
+              '<div class="chat-gm-approve-bar">' +
+                '<button type="button" class="chat-ap-btn is-accept" data-hdec="accept">Curar ' + sh.targetName + ' (+' + val + ' ' + kindLbl + ')</button>' +
+                '<button type="button" class="chat-ap-btn is-decline" data-hdec="decline">Ignorar</button>' +
+              '</div>' +
+              '<div class="dmg-manual-row">' +
+                '<input type="number" class="dmg-manual-input" min="0" max="9999" value="' + val + '" title="Cura manual" />' +
+                '<button type="button" class="chat-ap-btn dmg-manual-apply">Manual</button>' +
+              '</div>';
+            healBox.querySelectorAll('button[data-hdec]').forEach((b) => {
+              b.onclick = () => resolveSpellHeal(entry.id, b.dataset.hdec);
+            });
+            const mInp = healBox.querySelector('.dmg-manual-input');
+            healBox.querySelector('.dmg-manual-apply').onclick = () =>
+              resolveSpellHeal(entry.id, 'manual', mInp.value);
+          } else {
+            healBox.innerHTML =
+              '<span class="chat-dmg-status-pill is-pending">Aguardando aplicação da cura em ' + sh.targetName + '...</span>';
+          }
+        } else if (sh.status === 'accepted') {
+          healBox.innerHTML =
+            '<span class="chat-dmg-status-pill is-accepted">✓ Cura aplicada em ' + sh.targetName + ': +' + sh.appliedHeal + ' ' + kindLbl + '</span>';
+        } else if (sh.status === 'declined') {
+          healBox.innerHTML =
+            '<span class="chat-dmg-status-pill is-declined">Cura ignorada (ajuste manual)</span>';
+        }
+
+        body.appendChild(healBox);
+      }
+
       card.appendChild(body);
-    }
 
     feed.appendChild(card);
   });
@@ -1006,10 +1696,14 @@ function appendEntry(entry, { broadcast = true, animate3d = false } = {}) {
 
   renderChatFeed();
 
-  if (canCurrentUserResolveDamage(entry.attackResolution)) {
+    if (canCurrentUserResolveDamage(entry.attackResolution)) {
     showGmDamageApprovalCard(entry);
+  } else if (
+    canCurrentUserActOnSpellSave(entry.spellSave) ||
+    canCurrentUserApplySpellHeal(entry.spellHeal)
+  ) {
+    showSpellActionFloatingCard(entry);
   }
-
   if (animate3d && entry.kind === 'roll' && Array.isArray(entry.visualDice) && entry.visualDice.length) {
     rollDiceOnBoard3D(entry.visualDice, entry).then((ok) => {
       if (!ok) {
@@ -1113,7 +1807,15 @@ export function rollFormulaToChat({ speaker, color, label, formula, secret = fal
 export function rollMacroToChat(
   speaker,
   macro,
-  { color = null, secret = false, attackerPinId = null, damageType = '' } = {}
+  {
+    color = null,
+    secret = false,
+    attackerPinId = null,
+    damageType = '',
+    description = '',
+    metaText = '',
+    saveChallenge = null
+  } = {}
 ) {
   if (!macro) return null;
   const sp = speaker ? { name: speaker, color: color || '#2563eb' } : getDefaultSpeaker();
@@ -1137,6 +1839,8 @@ export function rollMacroToChat(
       color: sp.color,
       label: macro.name || 'Habilidade',
       legacyText: [macro.formula, macro.damage].filter(Boolean).join(' • ') || 'Habilidade usada',
+      spellDescription: description || '',
+      spellMeta: metaText || '',
       secret: Boolean(secret && state.role === 'gm'),
       time: nowTimeStr()
     };
@@ -1146,6 +1850,7 @@ export function rollMacroToChat(
 
   // Checagem automática contra o alvo mirado (se for ataque com d20)
   let attackResolution = null;
+  let spellSave = null;
   const activeScene = getActiveScene();
   if (isD20Attack && activeScene) {
     const targetInfo = getCombatTarget();
@@ -1159,14 +1864,15 @@ export function rollMacroToChat(
       const targetAc = Number(targetPin.ac ?? 10);
       const hit = isCrit ? true : isFumble ? false : mainRes.total >= targetAc;
       const dmgVal = dmgRes ? Math.max(0, Number(dmgRes.total) || 0) : 0;
+      const targetIsPlayer = Boolean(
+        targetPin.type === 'player' || (targetPin.type === 'npc' && targetPin.roleTag === 'player')
+      );
 
       attackResolution = {
         sceneId: activeScene.id,
         targetPinId: targetPin.id,
         targetName: targetPin.name || 'Alvo',
-        targetIsPlayer: Boolean(
-          targetPin.type === 'player' || (targetPin.type === 'npc' && targetPin.roleTag === 'player')
-        ),
+        targetIsPlayer,
         targetAc,
         hit,
         isCrit,
@@ -1178,6 +1884,28 @@ export function rollMacroToChat(
         appliedMode: null,
         tempAbsorbed: 0
       };
+
+      // Se a magia de ataque também exigir Teste de Resistência no acerto (ex.: Raio Adoecente)
+      if (hit && saveChallenge && saveChallenge.abilityShort) {
+        spellSave = {
+          sceneId: activeScene.id,
+          targetPinId: targetPin.id,
+          targetName: targetPin.name || 'Alvo',
+          targetIsPlayer,
+          abilityKey: SAVE_AB_MAP[saveChallenge.abilityShort] || 'con',
+          abilityShort: saveChallenge.abilityShort,
+          dc: Number(saveChallenge.dc) || 12,
+          saveEffect: 'condition',
+          baseDamage: 0,
+          damageType: '',
+          spellName: saveChallenge.spellName || macro.name || 'Magia',
+          status: 'awaiting_save',
+          saveRoll: null,
+          appliedDamage: 0,
+          appliedMode: null,
+          tempAbsorbed: 0
+        };
+      }
 
       if (hit) {
         showToast(
@@ -1218,11 +1946,135 @@ export function rollMacroToChat(
     damageResult: secondaryDmg,
     damageText: !secondaryDmg && mainRes && parsedDmg.note ? parsedDmg.note : '',
     attackResolution,
+    spellSave,
+    spellDescription: description || '',
+    spellMeta: metaText || '',
     secret: Boolean(secret && state.role === 'gm'),
     time: nowTimeStr()
   };
 
   appendEntry(entry, { broadcast: true, animate3d: true });
+  return entry;
+}
+
+/**
+ * Publica no Chat 3D uma magia vinculada ao Alvo Mirado:
+ * - 'save': Teste de Resistência direcionado ao alvo (Jogador ou Mestre) + dano completo/metade/manual.
+ * - 'heal': Cura / PV Temporários / Aumento de PV Máximo no alvo mirado (com campo manual).
+ * - 'auto_damage': Dano direto automático (ex.: Mísseis Mágicos) no alvo mirado.
+ * - 'util': Efeito / rolagem livre com descrição integrada no mesmo card.
+ */
+export function castTargetedSpellToChat({
+  speaker,
+  color,
+  casterPinId = null,
+  label,
+  spellName,
+  mode = 'util', // 'save' | 'heal' | 'auto_damage' | 'util'
+  formula = '',
+  damageType = '',
+  saveAbility = '',
+  saveDc = 12,
+  saveEffect = 'half',
+  isTempHp = false,
+  isMaxHpBoost = false,
+  description = '',
+  metaText = '',
+  targetPin = null,
+  targetSceneId = null,
+  secret = false
+}) {
+  const sp = speaker ? { name: speaker, color: color || '#a855f7' } : getDefaultSpeaker();
+  const cleanFormula = String(formula || '').trim();
+  const parsed = cleanFormula ? parseDamageInput(cleanFormula, false, damageType) : { result: null };
+  const rollRes = parsed.result;
+  const numericVal = rollRes ? Math.max(0, Number(rollRes.total) || 0) : 0;
+
+  const targetIsPlayer = Boolean(
+    targetPin && (targetPin.type === 'player' || (targetPin.type === 'npc' && targetPin.roleTag === 'player'))
+  );
+
+  let spellSave = null;
+  let spellHeal = null;
+  let attackResolution = null;
+
+  if (mode === 'save' && targetPin && targetSceneId && saveAbility) {
+    spellSave = {
+      sceneId: targetSceneId,
+      targetPinId: targetPin.id,
+      targetName: targetPin.name || 'Alvo',
+      targetIsPlayer,
+      abilityKey: SAVE_AB_MAP[saveAbility] || 'dex',
+      abilityShort: saveAbility,
+      dc: Number(saveDc) || 12,
+      saveEffect: numericVal > 0 ? saveEffect : 'condition',
+      baseDamage: numericVal,
+      damageType: damageType || '',
+      spellName: spellName || label || 'Magia',
+      status: 'awaiting_save',
+      saveRoll: null,
+      appliedDamage: 0,
+      appliedMode: null,
+      tempAbsorbed: 0
+    };
+  } else if (mode === 'heal' && targetPin && targetSceneId && numericVal > 0) {
+    spellHeal = {
+      sceneId: targetSceneId,
+      targetPinId: targetPin.id,
+      targetName: targetPin.name || 'Alvo',
+      targetIsPlayer,
+      casterPinId: casterPinId || null,
+      healAmount: numericVal,
+      isTempHp: Boolean(isTempHp),
+      isMaxHpBoost: Boolean(isMaxHpBoost),
+      spellName: spellName || label || 'Cura',
+      status: 'pending',
+      appliedHeal: 0
+    };
+  } else if (mode === 'auto_damage' && targetPin && targetSceneId && numericVal > 0) {
+    attackResolution = {
+      sceneId: targetSceneId,
+      targetPinId: targetPin.id,
+      targetName: targetPin.name || 'Alvo',
+      targetIsPlayer,
+      targetAc: Number(targetPin.ac ?? 10),
+      hit: true,
+      autoHit: true,
+      isCrit: false,
+      isFumble: false,
+      damageAmount: numericVal,
+      damageType: damageType || '',
+      status: 'pending',
+      appliedDamage: 0,
+      appliedMode: null,
+      tempAbsorbed: 0
+    };
+  }
+
+  const hasVisualDice = Boolean(rollRes && Array.isArray(rollRes.visualDice) && rollRes.visualDice.length > 0);
+  const entry = {
+    id: `roll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: 'roll',
+    speaker: sp.name,
+    color: sp.color,
+    label: label || spellName || 'Magia',
+    formula: rollRes ? rollRes.formula : '',
+    total: rollRes ? rollRes.total : 0,
+    terms: rollRes ? rollRes.terms : [],
+    visualDice: hasVisualDice ? rollRes.visualDice : [],
+    hasCrit: Boolean(rollRes?.hasCrit),
+    hasFumble: Boolean(rollRes?.hasFumble),
+    legacyText: rollRes ? '' : (targetPin ? 'Alvo: ' + (targetPin.name || 'Alvo') : 'Magia conjurada'),
+    attackResolution,
+    spellSave,
+    spellHeal,
+    spellDescription: description || '',
+    spellMeta: metaText || '',
+    secret: Boolean(secret && state.role === 'gm'),
+    time: nowTimeStr()
+  };
+
+  appendEntry(entry, { broadcast: true, animate3d: hasVisualDice });
   return entry;
 }
 
@@ -1526,12 +2378,31 @@ export function initChat() {
     appendEntry(entry, { broadcast: false, animate3d: entry.kind === 'roll' });
   });
 
-    window.addEventListener('vtt:chat-resolve-incoming', (ev) => {
+      window.addEventListener('vtt:chat-resolve-incoming', (ev) => {
     const d = ev.detail || {};
     const entry = chatState.entries.find((e) => e.id === d.entryId);
-    if (!entry?.attackResolution) return;
+    if (!entry) return;
+
+    if (d.resolveKind === 'spellSave' && d.spellSave && entry.spellSave) {
+      Object.assign(entry.spellSave, d.spellSave);
+      dismissGmDamageCard(d.entryId);
+      renderChatFeed();
+      if (canCurrentUserActOnSpellSave(entry.spellSave)) {
+        showSpellActionFloatingCard(entry);
+      }
+      return;
+    }
+
+    if (d.resolveKind === 'spellHeal' && d.spellHeal && entry.spellHeal) {
+      Object.assign(entry.spellHeal, d.spellHeal);
+      dismissGmDamageCard(d.entryId);
+      renderChatFeed();
+      return;
+    }
+
+    if (!entry.attackResolution) return;
     entry.attackResolution.status = d.status;
-      if (state.role === 'gm' || entry.attackResolution.targetIsPlayer) {
+    if (state.role === 'gm' || entry.attackResolution.targetIsPlayer) {
       entry.attackResolution.appliedDamage = d.appliedDamage ?? entry.attackResolution.damageAmount ?? 0;
       entry.attackResolution.appliedMode = d.appliedMode || 'full';
       entry.attackResolution.tempAbsorbed = d.tempAbsorbed || 0;
