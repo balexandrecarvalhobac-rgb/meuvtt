@@ -238,6 +238,7 @@ async function getPreviewUrl(imageId) {
 export async function openPinViewer({ pin, sceneId, board }) {
   const root = document.getElementById('modal-root');
   const isGM = state.role === 'gm';
+  const isExit = Boolean(pin.isExit);
   const isOpen = Boolean(pin.isOpen);
   const hasPass = Boolean(pin.password && pin.password.trim());
   const needsPass = !isGM && isOpen && hasPass && !sessionUnlockedPins.has(pin.id);
@@ -253,7 +254,7 @@ export async function openPinViewer({ pin, sceneId, board }) {
         <div class="pin-viewer-title">
           <h3></h3>
           <div class="pin-badges">
-            <span class="mini-badge">Pin Local</span>
+            <span class="mini-badge ${isExit ? 'badge-ally' : ''}">${isExit ? 'Pin de Saída' : 'Pin Local'}</span>
             <span class="mini-badge ${isOpen ? '' : 'badge-lock'}">${isOpen ? '🔓 Liberado' : '🔒 Fechado'}</span>
             <span class="mini-badge">${PIN_EFFECT_LABELS[pin.effect] || 'Estático'}</span>
             ${hasPass ? `<span class="mini-badge badge-lock">${needsPass ? '🔑 Com senha' : '🔑 Senha ativa'}</span>` : ''}
@@ -261,11 +262,17 @@ export async function openPinViewer({ pin, sceneId, board }) {
         </div>
       </div>
       <div class="pin-description-box"></div>
-      ${isGM ? `<p class="hint-text">Mapa interno: <strong>${targetScene?.imageId ? 'Imagem WebP' : 'Fundo chapado'}</strong> • ${targetScene?.pins?.length || 0} pin(s) dentro.</p>` : ''}
+      ${
+        isGM
+          ? isExit
+            ? `<p class="hint-text">Retorna para: <strong id="viewer-exit-dest"></strong></p>`
+            : `<p class="hint-text">Mapa interno: <strong>${targetScene?.imageId ? 'Imagem WebP' : 'Fundo chapado'}</strong> • ${targetScene?.pins?.length || 0} pin(s) dentro.</p>`
+          : ''
+      }
       ${needsPass ? `
         <div class="pin-password-box">
           <label class="field">
-            <span>Este local exige senha para entrar</span>
+            <span>${isExit ? 'Esta saída exige senha para voltar' : 'Este local exige senha para entrar'}</span>
             <input class="modal-input" id="viewer-pin-password" type="password" placeholder="Digite a senha..." />
           </label>
           <p id="viewer-pin-error" class="error-text hidden">Senha incorreta. Tente novamente.</p>
@@ -279,7 +286,7 @@ export async function openPinViewer({ pin, sceneId, board }) {
                    ${isOpen ? '🔓 Liberado' : '🔒 Fechado'}
                  </button>`
               : !isOpen
-                ? `<span class="hint-text">Acesso fechado pelo Mestre</span>`
+                ? `<span class="hint-text">${isExit ? 'Saída bloqueada pelo Mestre' : 'Acesso fechado pelo Mestre'}</span>`
                 : ''
           }
         </div>
@@ -287,22 +294,37 @@ export async function openPinViewer({ pin, sceneId, board }) {
           <button class="btn btn-secondary" id="viewer-close">Fechar</button>
           ${
             isGM || isOpen
-              ? `<button class="btn btn-primary" id="viewer-enter">${needsPass ? 'Destrancar e Entrar' : 'Entrar no Local →'}</button>`
+              ? `<button class="btn btn-primary" id="viewer-enter"></button>`
               : ''
           }
         </div>
       </div>
     </div>`;
 
-  root.querySelector('.pin-viewer-title h3').textContent = pin.name || 'Local sem nome';
+  root.querySelector('.pin-viewer-title h3').textContent = pin.name || (isExit ? 'Saída' : 'Local sem nome');
+  const exitDestEl = document.getElementById('viewer-exit-dest');
+  if (exitDestEl) exitDestEl.textContent = targetScene?.name || 'Mapa anterior';
+
+  const enterBtnLabel = document.getElementById('viewer-enter');
+  if (enterBtnLabel) {
+    if (isExit) {
+      enterBtnLabel.textContent = needsPass
+        ? 'Destrancar e Sair'
+        : `← Voltar para ${targetScene?.name || 'Mapa Anterior'}`;
+    } else {
+      enterBtnLabel.textContent = needsPass ? 'Destrancar e Entrar' : 'Entrar no Local →';
+    }
+  }
+
   const descBox = root.querySelector('.pin-description-box');
   if (pin.description?.trim()) {
     descBox.textContent = pin.description;
   } else {
-    descBox.textContent = 'Nenhuma descrição registrada para este local.';
+    descBox.textContent = isExit
+      ? `Retorna para ${targetScene?.name || 'o mapa anterior'}.`
+      : 'Nenhuma descrição registrada para este local.';
     descBox.classList.add('empty');
   }
-
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
 
@@ -352,11 +374,11 @@ export async function openPinViewer({ pin, sceneId, board }) {
       await board.syncSceneImage();
       board.fitToScreen();
     } else {
-      showToast('Submapa interno não encontrado.', 'error');
+            showToast(isExit ? 'Mapa anterior não encontrado.' : 'Submapa interno não encontrado.', 'error');
     }
   };
 
-    const enterBtn = document.getElementById('viewer-enter');
+  const enterBtn = document.getElementById('viewer-enter');
   if (enterBtn) enterBtn.onclick = enterLocal;
   const passInput = document.getElementById('viewer-pin-password');
   if (passInput) {
@@ -371,7 +393,8 @@ export async function openPinViewer({ pin, sceneId, board }) {
 export async function openPinEditor({ mode = 'create', sceneId, pin = null, position = null, board }) {
   const root = document.getElementById('modal-root');
   const isEdit = mode === 'edit' && Boolean(pin);
-  const sub = isEdit ? getSceneById(pin.targetSceneId) : null;
+  const isExit = isEdit && Boolean(pin.isExit);
+  const sub = isEdit && !isExit ? getSceneById(pin.targetSceneId) : null;
 
   let draftIconId = isEdit ? pin.iconId || getDefaultIconForPin(pin) : 'compass';
   let draftPinImageId = isEdit ? pin.imageId || null : null;
@@ -384,11 +407,11 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
 
   root.innerHTML = `
     <div class="modal-card modal-card-wide">
-      <h3>${isEdit ? 'Editar Pin Local' : 'Novo Pin Local'}</h3>
+      <h3>${isExit ? 'Editar Pin de Saída' : isEdit ? 'Editar Pin Local' : 'Novo Pin Local'}</h3>
       <div class="modal-scroll-body">
         <label class="field">
-          <span>Nome do Local</span>
-          <input class="modal-input" id="pin-ed-name" type="text" placeholder="Ex.: Taverna do Dragão" />
+          <span>${isExit ? 'Nome da Saída' : 'Nome do Local'}</span>
+          <input class="modal-input" id="pin-ed-name" type="text" placeholder="${isExit ? 'Ex.: Saída para a Praça / Escada' : 'Ex.: Taverna do Dragão'}" />
         </label>
         <div class="field-grid-2">
           <label class="field">
@@ -413,12 +436,12 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
           <div id="pin-ed-icon-picker"></div>
         </div>
         <label class="field">
-          <span>Descrição do Local</span>
+          <span>${isExit ? 'Descrição da Saída' : 'Descrição do Local'}</span>
           <textarea class="modal-textarea" id="pin-ed-desc" rows="3" placeholder="Detalhes exibidos ao abrir o pin..."></textarea>
         </label>
         <label class="field">
-          <span>Senha de Entrada (opcional)</span>
-          <input class="modal-input" id="pin-ed-pass" type="text" placeholder="Deixe vazio para entrada livre" />
+          <span>${isExit ? 'Senha de Saída (opcional)' : 'Senha de Entrada (opcional)'}</span>
+          <input class="modal-input" id="pin-ed-pass" type="text" placeholder="Deixe vazio para passagem livre" />
         </label>
         <div class="media-upload-card">
           <div class="media-thumb" id="pin-ed-icon-preview"></div>
@@ -432,7 +455,7 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
             </div>
           </div>
         </div>
-        <div class="media-upload-card">
+        <div class="media-upload-card"${isExit ? ' style="display:none"' : ''}>
           <div class="media-thumb media-thumb-wide" id="pin-ed-map-preview"></div>
           <div class="media-upload-info">
             <strong>Mapa Interno (Submapa do Local)</strong>
@@ -554,13 +577,15 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
   };
 
   document.getElementById('pin-ed-cancel').onclick = close;
-  const delBtn = document.getElementById('pin-ed-delete');
+    const delBtn = document.getElementById('pin-ed-delete');
   if (delBtn) {
     delBtn.onclick = async () => {
       close();
       const ok = await showModalConfirm({
-        title: 'Excluir Pin Local',
-        message: `Remover "${pin.name}" também apagará o submapa interno. Continuar?`,
+        title: isExit ? 'Excluir Pin de Saída' : 'Excluir Pin Local',
+        message: isExit
+          ? `Remover a saída "${pin.name}" deste submapa? O mapa anterior não será afetado.`
+          : `Remover "${pin.name}" também apagará o submapa interno. Continuar?`,
         confirmText: 'Excluir'
       });
       if (ok) {
@@ -572,7 +597,7 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
   }
 
   document.getElementById('pin-ed-save').onclick = () => {
-    const cleanName = nameInput.value.trim() || 'Local sem nome';
+    const cleanName = nameInput.value.trim() || (isExit ? 'Saída' : 'Local sem nome');
     const pinData = {
       name: cleanName,
       color: colorInput.value,
@@ -584,7 +609,7 @@ export async function openPinEditor({ mode = 'create', sceneId, pin = null, posi
     };
     if (isEdit) {
       updatePin(sceneId, pin.id, pinData);
-      if (pin.targetSceneId) {
+      if (!isExit && pin.targetSceneId) {
         updateSceneById(pin.targetSceneId, {
           name: cleanName,
           imageId: draftMapMedia ? draftMapMedia.id : null,
