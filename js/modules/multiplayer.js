@@ -121,9 +121,11 @@ function buildSanitizedProjectForPlayers() {
       .map((pin) => {
         const clean = { ...pin };
         delete clean.gmNotes;
-                if (clean.type === 'npc' && clean.roleTag !== 'player') {
+                        if (clean.type === 'npc' && clean.roleTag !== 'player') {
           delete clean.sheet;
           delete clean.damageAffinities;
+          delete clean.spells;
+          delete clean.spellbook;
         }
         return clean;
       })
@@ -292,6 +294,8 @@ function scheduleGuestSync(reason) {
         equipment: p.equipment || null,
         journal: p.journal,
         macros: p.macros,
+        spells: Array.isArray(p.spells) ? [...p.spells] : [],
+        spellbook: p.spellbook || null,
         accessPin: p.accessPin || ''
       }));
 
@@ -418,7 +422,16 @@ function applyRemotePinStats(msg, senderPeerId = null) {
 
   if (net.mode === 'host' && senderPeerId) {
     const isPlayerPin = pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player');
-    if (!isPlayerPin) return;
+    const curHp = Number(pin.hp ?? 0);
+    const curMax = Number(pin.maxHp ?? 1);
+    const curTemp = Number(pin.sheet?.tempHp ?? 0);
+    // Jogadores podem curar/dar PV Temp. a aliados NPCs, mas não reduzir vida ou alterar CA de NPCs
+    const isHealingOnly =
+      (msg.hp === undefined || Number(msg.hp) >= curHp) &&
+      (msg.maxHp === undefined || Number(msg.maxHp) >= curMax) &&
+      (msg.tempHp === undefined || Number(msg.tempHp) >= curTemp) &&
+      (msg.ac === undefined || Number(msg.ac) === Number(pin.ac ?? 10));
+    if (!isPlayerPin && !isHealingOnly) return;
   }
 
   net.isApplyingRemote = true;
@@ -427,6 +440,11 @@ function applyRemotePinStats(msg, senderPeerId = null) {
     if (msg.maxHp !== undefined) patch.maxHp = Math.max(1, Number(msg.maxHp) || 1);
     if (msg.hp !== undefined) patch.hp = Math.max(0, Number(msg.hp) || 0);
     if (msg.ac !== undefined) patch.ac = Math.max(0, Number(msg.ac) || 0);
+    if (msg.tempHp !== undefined) {
+      if (!pin.sheet || typeof pin.sheet !== 'object') pin.sheet = {};
+      pin.sheet.tempHp = Math.max(0, Number(msg.tempHp) || 0);
+      patch.sheet = pin.sheet;
+    }
     updatePin(scene.id, pin.id, patch);
   } finally {
     net.isApplyingRemote = false;
@@ -577,8 +595,10 @@ function handleHostIncoming(conn, msg) {
             sheet: pData.sheet || null,
             bag: pData.bag || { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] },
             equipment: pData.equipment || null,
-            journal: Array.isArray(pData.journal) ? pData.journal : [],
+                        journal: Array.isArray(pData.journal) ? pData.journal : [],
             macros: Array.isArray(pData.macros) ? pData.macros : [],
+            spells: Array.isArray(pData.spells) ? [...pData.spells] : [],
+            spellbook: pData.spellbook || null,
             accessPin: String(pData.accessPin || '').trim(),
             hidden: false
           };
@@ -603,9 +623,14 @@ function handleHostIncoming(conn, msg) {
           if (pData.equipment) target.equipment = pData.equipment;
           if (pData.journal) target.journal = pData.journal;
           if (pData.macros) target.macros = pData.macros;
+          if (Array.isArray(pData.spells)) target.spells = [...pData.spells];
+          if (pData.spellbook !== undefined) target.spellbook = pData.spellbook;
           if (pData.accessPin !== undefined) {
             target.accessPin = String(pData.accessPin || '').trim();
           }
+          window.dispatchEvent(
+            new CustomEvent('vtt:spells-updated', { detail: { sceneId: sc.id, pinId: target.id } })
+          );
         }
 
         if (target.dialogueImageId) checkMediaIds.add(target.dialogueImageId);
@@ -1182,17 +1207,24 @@ export function initMultiplayer(board) {
     }
   });
 
-  window.addEventListener('vtt:pin-stats-changed', (ev) => {
+    window.addEventListener('vtt:pin-stats-changed', (ev) => {
     if (net.status !== 'online' || net.isApplyingRemote) return;
     const d = ev.detail || {};
     if (!d.sceneId || !d.pinId) return;
+    const sc = getSceneById(d.sceneId);
+    const livePin = sc?.pins?.find((p) => p.id === d.pinId);
     const packet = {
       type: 'PIN_STATS',
       sceneId: d.sceneId,
       pinId: d.pinId,
       hp: d.hp,
       maxHp: d.maxHp,
-      ac: d.ac
+      ac: d.ac,
+      ...(d.tempHp !== undefined
+        ? { tempHp: d.tempHp }
+        : livePin?.sheet?.tempHp !== undefined
+        ? { tempHp: livePin.sheet.tempHp }
+        : {})
     };
     if (net.mode === 'host') {
       broadcastFromHost(packet);
@@ -1250,11 +1282,44 @@ export function initMultiplayer(board) {
     }
   });
 
-      window.addEventListener('vtt:chat-resolve', (ev) => {
+        window.addEventListener('vtt:chat-resolve', (ev) => {
     if (net.status !== 'online') return;
     const d = ev.detail || {};
     if (!d.entryId) return;
 
+    // 1. Resolução de Teste de Resistência de Magia (Sucesso/Falha + Dano)
+    if (d.resolveKind === 'spellSave' && d.spellSave) {
+      const packet = {
+        type: 'CHAT_RESOLVE',
+        entryId: d.entryId,
+        resolveKind: 'spellSave',
+        spellSave: d.spellSave
+      };
+      if (net.mode === 'host') {
+        broadcastFromHost(packet);
+      } else if (net.mode === 'guest') {
+        safeSend(net.hostConn, packet);
+      }
+      return;
+    }
+
+    // 2. Resolução de Cura / PV Temporários em Alvo Mirado
+    if (d.resolveKind === 'spellHeal' && d.spellHeal) {
+      const packet = {
+        type: 'CHAT_RESOLVE',
+        entryId: d.entryId,
+        resolveKind: 'spellHeal',
+        spellHeal: d.spellHeal
+      };
+      if (net.mode === 'host') {
+        broadcastFromHost(packet);
+      } else if (net.mode === 'guest') {
+        safeSend(net.hostConn, packet);
+      }
+      return;
+    }
+
+    // 3. Resolução padrão de Ataque contra CA
     if (net.mode === 'host') {
       // Anti-spoiler para NPCs: envia aos jogadores apenas se foi aceito ou recusado
       broadcastFromHost({
