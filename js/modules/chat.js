@@ -1,11 +1,17 @@
 /**
- * Barra Vertical Esquerda: Chat, Histórico de Rolagens e Bandeja de Dados 3D.
- * Suporta D2, D3, D4, D6, D8, D10, D12, D20 + qualquer fórmula livre no chat (ex.: 3d100+5, 4d6kh3).
- * Integrada em tempo real com PeerJS e com as Fichas 5e de Jogadores e NPCs.
+ * Barra Vertical Esquerda: Chat, Histórico de Rolagens, Bandeja de Dados 3D
+ * + Resolução Automática de Ataques contra Alvo Mirado (CA anti-spoiler, Crítico 2x Dados,
+ *   tag Rejeitado no erro e Aprovação Flutuante do Mestre: Aceitar / ½ Resist. / 2× Fraq. / Recusar).
  */
 
-import { state, getActiveScene } from '../core/state.js';
+import {
+  state,
+  getActiveScene,
+  getCombatTarget,
+  applyDamageToPin
+} from '../core/state.js';
 import { getUiIcon } from './icons.js';
+import { showToast } from './ui.js';
 import { rollDiceOnBoard3D, preloadDice3D } from './dice3d.js';
 
 const TRAY_DICE = [2, 3, 4, 6, 8, 10, 12, 20];
@@ -48,6 +54,17 @@ function getDefaultSpeaker() {
   }
   const nick = (localStorage.getItem('vtt_net_nick') || 'Jogador').trim() || 'Jogador';
   return { name: nick, color: '#2563eb', role: 'player' };
+}
+
+/**
+ * Dobra APENAS a quantidade de dados da fórmula de dano (regra oficial D&D 5e de Crítico).
+ * Modificadores fixos (+3, +5, etc.) permanecem intactos.
+ */
+function doubleDiceInFormula(rawExpr) {
+  return String(rawExpr || '').replace(/(\d*)d(\d+)/gi, (_m, cnt, sides) => {
+    const n = cnt ? Math.max(1, Number(cnt)) : 1;
+    return Math.min(100, n * 2) + 'd' + sides;
+  });
 }
 
 /**
@@ -146,6 +163,54 @@ export function evaluateDiceFormula(rawExpr) {
 }
 
 /**
+ * Avalia dano com suporte a texto de tipo ("1d8+3 Cortante"), dano fixo ("5")
+ * e dobra automática apenas dos dados em caso de Acerto Crítico (20 Natural).
+ */
+function parseDamageInput(rawDamage, isCrit = false, fallbackType = '') {
+  const str = String(rawDamage || '').trim();
+  if (!str) return { result: null, note: '', damageType: fallbackType || '' };
+
+  const m =
+    /^([+-]?\s*(?:\d*d\d+(?:k[hl]\d+)?|\d+)(?:\s*[+-]\s*(?:\d*d\d+(?:k[hl]\d+)?|\d+))*)\s*(.*)$/i.exec(str);
+  if (!m) {
+    return { result: null, note: str, damageType: fallbackType || '' };
+  }
+
+  const expr = m[1].trim();
+  const trailingType = (m[2] || '').trim() || fallbackType || '';
+
+  if (/d/i.test(expr)) {
+    const finalExpr = isCrit ? doubleDiceInFormula(expr) : expr;
+    const res = evaluateDiceFormula(finalExpr);
+    if (res) {
+      res.isCritDoubled = Boolean(isCrit);
+      res.damageType = trailingType;
+    }
+    return { result: res, note: '', damageType: trailingType };
+  }
+
+  const flatVal = Number(expr.replace(/\s+/g, ''));
+  if (Number.isFinite(flatVal)) {
+    return {
+      result: {
+        formula: String(flatVal),
+        total: Math.max(0, flatVal),
+        terms: [{ kind: 'mod', sign: flatVal < 0 ? -1 : 1, value: Math.abs(flatVal) }],
+        visualDice: [],
+        hasCrit: false,
+        hasFumble: false,
+        isCritDoubled: false,
+        damageType: trailingType
+      },
+      note: '',
+      damageType: trailingType
+    };
+  }
+
+  return { result: null, note: str, damageType: trailingType };
+}
+
+/**
  * SVG facetado de poliedro para a bandeja 3D (D3, D4, D8, D10, D12, D20 e custom).
  */
 function getPolyhedronSvg(sides) {
@@ -167,9 +232,6 @@ function getPolyhedronSvg(sides) {
   }
 }
 
-/**
- * Renderiza e anima os dados em 3D dentro da bandeja.
- */
 function animate3DDiceStage(visualDice = []) {
   const stage = document.getElementById('dice-3d-stage');
   if (!stage || !visualDice.length) return;
@@ -183,11 +245,12 @@ function animate3DDiceStage(visualDice = []) {
 
   shown.forEach((d, i) => {
     const wrap = document.createElement('div');
-    wrap.className = `die3d-wrap ${d.crit ? 'is-crit' : ''} ${d.fumble ? 'is-fumble' : ''} ${d.kept === false ? 'is-dropped' : ''}`; wrap.style.setProperty('--delay', `${i * 55}ms`);
+    wrap.className = `die3d-wrap ${d.crit ? 'is-crit' : ''} ${d.fumble ? 'is-fumble' : ''} ${d.kept === false ? 'is-dropped' : ''}`;
+    wrap.style.setProperty('--delay', `${i * 55}ms`);
 
     if (d.sides === 6) {
       const f1 = d.value;
-      const f2 = ((d.value) % 6) + 1;
+      const f2 = (d.value % 6) + 1;
       const f3 = ((d.value + 1) % 6) + 1;
       const f4 = ((d.value + 2) % 6) + 1;
       const f5 = ((d.value + 3) % 6) + 1;
@@ -236,7 +299,7 @@ function animate3DDiceStage(visualDice = []) {
     stage.appendChild(more);
   }
 
-    chatState.animTimer = setTimeout(() => {
+  chatState.animTimer = setTimeout(() => {
     stage.querySelectorAll('.rolling').forEach((el) => {
       el.classList.remove('rolling');
       el.classList.add('settled');
@@ -260,9 +323,6 @@ function getOrCreateBoardDiceOverlay() {
   return el;
 }
 
-/**
- * Lança os dados 3D pela tela, quicando até cair no meio do cenário com o resultado para cima.
- */
 function animateBoard3DDice(visualDice = [], entry = null) {
   if (!visualDice.length) return;
   const overlay = getOrCreateBoardDiceOverlay();
@@ -363,7 +423,6 @@ function animateBoard3DDice(visualDice = [], entry = null) {
     cluster.appendChild(mover);
   });
 
-  // Card de resumo do resultado que aparece logo abaixo dos dados no centro do cenário
   if (entry) {
     const banner = document.createElement('div');
     const bannerTone = entry.hasCrit ? ' crit' : entry.hasFumble ? ' fumble' : '';
@@ -383,10 +442,21 @@ function animateBoard3DDice(visualDice = [], entry = null) {
     banner.appendChild(titleSpan);
     banner.appendChild(totalStrong);
 
+    if (entry.attackResolution) {
+      const ar = entry.attackResolution;
+      const verdictBadge = document.createElement('span');
+      verdictBadge.className = 'bd-banner-dmg ' + (ar.hit ? 'is-hit' : 'is-miss');
+      verdictBadge.textContent = ar.hit ? 'ACERTOU ' + ar.targetName : 'ERROU ' + ar.targetName;
+      banner.appendChild(verdictBadge);
+    }
+
     if (entry.damageResult) {
       const dmgBadge = document.createElement('span');
       dmgBadge.className = 'bd-banner-dmg';
-      dmgBadge.textContent = 'Dano: ' + entry.damageResult.total;
+      const rejected = entry.attackResolution && !entry.attackResolution.hit;
+      dmgBadge.textContent = rejected
+        ? 'Dano: ' + entry.damageResult.total + ' (Rejeitado)'
+        : 'Dano: ' + entry.damageResult.total;
       banner.appendChild(dmgBadge);
     }
     if (entry.secret) {
@@ -399,7 +469,6 @@ function animateBoard3DDice(visualDice = [], entry = null) {
     overlay.appendChild(banner);
   }
 
-  // Mantém os dados visíveis no cenário por 3,8s e depois desaparece suavemente
   boardDiceFadeTimer = setTimeout(() => {
     overlay.classList.add('fading-out');
   }, 3800);
@@ -409,6 +478,146 @@ function animateBoard3DDice(visualDice = [], entry = null) {
     overlay.classList.remove('fading-out');
     overlay.innerHTML = '';
   }, 4350);
+}
+
+// ========================================================
+// AVISO FLUTUANTE DE APROVAÇÃO DE DANO AUTOMÁTICO (MESTRE)
+// ========================================================
+function getOrCreateGmDamageQueue() {
+  let el = document.getElementById('gm-dmg-approval-stack');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'gm-dmg-approval-stack';
+    el.className = 'gm-dmg-approval-stack';
+    const host = document.querySelector('.board-stage') || document.body;
+    host.appendChild(el);
+  }
+  return el;
+}
+
+function dismissGmDamageCard(entryId) {
+  const card = document.querySelector('.gm-dmg-card[data-entry-id="' + entryId + '"]');
+  if (card) card.remove();
+}
+
+function formatAppliedModeLabel(mode) {
+  if (mode === 'half') return 'Resistência ½';
+  if (mode === 'double') return 'Fraqueza 2×';
+  return 'Normal';
+}
+
+function resolveAttackDamage(entryId, decision) {
+  if (state.role !== 'gm') return;
+  const entry = chatState.entries.find((e) => e.id === entryId);
+  const ar = entry?.attackResolution;
+  if (!ar || ar.status !== 'pending') {
+    dismissGmDamageCard(entryId);
+    return;
+  }
+
+  if (decision === 'decline') {
+    ar.status = 'declined';
+    ar.appliedDamage = 0;
+    ar.appliedMode = 'decline';
+    ar.tempAbsorbed = 0;
+    showToast('Dano recusado — ajuste manual na barra ou ficha de ' + ar.targetName + '.');
+  } else {
+    const base = Math.max(0, Number(ar.damageAmount) || 0);
+    const finalDmg =
+      decision === 'half'
+        ? Math.floor(base / 2)
+        : decision === 'double'
+        ? base * 2
+        : base;
+
+    const out = applyDamageToPin(ar.sceneId, ar.targetPinId, finalDmg);
+    if (!out) {
+      showToast('Alvo "' + ar.targetName + '" não encontrado no mapa.', 'error');
+      return;
+    }
+
+    ar.status = 'accepted';
+    ar.appliedDamage = finalDmg;
+    ar.appliedMode = decision;
+    ar.tempAbsorbed = out.absorbed || 0;
+
+    window.dispatchEvent(
+      new CustomEvent('vtt:pin-stats-changed', {
+        detail: {
+          sceneId: ar.sceneId,
+          pinId: ar.targetPinId,
+          hp: out.newHp,
+          maxHp: out.maxHp,
+          ac: out.ac
+        }
+      })
+    );
+
+    const tempTxt = out.absorbed > 0 ? ' (' + out.absorbed + ' absorvido por HP Temp.)' : '';
+    const modeTxt = decision === 'full' ? '' : ' [' + formatAppliedModeLabel(decision) + ']';
+    showToast(
+      'Dano aplicado em ' + ar.targetName + ': −' + finalDmg + ' PV' + modeTxt + tempTxt
+    );
+  }
+
+  dismissGmDamageCard(entryId);
+  renderChatFeed();
+
+  window.dispatchEvent(
+    new CustomEvent('vtt:chat-resolve', {
+      detail: {
+        entryId,
+        status: ar.status,
+        appliedDamage: ar.appliedDamage,
+        appliedMode: ar.appliedMode,
+        tempAbsorbed: ar.tempAbsorbed || 0
+      }
+    })
+  );
+}
+
+function showGmDamageApprovalCard(entry) {
+  if (state.role !== 'gm') return;
+  const ar = entry?.attackResolution;
+  if (!ar || !ar.hit || ar.status !== 'pending' || !(ar.damageAmount > 0)) return;
+  if (document.querySelector('.gm-dmg-card[data-entry-id="' + entry.id + '"]')) return;
+
+  const stack = getOrCreateGmDamageQueue();
+  const base = Math.max(0, Number(ar.damageAmount) || 0);
+  const half = Math.floor(base / 2);
+  const dbl = base * 2;
+  const dmgTypeTxt = ar.damageType ? ' ' + ar.damageType : '';
+
+  const card = document.createElement('div');
+  card.className = 'gm-dmg-card glass' + (ar.isCrit ? ' is-crit' : '');
+  card.dataset.entryId = entry.id;
+  card.innerHTML =
+    '<div class="gm-dmg-head">' +
+      '<strong>' + getUiIcon('swords', 14) + '<span>Confirmar Dano Automático</span></strong>' +
+      (ar.isCrit ? '<span class="gm-dmg-crit-pill">CRÍTICO 2×</span>' : '') +
+    '</div>' +
+    '<div class="gm-dmg-summary"></div>' +
+    '<div class="gm-dmg-meta"></div>' +
+    '<div class="gm-dmg-actions">' +
+      '<button type="button" class="btn btn-primary btn-sm" data-dec="full">Aceitar (−' + base + ')</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" data-dec="half" title="Resistência (metade)">½ (−' + half + ')</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" data-dec="double" title="Fraqueza (dobro)">2× (−' + dbl + ')</button>' +
+      '<button type="button" class="btn btn-danger-ghost btn-sm" data-dec="decline" title="Não aplicar automaticamente (ajuste manual)">Recusar</button>' +
+    '</div>';
+
+  card.querySelector('.gm-dmg-summary').textContent =
+    (entry.speaker || 'Atacante') + ' acertou ' + ar.targetName + ' • ' + base + dmgTypeTxt;
+  card.querySelector('.gm-dmg-meta').textContent =
+    'Ataque ' + (entry.total ?? 0) + ' vs CA ' + ar.targetAc + (ar.isCrit ? ' (20 Natural)' : '');
+
+  card.querySelectorAll('button[data-dec]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      resolveAttackDamage(entry.id, btn.dataset.dec);
+    };
+  });
+
+  stack.appendChild(card);
 }
 
 function syncUnreadBadge() {
@@ -425,7 +634,10 @@ function syncGmSecretControls() {
     chatState.secretMode = false;
     const chk = document.getElementById('chat-secret-check');
     if (chk) chk.checked = false;
+    const stack = document.getElementById('gm-dmg-approval-stack');
+    if (stack) stack.innerHTML = '';
   }
+  renderChatFeed();
 }
 
 function buildRollBreakdownHtml(terms = []) {
@@ -470,8 +682,9 @@ function renderChatFeed() {
   const feed = document.getElementById('chat-feed-list');
   if (!feed) return;
 
+  const isGM = state.role === 'gm';
   const visible = chatState.entries.filter((e) => {
-    if (e.secret && state.role !== 'gm') return false;
+    if (e.secret && !isGM) return false;
     if (chatState.filter === 'all') return true;
     return e.kind === chatState.filter;
   });
@@ -490,7 +703,7 @@ function renderChatFeed() {
   feed.innerHTML = '';
   visible.forEach((entry) => {
     const card = document.createElement('div');
-    card.className = `chat-entry chat-entry-${entry.kind}${entry.secret ? 'is-secret' : ''}`;
+    card.className = `chat-entry chat-entry-${entry.kind}${entry.secret ? ' is-secret' : ''}`;
 
     const header = document.createElement('div');
     header.className = 'chat-entry-head';
@@ -552,21 +765,97 @@ function renderChatFeed() {
           body.appendChild(badge);
         }
 
+        // Resultado contra o alvo mirado (CA visível APENAS para o Mestre!)
+        const ar = entry.attackResolution;
+        if (ar) {
+          const verdict = document.createElement('div');
+          verdict.className = 'chat-target-verdict ' + (ar.hit ? 'is-hit' : 'is-miss');
+          const acDetail = isGM ? ' (' + (entry.total ?? 0) + ' vs CA ' + ar.targetAc + ')' : '';
+          verdict.textContent =
+            'Alvo: ' +
+            ar.targetName +
+            acDetail +
+            ' • ' +
+            (ar.hit ? 'PASSOU A DEFESA!' : 'NÃO PASSOU A DEFESA');
+          body.appendChild(verdict);
+        }
+
+        // Linha de dano (com tag "(Rejeitado)" se errou ou controles do Mestre se acertou)
         if (entry.damageResult) {
+          const isRejected = Boolean(ar && !ar.hit);
           const dmgBox = document.createElement('div');
-          dmgBox.className = 'chat-damage-row';
-          dmgBox.innerHTML = `
-            <span class="chat-dmg-tag">${getUiIcon('swords', 12)} Dano</span>
-            <div class="chat-roll-breakdown">${buildRollBreakdownHtml(entry.damageResult.terms || [])}</div>
-            <strong class="chat-dmg-total">${entry.damageResult.total}</strong>
-          `;
+          dmgBox.className = 'chat-damage-row' + (isRejected ? ' is-rejected' : '');
+          const critTag =
+            entry.damageResult.isCritDoubled && !isRejected
+              ? '<span class="chat-dmg-crit-tag">Dados 2×</span>'
+              : '';
+          const typeTxt = entry.damageResult.damageType
+            ? '<span class="chat-dmg-type">' + entry.damageResult.damageType + '</span>'
+            : '';
+          const rejTag = isRejected ? '<span class="chat-dmg-rejected-tag">(Rejeitado)</span>' : '';
+
+          dmgBox.innerHTML =
+            '<span class="chat-dmg-tag">' + getUiIcon('swords', 12) + ' Dano</span>' +
+            critTag +
+            '<div class="chat-roll-breakdown">' + buildRollBreakdownHtml(entry.damageResult.terms || []) + '</div>' +
+            '<strong class="chat-dmg-total">' + entry.damageResult.total + '</strong>' +
+            typeTxt +
+            rejTag;
           body.appendChild(dmgBox);
         } else if (entry.damageText) {
+          const isRejected = Boolean(ar && !ar.hit);
           const dmgNote = document.createElement('div');
-          dmgNote.className = 'chat-damage-row';
-          dmgNote.innerHTML = `<span class="chat-dmg-tag">${getUiIcon('swords', 12)} Efeito</span><span class="chat-dmg-note"></span>`;
+          dmgNote.className = 'chat-damage-row' + (isRejected ? ' is-rejected' : '');
+          dmgNote.innerHTML =
+            '<span class="chat-dmg-tag">' + getUiIcon('swords', 12) + ' Efeito</span>' +
+            '<span class="chat-dmg-note"></span>' +
+            (isRejected ? '<span class="chat-dmg-rejected-tag">(Rejeitado)</span>' : '');
           dmgNote.querySelector('.chat-dmg-note').textContent = entry.damageText;
           body.appendChild(dmgNote);
+        }
+
+        // Status / Botões de confirmação de dano automático
+        if (ar && ar.hit && ar.damageAmount > 0) {
+          const statusRow = document.createElement('div');
+          statusRow.className = 'chat-dmg-status-row';
+
+          if (ar.status === 'pending') {
+            if (isGM) {
+              const base = Math.max(0, Number(ar.damageAmount) || 0);
+              const half = Math.floor(base / 2);
+              const dbl = base * 2;
+              statusRow.innerHTML =
+                '<div class="chat-gm-approve-bar">' +
+                  '<button type="button" class="chat-ap-btn is-accept" data-dec="full">Aceitar (−' + base + ')</button>' +
+                  '<button type="button" class="chat-ap-btn" data-dec="half" title="Resistência (½)">½ (−' + half + ')</button>' +
+                  '<button type="button" class="chat-ap-btn" data-dec="double" title="Fraqueza (2×)">2× (−' + dbl + ')</button>' +
+                  '<button type="button" class="chat-ap-btn is-decline" data-dec="decline">Recusar</button>' +
+                '</div>';
+              statusRow.querySelectorAll('button[data-dec]').forEach((btn) => {
+                btn.onclick = () => resolveAttackDamage(entry.id, btn.dataset.dec);
+              });
+            } else {
+              statusRow.innerHTML = '<span class="chat-dmg-status-pill is-pending">Aguardando confirmação do Mestre...</span>';
+            }
+          } else if (ar.status === 'accepted') {
+            const modePart =
+              ar.appliedMode && ar.appliedMode !== 'full'
+                ? ' • ' + formatAppliedModeLabel(ar.appliedMode)
+                : '';
+            const tempPart = ar.tempAbsorbed > 0 ? ' (' + ar.tempAbsorbed + ' HP Temp.)' : '';
+            statusRow.innerHTML =
+              '<span class="chat-dmg-status-pill is-accepted">✓ Dano aplicado: −' +
+              ar.appliedDamage +
+              ' PV' +
+              modePart +
+              tempPart +
+              '</span>';
+          } else if (ar.status === 'declined') {
+            statusRow.innerHTML =
+              '<span class="chat-dmg-status-pill is-declined">Recusado pelo Mestre (aplicar manualmente)</span>';
+          }
+
+          body.appendChild(statusRow);
         }
       }
 
@@ -595,7 +884,12 @@ function appendEntry(entry, { broadcast = true, animate3d = false } = {}) {
 
   renderChatFeed();
 
-        if (animate3d && entry.kind === 'roll' && Array.isArray(entry.visualDice) && entry.visualDice.length) {
+  // Dispara o aviso não-bloqueante para o Mestre aprovar o dano se o ataque acertou
+  if (state.role === 'gm' && entry.attackResolution?.hit && entry.attackResolution.status === 'pending') {
+    showGmDamageApprovalCard(entry);
+  }
+
+  if (animate3d && entry.kind === 'roll' && Array.isArray(entry.visualDice) && entry.visualDice.length) {
     rollDiceOnBoard3D(entry.visualDice, entry).then((ok) => {
       if (!ok) {
         animate3DDiceStage(entry.visualDice);
@@ -622,9 +916,6 @@ function appendEntry(entry, { broadcast = true, animate3d = false } = {}) {
   }
 }
 
-/**
- * Rola um teste d20 (Atributo, Salvaguarda, Perícia, Iniciativa, Morte) integrado ao Chat e Dados 3D.
- */
 export function rollD20ToChat({ speaker, color, label, bonus = 0, advMode = 'normal', secret = false }) {
   const sp = speaker ? { name: speaker, color: color || '#2563eb' } : getDefaultSpeaker();
   const dicePart = advMode === 'adv' ? '2d20kh1' : advMode === 'dis' ? '2d20kl1' : '1d20';
@@ -654,9 +945,6 @@ export function rollD20ToChat({ speaker, color, label, bonus = 0, advMode = 'nor
   return entry;
 }
 
-/**
- * Rola qualquer fórmula livre (ex.: 1d8+3, 4d6kh3, 1d100) direto no Chat e Dados 3D.
- */
 export function rollFormulaToChat({ speaker, color, label, formula, secret = false }) {
   const res = evaluateDiceFormula(formula);
   if (!res) return null;
@@ -683,13 +971,27 @@ export function rollFormulaToChat({ speaker, color, label, formula, secret = fal
 }
 
 /**
- * Rola uma Macro / Ataque (fórmula principal + dano opcional) direto no Chat e Dados 3D.
+ * Rola uma Macro / Ataque (fórmula principal + dano opcional) com checagem automática de Alvo/CA
+ * e dobra de dados de dano em Acerto Crítico (20 Natural).
  */
-export function rollMacroToChat(speaker, macro, { color = null, secret = false } = {}) {
+export function rollMacroToChat(
+  speaker,
+  macro,
+  { color = null, secret = false, attackerPinId = null, damageType = '' } = {}
+) {
   if (!macro) return null;
   const sp = speaker ? { name: speaker, color: color || '#2563eb' } : getDefaultSpeaker();
   const mainRes = macro.formula ? evaluateDiceFormula(macro.formula) : null;
-  const dmgRes = macro.damage ? evaluateDiceFormula(macro.damage) : null;
+
+  const isD20Attack = Boolean(
+    mainRes && Array.isArray(mainRes.terms) && mainRes.terms.some((t) => t.kind === 'dice' && t.sides === 20)
+  );
+  const isCrit = Boolean(isD20Attack && mainRes.hasCrit);
+  const isFumble = Boolean(isD20Attack && mainRes.hasFumble);
+
+  // Dobra APENAS os dados de dano se for 20 natural (regra D&D 5e)
+  const parsedDmg = macro.damage ? parseDamageInput(macro.damage, isCrit, damageType) : { result: null, note: '', damageType };
+  const dmgRes = parsedDmg.result;
 
   if (!mainRes && !dmgRes) {
     const entry = {
@@ -706,11 +1008,60 @@ export function rollMacroToChat(speaker, macro, { color = null, secret = false }
     return entry;
   }
 
+  // Checagem automática contra o alvo mirado (se for ataque com d20)
+  let attackResolution = null;
+  const activeScene = getActiveScene();
+  if (isD20Attack && activeScene) {
+    const targetInfo = getCombatTarget();
+    if (
+      targetInfo &&
+      targetInfo.sceneId === activeScene.id &&
+      targetInfo.pin &&
+      (!attackerPinId || targetInfo.pin.id !== attackerPinId)
+    ) {
+      const targetPin = targetInfo.pin;
+      const targetAc = Number(targetPin.ac ?? 10);
+      const hit = isCrit ? true : isFumble ? false : mainRes.total >= targetAc;
+      const dmgVal = dmgRes ? Math.max(0, Number(dmgRes.total) || 0) : 0;
+
+      attackResolution = {
+        sceneId: activeScene.id,
+        targetPinId: targetPin.id,
+        targetName: targetPin.name || 'Alvo',
+        targetAc,
+        hit,
+        isCrit,
+        isFumble,
+        damageAmount: dmgVal,
+        damageType: parsedDmg.damageType || '',
+        status: hit ? (dmgVal > 0 ? 'pending' : 'accepted') : 'rejected',
+        appliedDamage: 0,
+        appliedMode: null,
+        tempAbsorbed: 0
+      };
+
+      if (hit) {
+        showToast(
+          state.role === 'gm'
+            ? 'ACERTOU ' + attackResolution.targetName + ' (' + mainRes.total + ' vs CA ' + targetAc + ')'
+            : 'ACERTOU ' + attackResolution.targetName + '!'
+        );
+      } else {
+        showToast(
+          state.role === 'gm'
+            ? 'ERROU ' + attackResolution.targetName + ' (' + mainRes.total + ' vs CA ' + targetAc + ') — dano rejeitado.'
+            : 'ERROU ' + attackResolution.targetName + ' — dano rejeitado.'
+        );
+      }
+    }
+  }
+
   const primary = mainRes || dmgRes;
   const secondaryDmg = mainRes && dmgRes ? dmgRes : null;
+  const includeDmgDice3D = Boolean(secondaryDmg && (!attackResolution || attackResolution.hit));
   const visual = [
     ...(primary.visualDice || []),
-    ...(secondaryDmg ? secondaryDmg.visualDice || [] : [])
+    ...(includeDmgDice3D ? secondaryDmg.visualDice || [] : [])
   ];
 
   const entry = {
@@ -726,7 +1077,8 @@ export function rollMacroToChat(speaker, macro, { color = null, secret = false }
     hasCrit: primary.hasCrit,
     hasFumble: primary.hasFumble,
     damageResult: secondaryDmg,
-    damageText: !secondaryDmg && mainRes && macro.damage ? macro.damage : '',
+    damageText: !secondaryDmg && mainRes && parsedDmg.note ? parsedDmg.note : '',
+    attackResolution,
     secret: Boolean(secret && state.role === 'gm'),
     time: nowTimeStr()
   };
@@ -744,7 +1096,7 @@ export function openChatDrawer() {
   syncUnreadBadge();
   const toggleBtn = document.getElementById('btn-toggle-chat');
   if (toggleBtn) {
-  toggleBtn.querySelector('.chat-toggle-arrow').innerHTML = getUiIcon('chevronRight', 14);
+    toggleBtn.querySelector('.chat-toggle-arrow').innerHTML = getUiIcon('chevronRight', 14);
   }
 }
 
@@ -755,7 +1107,7 @@ export function initChat() {
   chatState.initialized = true;
 
   drawer.innerHTML = `
-        <button type="button" id="btn-toggle-chat" class="chat-edge-toggle glass" title="Abrir/Fechar Chat e Dados 3D">
+    <button type="button" id="btn-toggle-chat" class="chat-edge-toggle glass" title="Abrir/Fechar Chat e Dados 3D">
       ${getUiIcon('chat', 16)}
       <span class="chat-toggle-arrow">${getUiIcon('chevronLeft', 14)}</span>
       <span id="chat-unread-badge" class="chat-unread-badge hidden">0</span>
@@ -783,7 +1135,7 @@ export function initChat() {
 
       <!-- BANDEJA DE DADOS 3D -->
       <div class="dice-tray-section" id="dice-tray-section">
-      <button type="button" class="dice-tray-header" id="btn-toggle-tray" aria-expanded="true" title="Clique para minimizar ou expandir a bandeja de dados">
+        <button type="button" class="dice-tray-header" id="btn-toggle-tray" aria-expanded="true" title="Clique para minimizar ou expandir a bandeja de dados">
           <span class="dice-tray-title">${getUiIcon('d20', 13)} Bandeja de Dados 3D</span>
           <span class="dice-tray-header-right">
             <span class="dice-tray-preview" id="dice-tray-preview">1D20</span>
@@ -855,7 +1207,6 @@ export function initChat() {
     </div>
   `;
 
-  // Controle de abrir/fechar barra esquerda
   const toggleDrawer = () => {
     chatState.isOpen = !chatState.isOpen;
     drawer.classList.toggle('collapsed', !chatState.isOpen);
@@ -870,10 +1221,11 @@ export function initChat() {
 
   document.getElementById('chat-btn-clear').onclick = () => {
     chatState.entries = [];
+    const stack = document.getElementById('gm-dmg-approval-stack');
+    if (stack) stack.innerHTML = '';
     renderChatFeed();
   };
 
-  // Filtros do feed
   drawer.querySelectorAll('.chat-filter-btn').forEach((btn) => {
     btn.onclick = () => {
       chatState.filter = btn.dataset.filter;
@@ -882,7 +1234,6 @@ export function initChat() {
     };
   });
 
-  // Recolher/expandir bandeja 3D
   const trayBody = document.getElementById('dice-tray-body');
   const trayToggleBtn = document.getElementById('btn-toggle-tray');
   const trayMinPill = document.getElementById('dice-tray-min-pill');
@@ -897,7 +1248,6 @@ export function initChat() {
     }
   };
 
-  // Controles de quantidade, modificador e vantagem
   const qtyInp = document.getElementById('tray-qty-input');
   const modInp = document.getElementById('tray-mod-input');
   const previewEl = document.getElementById('dice-tray-preview');
@@ -950,7 +1300,6 @@ export function initChat() {
   };
   syncGmSecretControls();
 
-    // Clique nos 8 dados da bandeja (D2, D3, D4, D6, D8, D10, D12, D20)
   drawer.querySelectorAll('.dice-pick-btn').forEach((btn) => {
     btn.onclick = () => {
       const sides = Number(btn.dataset.sides);
@@ -979,7 +1328,6 @@ export function initChat() {
     };
   });
 
-  // Envio no chat (texto comum ou qualquer fórmula de dados)
   const chatForm = document.getElementById('chat-input-form');
   const chatInput = document.getElementById('chat-text-input');
   const cmdRegex = new RegExp('^/(r|roll|rolar|gm|s)\\s+(.+)$', 'i');
@@ -1033,14 +1381,24 @@ export function initChat() {
     );
   };
 
-  // Eventos vindos da rede (PeerJS)
   window.addEventListener('vtt:chat-incoming', (ev) => {
     const entry = ev.detail?.entry;
     if (!entry) return;
     appendEntry(entry, { broadcast: false, animate3d: entry.kind === 'roll' });
   });
 
-  // Compatibilidade com macros antigas
+  window.addEventListener('vtt:chat-resolve-incoming', (ev) => {
+    const d = ev.detail || {};
+    const entry = chatState.entries.find((e) => e.id === d.entryId);
+    if (!entry?.attackResolution) return;
+    entry.attackResolution.status = d.status;
+    entry.attackResolution.appliedDamage = d.appliedDamage ?? 0;
+    entry.attackResolution.appliedMode = d.appliedMode || null;
+    entry.attackResolution.tempAbsorbed = d.tempAbsorbed || 0;
+    dismissGmDamageCard(d.entryId);
+    renderChatFeed();
+  });
+
   window.addEventListener('vtt:legacy-roll', (ev) => {
     const d = ev.detail || {};
     appendEntry(
@@ -1058,14 +1416,12 @@ export function initChat() {
     );
   });
 
-  // Sincroniza opção "Só Mestre" se alternar entre Visão Mestre e Jogador
   const roleObserver = new MutationObserver(syncGmSecretControls);
   roleObserver.observe(document.body, { attributes: true, attributeFilter: ['data-role'] });
 
-    syncTrayPreview();
+  syncTrayPreview();
   renderChatFeed();
 
-  // Pré-aquece o motor 3D silenciosamente em segundo plano para a 1ª rolagem ser lisa
   setTimeout(() => {
     preloadDice3D();
   }, 1200);
