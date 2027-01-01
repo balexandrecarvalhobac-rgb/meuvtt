@@ -248,18 +248,14 @@ export function initUI(board) {
   if (btnMultiplayer) {
     btnMultiplayer.onclick = () => openMultiplayerModal();
   }
-  initChat();
-    const invTopBtn = document.getElementById('btn-open-inventory');
-  if (invTopBtn && !document.getElementById('btn-open-catalog-top')) {
-    const catBtn = document.createElement('button');
-    catBtn.type = 'button';
-    catBtn.id = 'btn-open-catalog-top';
-    catBtn.className = 'btn btn-secondary btn-sm gm-only';
-    catBtn.title = 'Abrir Catálogo de Armas e Itens (e criar itens)';
-    catBtn.innerHTML = getUiIcon('swords', 14) + '<span>Catálogo</span>';
-    catBtn.onclick = () => openCatalogModal({ board });
-    invTopBtn.insertAdjacentElement('afterend', catBtn);
-  }
+    initChat();
+  sidebar.querySelectorAll('[data-catalog-tab]').forEach((btn) => {
+    btn.onclick = () =>
+      openCatalogModal({
+        board,
+        initialTab: btn.dataset.catalogTab || 'weapon'
+      });
+  });
   initMultiplayer(board);
 
   const btnPlayerChar = document.getElementById('btn-player-character');
@@ -599,9 +595,13 @@ export function initUI(board) {
       }
     }
 
-    // Atualiza contador de PINs e contador do Inventário
+        // Atualiza contador de PINs, Itens Criados e Inventário
     const pinsCountEl = document.getElementById('sidebar-pins-count');
     if (pinsCountEl) pinsCountEl.textContent = String((scene.pins || []).length);
+    const customCatCountEl = document.getElementById('sidebar-custom-cat-count');
+    if (customCatCountEl) {
+      customCatCountEl.textContent = String((state.customCatalog || []).length);
+    }
       if (inventoryCountBadge) {
       inventoryCountBadge.textContent = String((state.inventory || []).length);
     }
