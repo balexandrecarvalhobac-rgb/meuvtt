@@ -3,7 +3,7 @@
  * Preparado para receber camadas futuras (Tokens, Régua, Névoa de Guerra).
  */
 
-import { state, getActiveScene, setSelectedPin, isOwnPlayerPin } from '../core/state.js';
+import { state, getActiveScene, setSelectedPin, isOwnPlayerPin, moveDroppedLight } from '../core/state.js';
 import { getMediaRecord } from '../core/storage.js';
 import { drawGrid, drawCellHighlight, worldToCell } from './grid.js';
 import { drawPins, hitTestPin, hasAnimatedPins } from './pins.js';
@@ -26,13 +26,15 @@ import { initCombatTracker } from './combat.js';
 import {
   drawSceneLighting,
   drawPlayerAwareGrid,
+  drawDroppedLights,
+  hitTestDroppedLight,
+  openDroppedLightModal,
   hasAnimatedLights,
   isPointVisibleToPlayer,
   handleLightingPointerDown,
   handleLightingPointerMove,
   handleLightingPointerUp
 } from './lighting.js';
-
 export class BoardEngine {
   constructor(canvas, { onCameraChange, onCellHover, onPinClick, onPinMoved, onPlacePin } = {}) {
     this.canvas = canvas;
@@ -53,6 +55,7 @@ export class BoardEngine {
     this.hoveredCell = null;
     this.placementMode = null;
     this.pointerPinState = null;
+    this.pointerDropState = null;
 
     this.loadedImageId = null;
     this.loadedImage = null;
@@ -139,10 +142,24 @@ export class BoardEngine {
 
       if (this.activePointers.size === 1 && scene) {
         const world = this.screenToWorld(pos.x, pos.y);
-        const hitNpc = hitTestNpcPin(world.x, world.y, scene);
+                const hitNpc = hitTestNpcPin(world.x, world.y, scene);
+        let hitDrop = hitNpc ? null : hitTestDroppedLight(world.x, world.y, scene);
+        if (hitDrop && state.role !== 'gm' && !hitDrop.lit && !isPointVisibleToPlayer(hitDrop.x, hitDrop.y, scene)) {
+          hitDrop = null;
+        }
+        if (hitDrop) {
+          this.pointerDropState = {
+            pointerId: e.pointerId,
+            drop: hitDrop,
+            startScreen: pos,
+            moved: false
+          };
+          return;
+        }
+
         const hitDoc = hitNpc ? null : hitTestDocumentPin(world.x, world.y, scene, this.camera.zoom);
         const hitLocal = (hitNpc || hitDoc) ? null : hitTestPin(world.x, world.y, scene.pins, scene.grid);
-                let hit = hitNpc || hitDoc || hitLocal;
+        let hit = hitNpc || hitDoc || hitLocal;
         if (hit && state.role !== 'gm' && !isOwnPlayerPin(hit) && !isPointVisibleToPlayer(hit.x, hit.y, scene)) {
           hit = null;
         }
@@ -180,6 +197,26 @@ export class BoardEngine {
       const pos = this._getLocalPos(e);
 
       if (handleLightingPointerMove(e, this.screenToWorld(pos.x, pos.y), this)) {
+        return;
+      }
+
+            // Arraste de equipamento de luz solto no chão (Mestre reposiciona livremente)
+      if (this.pointerDropState && this.pointerDropState.pointerId === e.pointerId) {
+        const drop = this.pointerDropState.drop;
+        const dist = Math.hypot(
+          pos.x - this.pointerDropState.startScreen.x,
+          pos.y - this.pointerDropState.startScreen.y
+        );
+        if (dist > 6 && state.role === 'gm') {
+          this.pointerDropState.moved = true;
+          const scene = getActiveScene();
+          if (scene) {
+            const world = this.screenToWorld(pos.x, pos.y);
+            drop.x = Math.max(0, Math.min(scene.width, world.x));
+            drop.y = Math.max(0, Math.min(scene.height, world.y));
+            this.requestRender();
+          }
+        }
         return;
       }
 
@@ -248,6 +285,25 @@ export class BoardEngine {
     const releasePointer = (e) => {
       const relPos = this._getLocalPos(e);
       if (handleLightingPointerUp(e, this.screenToWorld(relPos.x, relPos.y), this)) {
+        return;
+      }
+
+            const dropAction =
+        this.pointerDropState && this.pointerDropState.pointerId === e.pointerId
+          ? this.pointerDropState
+          : null;
+      if (dropAction) {
+        this.pointerDropState = null;
+        this.activePointers.delete(e.pointerId);
+        if (this.activePointers.size === 0) el.classList.remove('dragging');
+        const scene = getActiveScene();
+        if (scene && e.type === 'pointerup') {
+          if (dropAction.moved) {
+            moveDroppedLight(scene.id, dropAction.drop.id, dropAction.drop.x, dropAction.drop.y);
+          } else {
+            openDroppedLightModal({ drop: dropAction.drop, sceneId: scene.id, board: this });
+          }
+        }
         return;
       }
 
@@ -470,10 +526,12 @@ export class BoardEngine {
       () => this.requestRender()
     );
 
-    // 6.5. Camada de PINs Documento
+        // 6.5. Camada de PINs Documento
     drawDocumentPins(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
 
-            // 6.9. Rastro de deslocamento (azul no limite, vermelho ao ultrapassar)
+    // 6.7. Equipamentos de luz soltos no chão do cenário
+    drawDroppedLights(ctx, scene, this.camera.zoom, state.role, now, () => this.requestRender());
+    // 6.9. Rastro de deslocamento (azul no limite, vermelho ao ultrapassar)
     drawPinMovementTrail(ctx, scene, this.camera.zoom);
 
     // 7. Camada de PINs Personagens / NPCs / Inimigos
