@@ -1465,11 +1465,13 @@ export function mountInventoryAndBody({
     )
     .join('');
 
+    const docsCount = Array.isArray(state.inventory) ? state.inventory.length : 0;
+
   container.innerHTML =
-    '<div class="dnd-card body-equip-card">' +
+    '<div class="dnd-card body-equip-card body-equip-compact">' +
       '<div class="dnd-card-title dnd-title-spread">' +
-        '<span>' + getUiIcon('user', 14) + ' Equipamentos no Corpo Humano</span>' +
-        '<button type="button" class="btn btn-primary btn-sm" id="btn-open-catalog">' + getUiIcon('swords', 13) + '<span>Catálogo D&D 5e</span></button>' +
+        '<span>' + getUiIcon('user', 13) + ' Corpo Humano</span>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="btn-open-catalog">' + getUiIcon('swords', 12) + '<span>Catálogo 5e</span></button>' +
       '</div>' +
       '<div class="body-doll-stage" id="body-doll-stage">' +
         '<svg class="body-silhouette-svg" viewBox="0 0 180 260" aria-hidden="true">' +
@@ -1479,37 +1481,39 @@ export function mountInventoryAndBody({
         '<div id="body-main-slots" class="body-main-slots"></div>' +
       '</div>' +
       '<div class="body-acc-section">' +
-        '<span class="body-acc-title">Acessórios (3 espaços)</span>' +
+        '<span class="body-acc-title">Acessórios</span>' +
         '<div id="body-acc-slots" class="body-acc-slots"></div>' +
       '</div>' +
       '<div id="body-slot-picker" class="body-slot-picker hidden"></div>' +
       '<div id="body-ac-bar" class="body-ac-bar"></div>' +
     '</div>' +
 
-    '<div class="dnd-card bag-coins-bar">' +
-      '<span class="bag-coins-label">' + getUiIcon('coins', 13) + '<span>Moedas</span></span>' +
-      '<div class="bag-coins-grid">' + coinsHtml + '</div>' +
-    '</div>' +
-
-    '<div class="dnd-card">' +
+    '<div class="dnd-card bag-main-card">' +
       '<div class="dnd-card-title dnd-title-spread">' +
-        '<span>Mochila (Equipamentos & Itens)</span>' +
-        '<span class="mini-badge" id="bag-total-weight">0 kg</span>' +
+        '<span>Mochila</span>' +
+        '<div class="bag-head-right">' +
+          '<span class="mini-badge" id="bag-total-weight">0 kg</span>' +
+          '<button type="button" class="mini-btn" id="bag-add-toggle" title="Adicionar item rápido manualmente">+ Item</button>' +
+        '</div>' +
       '</div>' +
-      '<div class="bag-add-row">' +
-        '<input class="modal-input" id="bag-item-name" type="text" placeholder="Item rápido (ou use o Catálogo acima)" />' +
+      '<div class="bag-coins-inline">' +
+        '<span class="bag-coins-ico" title="Moedas">' + getUiIcon('coins', 12) + '</span>' +
+        '<div class="bag-coins-grid">' + coinsHtml + '</div>' +
+      '</div>' +
+      '<div class="bag-add-row hidden" id="bag-add-box">' +
+        '<input class="modal-input" id="bag-item-name" type="text" placeholder="Nome do item rápido" />' +
         '<input class="modal-input" id="bag-item-qty" type="number" min="1" value="1" placeholder="Qtd" />' +
         '<input class="modal-input" id="bag-item-weight" type="number" min="0" step="0.1" placeholder="kg" />' +
-        '<button type="button" class="btn btn-primary btn-sm" id="bag-item-add">' + getUiIcon('plus', 13) + '<span>Adicionar</span></button>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="bag-item-add">' + getUiIcon('plus', 12) + '<span>Salvar</span></button>' +
       '</div>' +
       '<div id="bag-items-list" class="bag-items-list"></div>' +
     '</div>' +
 
     (showDocs
-      ? '<div class="dnd-card">' +
-          '<div class="dnd-card-title"><span>Documentos Guardados do Mapa</span></div>' +
-          '<div id="bag-docs-grid" class="inventory-grid"></div>' +
-        '</div>'
+      ? '<details class="dnd-extra-details" id="bag-docs-details"' + (docsCount > 0 ? ' open' : '') + '>' +
+          '<summary>Documentos Guardados (' + docsCount + ')</summary>' +
+          '<div id="bag-docs-grid" class="inventory-grid" style="margin-top:6px;"></div>' +
+        '</details>'
       : '');
 
   const q = (sel) => container.querySelector(sel);
@@ -1795,17 +1799,16 @@ export function mountInventoryAndBody({
         '</div>'
       : '';
 
-    bodyAcBarEl.innerHTML =
-      '<div class="body-ac-summary-row">' +
+        bodyAcBarEl.innerHTML =
+      '<div class="body-ac-summary-row" title="Proficiências: ' + acInfo.proficiencies.label + '">' +
         '<span class="hint-text">' +
-          getUiIcon('shield', 13) +
+          getUiIcon('shield', 12) +
           ' <strong>CA ' + acInfo.total + '</strong> (' + acInfo.formulaText + ')' +
         '</span>' +
         (isAutoAc
-          ? '<span class="dnd-auto-ac-pill is-auto">Rastreio Auto</span>'
+          ? '<span class="dnd-auto-ac-pill is-auto">Auto</span>'
           : '<button type="button" class="btn btn-secondary btn-sm" id="btn-apply-eq-ac">Aplicar CA ' + acInfo.total + '</button>') +
       '</div>' +
-      '<span class="hint-text">Proficiências da classe/raça: <strong>' + acInfo.proficiencies.label + '</strong></span>' +
       warnHtml;
 
     const applyBtn = bodyAcBarEl.querySelector('#btn-apply-eq-ac');
@@ -1857,15 +1860,16 @@ export function mountInventoryAndBody({
           ? 'Desmarcar como equipado'
           : 'Marcar como equipado na mochila (habilita ataque)';
 
-        const bodyBtnHtml = compatSlots.length > 0
-          ? '<button type="button" class="mini-btn bag-send-body" title="Equipar no espaço coerente do Corpo Humano (' +
-              (isTwoHand ? 'Ambas as Mãos' : compatSlots.map((s) => s.label).join(' / ')) +
-            ')">' + getUiIcon('user', 12) + '</button>'
-          : '';
-
-                        const inHand = isItemInHand(it);
+                const inHand = isItemInHand(it);
         const isLitNow = Boolean(it.lit && inHand);
         const isHealPotion = isHealingConsumableItem(it);
+        const smartEqTitle = bodyLocLabel
+          ? 'Desequipar de ' + bodyLocLabel
+          : compatSlots.length > 0
+          ? 'Equipar no Corpo Humano (' + (isTwoHand ? 'Ambas as Mãos' : compatSlots.map((s) => s.label).join(' / ')) + ')'
+          : eqTitle;
+        const smartEqIcon = compatSlots.length > 0 ? getUiIcon('user', 12) : getUiIcon('shield', 12);
+
         const row = document.createElement('div');
         row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '') + (isLitNow ? ' is-lit-row' : '');
         row.innerHTML =
@@ -1888,14 +1892,13 @@ export function mountInventoryAndBody({
               : equipped && attackable
               ? '<button type="button" class="btn btn-primary btn-sm bag-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 12) + '<span>Atacar</span></button>'
               : '') +
-            '<button type="button" class="mini-btn bag-toggle-eq ' + (equipped ? 'active' : '') + '" title="' + eqTitle + '">' +
-              getUiIcon('shield', 12) +
-            '</button>' +
-            bodyBtnHtml +
-            '<button type="button" class="mini-btn bag-dec" title="Diminuir">' + getUiIcon('minus', 12) + '</button>' +
+            (!isHealPotion
+              ? '<button type="button" class="mini-btn bag-toggle-eq ' + (equipped ? 'active' : '') + '" title="' + smartEqTitle + '">' + smartEqIcon + '</button>'
+              : '') +
+            '<button type="button" class="mini-btn bag-dec" title="Diminuir">' + getUiIcon('minus', 11) + '</button>' +
             '<span class="bag-qty-pill">' + qty + '</span>' +
-            '<button type="button" class="mini-btn bag-inc" title="Aumentar">' + getUiIcon('plus', 12) + '</button>' +
-            '<button type="button" class="mini-btn bag-del" title="Remover">' + getUiIcon('trash', 12) + '</button>' +
+            '<button type="button" class="mini-btn bag-inc" title="Aumentar">' + getUiIcon('plus', 11) + '</button>' +
+            '<button type="button" class="mini-btn bag-del" title="Remover">' + getUiIcon('trash', 11) + '</button>' +
           '</div>';
 
         row.querySelector('strong').textContent = it.name;
@@ -1929,34 +1932,38 @@ export function mountInventoryAndBody({
             });
         }
 
-        row.querySelector('.bag-toggle-eq').onclick = () => {
-          if (bodyLocLabel) {
-            if (it.lit) it.lit = false;
-            unequipItemFromBody(pin, it.id);
-          } else {
-            it.equipped = !it.equipped;
-            if (!it.equipped && it.lit) it.lit = false;
-          }
-          renderInventoryAndBody();
-          onPersist();
-        };
-        const sendBodyBtn = row.querySelector('.bag-send-body');
-        if (sendBodyBtn) {
-          sendBodyBtn.onclick = () => {
-            if (isTwoHand || compatSlots.length === 1) {
-              const res = equipItemToBodySlot(pin, it.id, compatSlots[0].key);
-              if (!res.ok) {
-                showToast(res.reason || 'Não foi possível equipar.', 'error');
-                return;
-              }
+        const smartEqBtn = row.querySelector('.bag-toggle-eq');
+        if (smartEqBtn) {
+          smartEqBtn.onclick = () => {
+            if (bodyLocLabel) {
+              if (it.lit) it.lit = false;
+              unequipItemFromBody(pin, it.id);
               activeBagEquipItemId = null;
-              showToast('"' + it.name + '" equipado em ' + res.label + '.');
               renderInventoryAndBody();
               onPersist();
               return;
             }
-            activeBagEquipItemId = activeBagEquipItemId === it.id ? null : it.id;
-            renderBagItems();
+            if (compatSlots.length > 0) {
+              if (isTwoHand || compatSlots.length === 1) {
+                const res = equipItemToBodySlot(pin, it.id, compatSlots[0].key);
+                if (!res.ok) {
+                  showToast(res.reason || 'Não foi possível equipar.', 'error');
+                  return;
+                }
+                activeBagEquipItemId = null;
+                showToast('"' + it.name + '" equipado em ' + res.label + '.');
+                renderInventoryAndBody();
+                onPersist();
+                return;
+              }
+              activeBagEquipItemId = activeBagEquipItemId === it.id ? null : it.id;
+              renderBagItems();
+              return;
+            }
+            it.equipped = !it.equipped;
+            if (!it.equipped && it.lit) it.lit = false;
+            renderInventoryAndBody();
+            onPersist();
           };
         }
 
@@ -2028,6 +2035,16 @@ export function mountInventoryAndBody({
     });
   };
 
+    const bagAddToggle = q('#bag-add-toggle');
+  const bagAddBox = q('#bag-add-box');
+  if (bagAddToggle && bagAddBox) {
+    bagAddToggle.onclick = () => {
+      const open = !bagAddBox.classList.toggle('hidden');
+      bagAddToggle.textContent = open ? 'Fechar' : '+ Item';
+      if (open) q('#bag-item-name')?.focus();
+    };
+  }
+
   q('#bag-item-add').onclick = () => {
     const name = q('#bag-item-name').value.trim();
     const qty = Math.max(1, Number(q('#bag-item-qty').value) || 1);
@@ -2048,6 +2065,8 @@ export function mountInventoryAndBody({
     q('#bag-item-name').value = '';
     q('#bag-item-qty').value = '1';
     q('#bag-item-weight').value = '';
+    if (bagAddBox) bagAddBox.classList.add('hidden');
+    if (bagAddToggle) bagAddToggle.textContent = '+ Item';
     renderInventoryAndBody();
     onPersist();
   };
@@ -2282,60 +2301,68 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         '<div class="tab-pane ' + (initialTab === 'grimoire' ? 'active' : '') + '" data-pane="grimoire" id="pl-grim-mount"></div>' +
         '<div class="tab-pane ' + (initialTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="pl-inv-mount"></div>' +
 
-        '<div class="tab-pane ' + (initialTab === 'journal' ? 'active' : '') + '" data-pane="journal">' +
-          '<div class="macro-add-box">' +
-            '<div class="field-grid-2">' +
-              '<label class="field">' +
-                '<span>Título da Anotação</span>' +
-                '<input class="modal-input" id="jr-title" type="text" placeholder="Ex.: Sessão 01 — Pista na Taverna" />' +
-              '</label>' +
-              '<label class="field">' +
-                '<span>Data / Sessão</span>' +
-                '<input class="modal-input" id="jr-date" type="text" placeholder="Ex.: Dia 4 • Sessão 2" />' +
-              '</label>' +
+                '<div class="tab-pane ' + (initialTab === 'journal' ? 'active' : '') + '" data-pane="journal">' +
+          '<div class="dnd-card jr-top-card">' +
+            '<div class="dnd-card-title dnd-title-spread">' +
+              '<span>' + getUiIcon('bookOpen', 13) + ' Anotações da Campanha</span>' +
+              '<button type="button" class="btn btn-primary btn-sm" id="jr-form-toggle">' + getUiIcon('plus', 12) + '<span>Nova</span></button>' +
             '</div>' +
-            '<label class="field">' +
-              '<span>Anotação</span>' +
-              '<textarea class="modal-textarea" id="jr-body" rows="3" placeholder="Registre NPCs, pistas, missões e eventos da campanha..."></textarea>' +
-            '</label>' +
-            '<button type="button" class="btn btn-primary btn-sm" id="jr-add-btn">' + getUiIcon('plus', 13) + '<span>Salvar no Diário</span></button>' +
+            '<div class="macro-add-box jr-add-compact hidden" id="jr-add-box">' +
+              '<div class="field-grid-2">' +
+                '<label class="field">' +
+                  '<span>Título</span>' +
+                  '<input class="modal-input" id="jr-title" type="text" placeholder="Ex.: Sessão 01 — Taverna" />' +
+                '</label>' +
+                '<label class="field">' +
+                  '<span>Data / Sessão</span>' +
+                  '<input class="modal-input" id="jr-date" type="text" placeholder="Ex.: Dia 4 • Sessão 2" />' +
+                '</label>' +
+              '</div>' +
+              '<label class="field">' +
+                '<span>Anotação</span>' +
+                '<textarea class="modal-textarea" id="jr-body" rows="2" placeholder="Registre NPCs, pistas, missões e eventos..."></textarea>' +
+              '</label>' +
+              '<div class="btn-row" style="justify-content:flex-end;">' +
+                '<button type="button" class="btn btn-primary btn-sm" id="jr-add-btn">' + getUiIcon('plus', 12) + '<span>Salvar</span></button>' +
+              '</div>' +
+            '</div>' +
+            '<div id="jr-list" class="journal-list"></div>' +
           '</div>' +
-          '<div id="jr-list" class="journal-list"></div>' +
         '</div>' +
 
         '<div class="tab-pane ' + (initialTab === 'profile' ? 'active' : '') + '" data-pane="profile">' +
           '<div class="dnd-card">' +
-            '<div class="dnd-card-title">' + getUiIcon('user', 14) + '<span>Identidade & Pin no Mapa</span></div>' +
-            '<div class="field-grid-2">' +
-              '<label class="field">' +
-                '<span>Nome do Personagem</span>' +
-                '<input class="modal-input" id="pf-name" type="text" placeholder="Ex.: Lyra / Kaelen" />' +
-              '</label>' +
-              '<label class="field">' +
-                '<span>Tamanho (D&D 5e)</span>' +
-                '<select id="pf-size" class="modal-select">' + sizeOptions + '</select>' +
-              '</label>' +
-            '</div>' +
-              '<label class="field field-inline">' +
-              '<span>Cor do Pin</span>' +
-              '<input type="color" id="pf-color" />' +
-            '</label>' +
-            '<label class="field">' +
-              '<span>Senha do Personagem (opcional — protege ao trocar de aparelho)</span>' +
-              '<input class="modal-input" id="pf-access-pin" type="text" maxlength="16" autocomplete="off" placeholder="Ex.: 1234 (deixe vazio para livre)" />' +
-            '</label>' +
-          '</div>' +
-
-          '<div class="dnd-card">' +
-            '<div class="dnd-card-title">' + getUiIcon('message', 14) + '<span>Imagem para Conversa</span></div>' +
-            '<div class="media-upload-card">' +
-              '<div class="media-thumb doc-thumb-checkered" id="pf-dialogue-prev"></div>' +
-              '<div class="media-upload-info">' +
-                '<span class="hint-text" id="pf-dialogue-status"></span>' +
-                '<div class="btn-row">' +
-                  '<button type="button" class="btn btn-primary btn-sm" id="pf-btn-upload-dialogue">Escolher Retrato</button>' +
-                  '<button type="button" class="btn btn-danger-ghost btn-sm" id="pf-btn-clear-dialogue">Remover</button>' +
+            '<div class="dnd-card-title">' + getUiIcon('user', 13) + '<span>Identidade &amp; Retrato</span></div>' +
+            '<div class="pf-top-split">' +
+              '<div class="pf-portrait-col">' +
+                '<div class="media-thumb doc-thumb-checkered pf-portrait-box" id="pf-dialogue-prev"></div>' +
+                '<div class="pf-portrait-btns">' +
+                  '<button type="button" class="btn btn-primary btn-sm" id="pf-btn-upload-dialogue" title="Imagem para conversa / retrato">Retrato</button>' +
+                  '<button type="button" class="btn btn-danger-ghost btn-sm" id="pf-btn-clear-dialogue" title="Remover retrato">' + getUiIcon('close', 11) + '</button>' +
                   '<input type="file" id="pf-input-dialogue" accept="image/png,image/webp,image/jpeg,image/*" hidden />' +
+                '</div>' +
+                '<span class="hidden" id="pf-dialogue-status"></span>' +
+              '</div>' +
+              '<div class="pf-fields-col">' +
+                '<div class="field-grid-2">' +
+                  '<label class="field">' +
+                    '<span>Nome</span>' +
+                    '<input class="modal-input" id="pf-name" type="text" placeholder="Ex.: Lyra / Kaelen" />' +
+                  '</label>' +
+                  '<label class="field">' +
+                    '<span>Tamanho</span>' +
+                    '<select id="pf-size" class="modal-select">' + sizeOptions + '</select>' +
+                  '</label>' +
+                '</div>' +
+                '<div class="pf-inline-meta-row">' +
+                  '<label class="field field-inline pf-color-field">' +
+                    '<span>Cor</span>' +
+                    '<input type="color" id="pf-color" />' +
+                  '</label>' +
+                  '<label class="field" style="flex:1;min-width:0;">' +
+                    '<span>Senha (opcional)</span>' +
+                    '<input class="modal-input" id="pf-access-pin" type="text" maxlength="16" autocomplete="off" placeholder="Livre se vazio" />' +
+                  '</label>' +
                 '</div>' +
               '</div>' +
             '</div>' +
@@ -2343,19 +2370,19 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
           '<div class="dnd-card">' +
             '<div class="dnd-card-title">Sprites Direcionais (4 lados)</div>' +
-            '<div class="sprite-grid-4">' + spritesHtml + '</div>' +
+            '<div class="sprite-grid-4 pf-sprites-compact">' + spritesHtml + '</div>' +
             '<input type="file" id="pf-sprite-file" accept="image/*" hidden />' +
           '</div>' +
 
-          '<div class="dnd-card">' +
-            '<div class="dnd-card-title">Ícone Exclusivo (sem sprites)</div>' +
-            '<div id="pf-icon-picker"></div>' +
-          '</div>' +
+          '<details class="dnd-extra-details" id="pf-icon-details"' + (Object.values(spriteUrls).some(Boolean) ? '' : ' open') + '>' +
+            '<summary>Ícone Exclusivo (usado sem sprites)</summary>' +
+            '<div id="pf-icon-picker" style="margin-top:6px;"></div>' +
+          '</details>' +
 
           '<div class="dnd-card">' +
             '<label class="field">' +
               '<span>Descrição / História</span>' +
-              '<textarea class="modal-textarea" id="pf-desc" rows="3" placeholder="Aparência, história breve, personalidade..."></textarea>' +
+              '<textarea class="modal-textarea" id="pf-desc" rows="2" placeholder="Aparência, história breve, personalidade..."></textarea>' +
             '</label>' +
             gmNotesHtml +
           '</div>' +
@@ -2502,6 +2529,18 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   };
   renderJournal();
 
+    const jrFormToggle = document.getElementById('jr-form-toggle');
+  const jrAddBox = document.getElementById('jr-add-box');
+  if (jrFormToggle && jrAddBox) {
+    jrFormToggle.onclick = () => {
+      const open = !jrAddBox.classList.toggle('hidden');
+      jrFormToggle.innerHTML = open
+        ? '<span>Fechar</span>'
+        : getUiIcon('plus', 12) + '<span>Nova</span>';
+      if (open) document.getElementById('jr-title')?.focus();
+    };
+  }
+
   document.getElementById('jr-add-btn').onclick = () => {
     const title = document.getElementById('jr-title').value.trim();
     const date = document.getElementById('jr-date').value.trim();
@@ -2516,6 +2555,8 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     document.getElementById('jr-title').value = '';
     document.getElementById('jr-date').value = '';
     document.getElementById('jr-body').value = '';
+    if (jrAddBox) jrAddBox.classList.add('hidden');
+    if (jrFormToggle) jrFormToggle.innerHTML = getUiIcon('plus', 12) + '<span>Nova</span>';
     renderJournal();
     persistPlayer();
     showToast('Anotação salva no diário.');
