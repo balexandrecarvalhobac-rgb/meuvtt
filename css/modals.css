@@ -6674,4 +6674,125 @@ body[data-role="gm"] .topbar .player-only {
 .bag-item-row.is-lit-row {
   border-color: rgba(245, 158, 11, 0.45) !important;
 }
+/* =========================================================
+   SISTEMA DE LUZ — ETAPAS 3 E 4 (PAINEL LATERAL & ÁREAS)
+   ========================================================= */
+.light-seg-row {
+  display: grid;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.light-seg-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.light-seg-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.light-seg-btn {
+  padding: 5px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.light-seg-btn:hover {
+  color: var(--text-strong);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.light-seg-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  box-shadow: inset 0 0 0 1px var(--accent-bright);
+}
+
+.light-seg-btn[data-light-mode="dark"].active {
+  background: rgba(99, 102, 241, 0.22);
+  color: #a5b4fc;
+  box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.7);
+}
+
+.light-seg-btn[data-light-mode="pitch"].active {
+  background: rgba(168, 85, 247, 0.24);
+  color: #d8b4fe;
+  box-shadow: inset 0 0 0 1px rgba(192, 132, 252, 0.75);
+}
+
+[data-theme="light"] .light-seg-btn[data-light-mode="dark"].active {
+  color: #4338ca;
+}
+
+[data-theme="light"] .light-seg-btn[data-light-mode="pitch"].active {
+  color: #7e22ce;
+}
+
+.light-partial-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.light-partial-box.hidden {
+  display: none !important;
+}
+
+.light-partial-box .is-drawing {
+  border-color: #fbbf24 !important;
+  background: rgba(251, 191, 36, 0.18) !important;
+  color: #fbbf24 !important;
+}
+
+.light-zones-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 110px;
+  overflow-y: auto;
+}
+
+.light-zone-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 5px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+}
+
+.light-zone-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.light-zone-kind {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.light-draw-banner {
+  border-color: #a855f7 !important;
+}
 /* FIM DO MODALS.CSS */
