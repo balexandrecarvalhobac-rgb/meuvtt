@@ -202,11 +202,21 @@ function updateTopbarBadge() {
     }
   }
 
+    window.dispatchEvent(
+    new CustomEvent('vtt:net-status', {
+      detail: {
+        mode: net.mode,
+        status: net.status,
+        statusDetail: net.statusDetail,
+        roomCode: net.roomCode
+      }
+    })
+  );
+
   if (document.getElementById('mp-modal-root')) {
     renderMultiplayerModalContent();
   }
 }
-
 function safeSend(conn, payload) {
   if (conn && conn.open) {
     try {
@@ -1298,10 +1308,6 @@ export function initMultiplayer(board) {
       scheduleHostStateBroadcast();
     }
   });
-  const params = new URLSearchParams(window.location.search);
-  const invitedRoom = normalizeCode(params.get('room'));
-  if (invitedRoom) {
-    setTimeout(() => openMultiplayerModal(invitedRoom), 350);
-  }
+    // Convites ?room= agora são preenchidos direto na Dashboard inicial
 }
 // FIM DO MULTIPLAYER.JS
