@@ -9,50 +9,69 @@
   <link rel="stylesheet" href="./css/modals.css" />
 </head>
 <body data-role="gm">
-  <!-- Barra Superior -->
+    <!-- Barra Superior Reorganizada -->
   <header class="topbar glass">
+    <!-- ZONA 1: Navegação & Caminho do Mapa -->
     <div class="topbar-left">
-      <button id="btn-toggle-sidebar" class="icon-btn" title="Recolher/Expandir painel">☰</button>
-            <div class="brand">
+      <button id="btn-toggle-sidebar" class="icon-btn gm-only" title="Recolher/Expandir painel lateral">☰</button>
+      <button id="btn-open-dashboard" class="btn btn-secondary btn-sm topbar-home-btn" title="VTT Modular — Voltar à Tela Inicial">
         <span class="brand-dot"></span>
-        <strong>VTT Modular</strong>
-      </div>
-      <button id="btn-open-dashboard" class="btn btn-secondary btn-sm" title="Voltar à Tela Inicial (Mestre / Sala Convidada)">Início</button>
+        <svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+        <span class="tb-label">Início</span>
+      </button>
+      <span class="topbar-divider" aria-hidden="true"></span>
       <div class="breadcrumb-bar">
         <button id="btn-map-back" class="btn btn-secondary btn-sm hidden" title="Voltar ao mapa anterior">← Voltar</button>
         <nav id="map-breadcrumb" class="breadcrumb-trail" aria-label="Caminho de submapas"></nav>
       </div>
     </div>
 
-        <div class="topbar-center">
-      <div class="role-switch" role="group" aria-label="Modo de visualização">
-        <button id="btn-role-gm" class="role-btn active" data-role="gm">Visão Mestre</button>
-        <button id="btn-role-player" class="role-btn" data-role="player">Visão Jogador</button>
+    <!-- ZONA 2: Sessão (Visão & Multiplayer) + Ações de Jogo -->
+    <div class="topbar-center">
+      <div class="topbar-cluster" aria-label="Sessão e Modo">
+        <div class="role-switch" role="group" aria-label="Modo de visualização">
+          <button id="btn-role-gm" class="role-btn active" data-role="gm" title="Visão Mestre">Mestre</button>
+          <button id="btn-role-player" class="role-btn" data-role="player" title="Visão Jogador">Jogador</button>
+        </div>
+        <button id="btn-multiplayer" class="btn btn-secondary btn-sm net-btn" title="Multiplayer Online (PeerJS)">
+          <span class="net-status-dot" data-status="offline"></span>
+          <span class="net-btn-label">Online</span>
+        </button>
       </div>
+
+      <span class="topbar-divider" aria-hidden="true"></span>
+
+      <div class="topbar-cluster" aria-label="Ferramentas da Partida">
         <button id="btn-open-inventory" class="btn btn-secondary btn-sm" title="Abrir Inventário de Documentos">
-        <svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-9z"/><path d="M9 6V4a3 3 0 0 1 6 0v2"/><path d="M4 13h16"/><path d="M9 13v3h6v-3"/></svg>
-        <span>Inventário</span>
-        <span id="inventory-count-badge" class="inv-badge">0</span>
-      </button>
-            <button id="btn-multiplayer" class="btn btn-secondary btn-sm net-btn" title="Multiplayer Online (PeerJS)">
-        <span class="net-status-dot" data-status="offline"></span>
-        <span class="net-btn-label">Online</span>
-      </button>
-      <button id="btn-toggle-theme" class="btn btn-secondary btn-sm theme-toggle-btn" title="Alternar entre Azul & Branco e Preto & Dourado">
+          <svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-9z"/><path d="M9 6V4a3 3 0 0 1 6 0v2"/><path d="M4 13h16"/><path d="M9 13v3h6v-3"/></svg>
+          <span class="tb-label">Inventário</span>
+          <span id="inventory-count-badge" class="inv-badge">0</span>
+        </button>
+        <button id="btn-player-character" class="btn btn-primary btn-sm player-only" title="Criar ou abrir seu Personagem">
+          <svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+          <span id="player-char-btn-label">Criar Personagem</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ZONA 3: Arquivo da Campanha (.json) & Sistema (Tema) -->
+    <div class="topbar-right">
+      <div class="topbar-json-group gm-only" role="group" aria-label="Backup da Campanha">
+        <button id="btn-export-json" class="btn btn-secondary btn-sm" title="Exportar campanha completa (.json)">
+          <svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="tb-label">Exportar</span>
+        </button>
+        <button id="btn-import-json" class="btn btn-secondary btn-sm" title="Importar backup da campanha (.json)">
+          <svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span class="tb-label">Importar</span>
+        </button>
+        <input type="file" id="input-import-json" accept=".json,application/json" hidden />
+      </div>
+
+      <span class="topbar-divider gm-only" aria-hidden="true"></span>
+
+      <button id="btn-toggle-theme" class="btn btn-secondary btn-sm theme-toggle-btn" title="Alternar tema Claro / Escuro">
         ☾ Escuro
-      </button>
-    </div>
-
-    <div class="topbar-right gm-only">
-      <button id="btn-export-json" class="btn btn-secondary">Exportar .json</button>
-      <button id="btn-import-json" class="btn btn-secondary">Importar .json</button>
-      <input type="file" id="input-import-json" accept=".json,application/json" hidden />
-    </div>
-
-    <div class="topbar-right player-only">
-      <button id="btn-player-character" class="btn btn-primary btn-sm" title="Criar ou abrir seu Personagem">
-        <svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
-        <span id="player-char-btn-label">Criar Personagem</span>
       </button>
     </div>
   </header>
