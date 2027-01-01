@@ -193,10 +193,25 @@
           </label>
         </div>
 
-        <label class="checkbox-row">
+                <label class="checkbox-row">
           <input type="checkbox" id="check-grid-hover" />
           <span>Destacar célula no cursor / toque (teste de snap)</span>
         </label>
+      </section>
+
+      <!-- Seção: Catálogo de Armas e Itens (D&D 5e) -->
+      <section class="panel-section" id="sidebar-catalog-section">
+        <h2>Catálogo D&amp;D 5e</h2>
+        <p class="hint-text">Consulte itens oficiais, envie para mochilas, adicione imagens (.png) ou crie itens exclusivos.</p>
+        <div class="pin-add-grid">
+          <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="weapon">Armas</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="armor">Armaduras</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="wearable">Vestuário</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="gear">Aventura &amp; Kits</button>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-catalog-tab="custom" style="width:100%;justify-content:center;margin-top:6px;">
+          + Itens Criados (<span id="sidebar-custom-cat-count">0</span>)
+        </button>
       </section>
     </aside>
 
