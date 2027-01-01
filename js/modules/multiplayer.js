@@ -120,8 +120,9 @@ function buildSanitizedProjectForPlayers() {
       .map((pin) => {
         const clean = { ...pin };
         delete clean.gmNotes;
-        if (clean.type === 'npc' && clean.roleTag !== 'player') {
+                if (clean.type === 'npc' && clean.roleTag !== 'player') {
           delete clean.sheet;
+          delete clean.damageAffinities;
         }
         return clean;
       })
