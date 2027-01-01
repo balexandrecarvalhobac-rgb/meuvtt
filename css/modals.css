@@ -7742,4 +7742,198 @@ body[data-role="gm"] .topbar .player-only {
 .gm-dmg-card.is-heal {
   border-color: rgba(16, 185, 129, 0.55) !important;
 }
+/* =========================================================
+   POPOVER LIVRE DE TOCHA NO CHÃO & POP-CARD DE 5 ATALHOS RÁPIDOS
+   ========================================================= */
+.dropped-light-popover,
+.token-quick-card {
+  position: fixed;
+  z-index: 1250;
+  width: 264px;
+  max-width: calc(100vw - 16px);
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dropped-light-popover.hidden,
+.token-quick-card.hidden {
+  display: none !important;
+}
+
+.dl-pop-head,
+.tqc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.dl-pop-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dl-pop-title strong,
+.tqc-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-pop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dl-pop-actions .btn {
+  padding: 3px 8px !important;
+  font-size: 11px !important;
+  height: 26px;
+}
+
+.tqc-head-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tqc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tqc-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--input-bg);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.1s ease;
+}
+
+.tqc-item:hover:not(:disabled) {
+  border-color: var(--accent-bright);
+  transform: translateY(-1px);
+}
+
+.tqc-item.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tqc-item-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tqc-item-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tqc-item-meta {
+  font-size: 10px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tqc-kind-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-strong);
+}
+
+.tqc-kind-pill.is-weapon,
+.tqc-kind-pill.is-macro {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+.tqc-kind-pill.is-spell {
+  background: rgba(168, 85, 247, 0.22);
+  color: #d8b4fe;
+}
+
+.tqc-kind-pill.is-potion {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+
+[data-theme="light"] .tqc-kind-pill.is-weapon,
+[data-theme="light"] .tqc-kind-pill.is-macro { color: #b91c1c; }
+[data-theme="light"] .tqc-kind-pill.is-spell { color: #6b21a8; }
+[data-theme="light"] .tqc-kind-pill.is-potion { color: #047857; }
+
+.tqc-edit-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.tqc-edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.tqc-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--input-bg);
+  cursor: pointer;
+  font-size: 11.5px;
+}
+
+.tqc-edit-row.is-checked {
+  border-color: var(--accent-bright);
+}
+
+.tqc-edit-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-strong);
+  font-weight: 600;
+}
 /* FIM DO MODALS.CSS */
