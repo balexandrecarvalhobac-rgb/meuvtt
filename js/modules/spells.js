@@ -1,0 +1,1123 @@
+/**
+ * Catálogo Oficial de Magias D&D 5e (2014) — 361 magias + Magias Criadas pelo Mestre.
+ * Pop-up flutuante arrastável com filtros, conjuração integrada ao Chat 3D,
+ * cálculo automático de CD/Ataque Mágico, escala por círculo superior e Grimório na Ficha.
+ */
+
+import { SPELLS_0_2_RAW } from '../data/spells_0_2.js';
+import { SPELLS_3_5_RAW } from '../data/spells_3_5.js';
+import { SPELLS_6_9_RAW } from '../data/spells_6_9.js';
+import {
+  state,
+  getActiveScene,
+  updatePin,
+  getCombatTarget,
+  addCustomSpell,
+  removeCustomSpell
+} from '../core/state.js';
+import { rollD20ToChat, rollFormulaToChat, rollMacroToChat } from './chat.js';
+import { showToast, showModalConfirm } from './ui.js';
+import { getUiIcon } from './icons.js';
+
+export const SPELL_CLASS_MAP = {
+  Ba: 'Bardo',
+  Br: 'Bruxo',
+  Cl: 'Clérigo',
+  Dr: 'Druida',
+  Fe: 'Feiticeiro',
+  Ma: 'Mago',
+  Pa: 'Paladino',
+  Pt: 'Patrulheiro'
+};
+
+export const SPELL_SCHOOLS = [
+  'Abjuração',
+  'Adivinhação',
+  'Conjuração',
+  'Encantamento',
+  'Evocação',
+  'Ilusão',
+  'Necromancia',
+  'Transmutação'
+];
+
+const CLASS_SPELL_ABILITY = {
+  Ba: 'cha',
+  Br: 'cha',
+  Cl: 'wis',
+  Dr: 'wis',
+  Fe: 'cha',
+  Ma: 'int',
+  Pa: 'cha',
+  Pt: 'wis'
+};
+
+const AB_SHORT = { str: 'FOR', dex: 'DES', con: 'CON', int: 'INT', wis: 'SAB', cha: 'CAR' };
+
+const SVG_SPARKLE =
+  '<svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z"/>' +
+    '<path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/>' +
+  '</svg>';
+
+const SVG_CAST =
+  '<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>' +
+  '</svg>';
+
+function unpackRawSpell(row) {
+  const [
+    id, name, level, school, classesStr, castingTime, range,
+    components, duration, action, save, formula, damageType, scale, summary, flags
+  ] = row;
+  const fl = String(flags || '');
+  return {
+    id,
+    name,
+    level: Number(level) || 0,
+    school: school || 'Evocação',
+    classes: String(classesStr || '').split(',').map((c) => c.trim()).filter(Boolean),
+    castingTime: castingTime || '1 ação',
+    range: range || 'Pessoal',
+    components: components || 'V, S',
+    duration: duration || 'Instantânea',
+    action: action || 'util',
+    save: save || '',
+    formula: formula || '',
+    damageType: damageType || '',
+    scale: scale || '',
+    summary: summary || '',
+    ritual: fl.includes('R'),
+    emitsLight: fl.includes('L'),
+    concentration: String(duration || '').startsWith('Conc.'),
+    isCustom: false
+  };
+}
+
+export const OFFICIAL_SPELLS = [
+  ...SPELLS_0_2_RAW,
+  ...SPELLS_3_5_RAW,
+  ...SPELLS_6_9_RAW
+].map(unpackRawSpell);
+
+let activeSpellPopupCleanup = null;
+
+function escHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function normStr(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function fmtSigned(n) {
+  return n >= 0 ? '+' + n : String(n);
+}
+
+function calcMod(score) {
+  const n = Number(score);
+  return Math.floor(((Number.isFinite(n) ? n : 10) - 10) / 2);
+}
+
+function calcProfBonus(level) {
+  const lv = Math.max(1, Math.min(20, Math.floor(Number(level) || 1)));
+  return Math.ceil(lv / 4) + 1;
+}
+
+export function getCustomSpells() {
+  return Array.isArray(state.customSpells) ? state.customSpells : [];
+}
+
+export function getAllSpells() {
+  return [...getCustomSpells(), ...OFFICIAL_SPELLS];
+}
+
+export function getSpellById(id) {
+  if (!id) return null;
+  return (
+    getCustomSpells().find((s) => s.id === id) ||
+    OFFICIAL_SPELLS.find((s) => s.id === id) ||
+    null
+  );
+}
+
+export function detectSpellClassCode(pin) {
+  const raw = normStr(pin?.sheet?.classId || pin?.sheet?.className || '');
+  if (!raw) return '';
+  if (raw.includes('bardo') || raw.includes('bard')) return 'Ba';
+  if (raw.includes('bruxo') || raw.includes('warlock')) return 'Br';
+  if (raw.includes('clerigo') || raw.includes('cleric')) return 'Cl';
+  if (raw.includes('druida') || raw.includes('druid')) return 'Dr';
+  if (raw.includes('feiticeiro') || raw.includes('sorcerer')) return 'Fe';
+  if (raw.includes('mago') || raw.includes('wizard')) return 'Ma';
+  if (raw.includes('paladino') || raw.includes('paladin')) return 'Pa';
+  if (raw.includes('patrulheiro') || raw.includes('ranger')) return 'Pt';
+  return '';
+}
+
+export function getCasterSpellStats(pin) {
+  if (!pin) {
+    return {
+      level: 1,
+      profBonus: 2,
+      ability: 'int',
+      abilityShort: 'INT',
+      mod: 3,
+      attackBonus: 5,
+      saveDc: 13,
+      classCode: ''
+    };
+  }
+  const sheet = pin.sheet || {};
+  const level = Math.max(1, Math.min(20, Math.floor(Number(sheet.level) || 1)));
+  const profBonus = calcProfBonus(level);
+  const classCode = detectSpellClassCode(pin);
+  const abs = sheet.abilities || { int: 10, wis: 10, cha: 10 };
+
+  let ability = CLASS_SPELL_ABILITY[classCode] || '';
+  if (!ability) {
+    const candidates = ['int', 'wis', 'cha'];
+    ability = candidates.reduce((best, k) => ((Number(abs[k]) || 10) > (Number(abs[best]) || 10) ? k : best), 'int');
+  }
+  const mod = calcMod(abs[ability] ?? 10);
+  return {
+    level,
+    profBonus,
+    ability,
+    abilityShort: AB_SHORT[ability] || 'INT',
+    mod,
+    attackBonus: profBonus + mod,
+    saveDc: 8 + profBonus + mod,
+    classCode
+  };
+}
+
+// ========================================================
+// ESCALA DE FÓRMULAS (TRUQUES POR NÍVEL & CÍRCULO SUPERIOR)
+// ========================================================
+export function computeScaledSpellFormula(spell, castLevel, casterStats) {
+  const raw = String(spell?.formula || '').trim();
+  if (!raw) return { formula: '', extraNote: '' };
+
+  const baseLvl = Number(spell.level) || 0;
+  const effectiveCast = Math.max(baseLvl, Math.min(9, Number(castLevel) || baseLvl));
+  const diff = Math.max(0, effectiveCast - baseLvl);
+  const scale = String(spell.scale || '');
+  let formula = raw;
+  let extraNote = '';
+
+  // Substitui MOD pelo modificador de conjuração real
+  if (formula.includes('MOD')) {
+    const m = Number(casterStats?.mod) || 0;
+    if (m > 0) formula = formula.replace(/\+MOD/g, '+' + m).replace(/\bMOD\b/g, String(m));
+    else if (m < 0) formula = formula.replace(/\+MOD/g, String(m)).replace(/\bMOD\b/g, String(m));
+    else formula = formula.replace(/\+MOD/g, '').replace(/\bMOD\b/g, '0');
+  }
+
+  // Escala de Truques pelo nível do conjurador (5 / 11 / 17)
+  if (baseLvl === 0 && scale === 'cantrip') {
+    const lv = Number(casterStats?.level) || 1;
+    const mult = lv >= 17 ? 4 : lv >= 11 ? 3 : lv >= 5 ? 2 : 1;
+    if (mult > 1) {
+      formula = formula.replace(/^(\d+)d(\d+)/i, (_, n, d) => (Number(n) * mult) + 'd' + d);
+      extraNote = 'Nv ' + lv + ' (' + mult + '× dados)';
+    }
+  } else if (baseLvl === 0 && scale.startsWith('feixes:')) {
+    const lv = Number(casterStats?.level) || 1;
+    const beams = lv >= 17 ? 4 : lv >= 11 ? 3 : lv >= 5 ? 2 : 1;
+    extraNote = beams + (beams === 1 ? ' feixe' : ' feixes (role cada ataque)');
+  } else if (diff > 0 && scale) {
+    // Casos especiais conhecidos do PHB 2014
+    if (spell.id === 'arma-elemental') {
+      if (effectiveCast >= 7) { formula = '3d4'; extraNote = '+3 ataque / +3d4'; }
+      else if (effectiveCast >= 5) { formula = '2d4'; extraNote = '+2 ataque / +2d4'; }
+    } else if (/^\+1d4\+1\/nv/i.test(scale)) {
+      // Mísseis Mágicos: +1 dardo (1d4+1) por círculo
+      const m = formula.match(/^(\d+)d4\+(\d+)$/i);
+      if (m) {
+        const cnt = Number(m[1]) + diff;
+        const flat = Number(m[2]) + diff;
+        formula = cnt + 'd4+' + flat;
+        extraNote = cnt + ' dardos';
+      }
+    } else {
+      const everyTwo = scale.match(/^\+(\d+)d(\d+)\s+a\s+cada\s+2/i);
+      const perLvDice = scale.match(/^\+(\d+)d(\d+)/i);
+      const perLvFlat = scale.match(/^\+(\d+)\s*PV/i);
+
+      if (everyTwo) {
+        const steps = Math.floor(diff / 2);
+        if (steps > 0) {
+          const addCnt = Number(everyTwo[1]) * steps;
+          const die = everyTwo[2];
+          formula = addDiceToFormula(formula, addCnt, die);
+          extraNote = '+' + addCnt + 'd' + die;
+        }
+      } else if (perLvDice) {
+        let addCnt = Number(perLvDice[1]) * diff;
+        const die = perLvDice[2];
+        const maxMatch = scale.match(/m[áa]x\s+(\d+)d/i);
+        if (maxMatch) {
+          const baseMatch = formula.match(new RegExp('(\\d+)d' + die, 'i'));
+          const baseCnt = baseMatch ? Number(baseMatch[1]) : 0;
+          addCnt = Math.max(0, Math.min(addCnt, Number(maxMatch[1]) - baseCnt));
+        }
+        if (addCnt > 0) {
+          formula = addDiceToFormula(formula, addCnt, die);
+          extraNote = '+' + addCnt + 'd' + die;
+        }
+      } else if (perLvFlat) {
+        const addVal = Number(perLvFlat[1]) * diff;
+        if (/^\d+$/.test(formula)) {
+          formula = String(Number(formula) + addVal);
+        } else {
+          const flatMatch = formula.match(/\+(\d+)$/);
+          if (flatMatch) {
+            formula = formula.replace(/\+(\d+)$/, '+' + (Number(flatMatch[1]) + addVal));
+          } else {
+            formula += '+' + addVal;
+          }
+        }
+        extraNote = '+' + addVal + ' PV';
+      }
+    }
+  }
+
+  return { formula, extraNote };
+}
+
+function addDiceToFormula(formula, addCount, dieSides) {
+  const re = new RegExp('(\\d+)d' + dieSides + '\\b', 'i');
+  if (re.test(formula)) {
+    return formula.replace(re, (_, n) => (Number(n) + addCount) + 'd' + dieSides);
+  }
+  return formula + '+' + addCount + 'd' + dieSides;
+}
+
+function hasDiceTerm(formula) {
+  return /\d*d\d+/i.test(String(formula || ''));
+}
+
+function postSpellCardToChat({ speaker, color, label, detailText, summary, secret = false }) {
+  const text = speaker + ' conjurou ' + label + (detailText ? ' → ' + detailText : '');
+  window.dispatchEvent(
+    new CustomEvent('vtt:legacy-roll', {
+      detail: {
+        speaker,
+        color,
+        label,
+        detailText: [detailText, summary].filter(Boolean).join(' • '),
+        text,
+        secret
+      }
+    })
+  );
+}
+
+/**
+ * Executa a ação real de qualquer magia do catálogo ou grimório, integrada ao Chat 3D e alvos.
+ */
+export function castSpellFromData(spell, {
+  pin = null,
+  castLevel = null,
+  advMode = 'normal',
+  secret = false
+} = {}) {
+  if (!spell) return;
+  const stats = getCasterSpellStats(pin);
+  const speaker = pin?.name || (state.role === 'gm' ? 'Mestre' : 'Conjurador');
+  const color = pin?.color || '#a855f7';
+  const baseLvl = Number(spell.level) || 0;
+  const usedLvl = baseLvl === 0 ? 0 : Math.max(baseLvl, Math.min(9, Number(castLevel) || baseLvl));
+  const lvlTag = usedLvl === 0 ? 'Truque' : usedLvl + 'º Círculo';
+  const upcastTag = baseLvl > 0 && usedLvl > baseLvl ? ' (↑' + usedLvl + 'º)' : '';
+  const spellTitle = spell.name + upcastTag;
+
+  const { formula, extraNote } = computeScaledSpellFormula(spell, usedLvl, stats);
+  const target = getCombatTarget();
+  const targetNote = target?.pin ? 'Alvo: ' + target.pin.name + ' (CA ' + (target.pin.ac ?? 10) + ')' : '';
+  const saveNote = spell.save ? 'CD ' + stats.saveDc + ' ' + spell.save : '';
+
+  // 1. ATAQUE MÁGICO (atk)
+  if (spell.action === 'atk') {
+    const atkFormula = '1d20' + (stats.attackBonus !== 0 ? fmtSigned(stats.attackBonus) : '');
+    const dmgSuffix = [spell.damageType, saveNote, extraNote].filter(Boolean).join(' • ');
+
+    if (formula && hasDiceTerm(formula) && advMode === 'normal') {
+      rollMacroToChat(
+        speaker,
+        {
+          name: spellTitle + (dmgSuffix ? ' [' + dmgSuffix + ']' : ''),
+          formula: atkFormula,
+          damage: formula
+        },
+        { color, secret }
+      );
+    } else {
+      const atkEntry = rollD20ToChat({
+        speaker,
+        color,
+        label: spellTitle + ' (Ataque Mágico' + (targetNote ? ' • ' + targetNote : '') + ')',
+        bonus: stats.attackBonus,
+        advMode,
+        secret
+      });
+      if (formula && hasDiceTerm(formula)) {
+        const hitInfo =
+          target?.pin && atkEntry && Number.isFinite(Number(atkEntry.total))
+            ? (atkEntry.total >= (Number(target.pin.ac) || 10) ? ' • Acertou CA!' : ' • Errou CA')
+            : '';
+        setTimeout(() => {
+          rollFormulaToChat({
+            speaker,
+            color,
+            label: spellTitle + ' — Dano (' + (spell.damageType || 'Mágico') + hitInfo + ')',
+            formula,
+            secret
+          });
+        }, 120);
+      } else if (saveNote || spell.summary) {
+        postSpellCardToChat({
+          speaker,
+          color,
+          label: spellTitle + ' (' + lvlTag + ')',
+          detailText: [saveNote, spell.duration, spell.range].filter(Boolean).join(' • '),
+          summary: spell.summary,
+          secret
+        });
+      }
+    }
+    showToast('Conjurou ' + spellTitle + '!');
+    return;
+  }
+
+  // 2. TESTE DE RESISTÊNCIA (save)
+  if (spell.action === 'save') {
+    const headInfo = [saveNote, spell.damageType, extraNote].filter(Boolean).join(' • ');
+    if (formula && hasDiceTerm(formula)) {
+      rollFormulaToChat({
+        speaker,
+        color,
+        label: spellTitle + ' (' + headInfo + ')',
+        formula,
+        secret
+      });
+    } else {
+      postSpellCardToChat({
+        speaker,
+        color,
+        label: spellTitle + ' (' + lvlTag + ')',
+        detailText: [saveNote, formula ? formula + ' ' + (spell.damageType || '') : '', spell.range, spell.duration]
+          .filter(Boolean)
+          .join(' • '),
+        summary: spell.summary,
+        secret
+      });
+    }
+    showToast(spellTitle + ' — ' + (saveNote || 'Magia conjurada!'));
+    return;
+  }
+
+  // 3. CURA (heal)
+  if (spell.action === 'heal') {
+    const healLabel = spellTitle + ' — ' + (spell.damageType || 'Cura') + (extraNote ? ' (' + extraNote + ')' : '');
+    if (formula && hasDiceTerm(formula)) {
+      rollFormulaToChat({
+        speaker,
+        color,
+        label: healLabel,
+        formula,
+        secret
+      });
+    } else {
+      postSpellCardToChat({
+        speaker,
+        color,
+        label: healLabel,
+        detailText: (formula ? '+' + formula + ' PV' : 'Cura') + ' • ' + spell.range,
+        summary: spell.summary,
+        secret
+      });
+    }
+    showToast('Conjurou ' + spellTitle + '!');
+    return;
+  }
+
+  // 4. DANO AUTOMÁTICO / ROLAGEM ESPECIAL (auto)
+  if (spell.action === 'auto') {
+    const autoLabel =
+      spellTitle +
+      ' (' +
+      [spell.damageType || 'Efeito', extraNote].filter(Boolean).join(' • ') +
+      ')';
+    if (formula && hasDiceTerm(formula)) {
+      rollFormulaToChat({
+        speaker,
+        color,
+        label: autoLabel,
+        formula,
+        secret
+      });
+    } else {
+      postSpellCardToChat({
+        speaker,
+        color,
+        label: autoLabel,
+        detailText: [formula, spell.range, spell.duration].filter(Boolean).join(' • '),
+        summary: spell.summary,
+        secret
+      });
+    }
+    showToast('Conjurou ' + spellTitle + '!');
+    return;
+  }
+
+  // 5. UTILIDADE / BUFF / CONTROLE (util)
+  const metaBits = [
+    lvlTag,
+    spell.school,
+    saveNote,
+    spell.castingTime,
+    spell.range,
+    spell.duration
+  ].filter(Boolean);
+
+  postSpellCardToChat({
+    speaker,
+    color,
+    label: spellTitle,
+    detailText: metaBits.join(' • '),
+    summary: spell.summary,
+    secret
+  });
+  showToast('Conjurou ' + spellTitle + '!');
+}
+
+function addSpellToPinGrimoire(pin, sceneId, spellId) {
+  if (!pin || !spellId) return false;
+  if (!Array.isArray(pin.spells)) pin.spells = [];
+  if (pin.spells.includes(spellId)) {
+    showToast('"' + (getSpellById(spellId)?.name || 'Magia') + '" já está no grimório de ' + pin.name + '.');
+    return false;
+  }
+  pin.spells.push(spellId);
+  if (sceneId) {
+    updatePin(sceneId, pin.id, { spells: [...pin.spells] });
+  }
+  window.dispatchEvent(new CustomEvent('vtt:spells-updated', { detail: { sceneId, pinId: pin.id } }));
+  showToast('"' + (getSpellById(spellId)?.name || 'Magia') + '" adicionada ao grimório de ' + pin.name + '!');
+  return true;
+}
+
+// ========================================================
+// SIDEBAR ESQUERDA DO MESTRE
+// ========================================================
+export function bindSpellsSidebar(board) {
+  const sec = document.getElementById('sidebar-spells-section');
+  if (!sec) return;
+
+  const btnOpen = document.getElementById('btn-open-spell-catalog');
+  if (btnOpen) {
+    btnOpen.onclick = () => openSpellCatalogModal({ board });
+  }
+
+  sec.querySelectorAll('[data-spell-range]').forEach((btn) => {
+    btn.onclick = () =>
+      openSpellCatalogModal({
+        board,
+        initialLevelFilter: btn.dataset.spellRange || 'all'
+      });
+  });
+
+  const btnCustom = document.getElementById('btn-open-custom-spells');
+  if (btnCustom) {
+    btnCustom.onclick = () =>
+      openSpellCatalogModal({
+        board,
+        initialLevelFilter: 'custom'
+      });
+  }
+}
+
+export function syncSpellsSidebar() {
+  const totalEl = document.getElementById('sidebar-spells-total-count');
+  if (totalEl) totalEl.textContent = String(OFFICIAL_SPELLS.length + getCustomSpells().length);
+
+  const customEl = document.getElementById('sidebar-custom-spells-count');
+  if (customEl) customEl.textContent = String(getCustomSpells().length);
+}
+
+// ========================================================
+// POP-UP FLUTUANTE ARRASTÁVEL DO CATÁLOGO DE MAGIAS
+// ========================================================
+function getOrCreateSpellPopupRoot() {
+  let el = document.getElementById('spell-catalog-popup');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'spell-catalog-popup';
+    el.className = 'catalog-popup spell-catalog-popup hidden';
+    el.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+export function openSpellCatalogModal({
+  pin = null,
+  sceneId = null,
+  board = null,
+  initialLevelFilter = 'all',
+  initialClassFilter = 'all',
+  onAddSpell = null
+} = {}) {
+  if (activeSpellPopupCleanup) activeSpellPopupCleanup();
+  const root = getOrCreateSpellPopupRoot();
+  const isGM = state.role === 'gm';
+  const scene = getActiveScene();
+  const activeSceneId = sceneId || scene?.id || null;
+
+  const sceneChars = (scene?.pins || []).filter((p) => p.type === 'player' || p.type === 'npc');
+  let selectedCasterId =
+    pin?.id ||
+    (!isGM && state.activePlayerPinId) ||
+    (isGM && state.selectedPinId && sceneChars.some((c) => c.id === state.selectedPinId) ? state.selectedPinId : '') ||
+    '';
+
+  const getSelectedPin = () => {
+    if (pin && (!selectedCasterId || selectedCasterId === pin.id)) return pin;
+    return (getActiveScene()?.pins || []).find((p) => p.id === selectedCasterId) || null;
+  };
+
+  let levelFilter = initialLevelFilter || 'all'; // 'all' | '0'..'9' | '1-3' | '4-6' | '7-9' | 'custom'
+  let classFilter =
+    initialClassFilter && initialClassFilter !== 'all'
+      ? initialClassFilter
+      : (pin ? detectSpellClassCode(pin) || 'all' : 'all');
+  let schoolFilter = 'all';
+  let searchTerm = '';
+  let advMode = 'normal';
+  let secretCast = false;
+  let expandedSpellId = null;
+  let showCreatorForm = levelFilter === 'custom' && getCustomSpells().length === 0 && isGM;
+
+  const LEVEL_TABS = [
+    { key: 'all', label: 'Todas' },
+    { key: '0', label: 'Truq.' },
+    { key: '1', label: '1º' },
+    { key: '2', label: '2º' },
+    { key: '3', label: '3º' },
+    { key: '4', label: '4º' },
+    { key: '5', label: '5º' },
+    { key: '6', label: '6º' },
+    { key: '7', label: '7º' },
+    { key: '8', label: '8º' },
+    { key: '9', label: '9º' },
+    { key: 'custom', label: 'Criadas' }
+  ];
+
+  const casterOptsHtml =
+    '<option value="">' + (isGM ? 'Mestre / Conjuração Livre' : 'Conjuração Livre') + '</option>' +
+    sceneChars
+      .map(
+        (c) =>
+          '<option value="' + escHtml(c.id) + '"' + (c.id === selectedCasterId ? ' selected' : '') + '>' +
+          escHtml(c.name || 'Personagem') +
+          (c.sheet?.className ? ' (' + escHtml(c.sheet.className) + ' Nv ' + (c.sheet.level || 1) + ')' : '') +
+          '</option>'
+      )
+      .join('');
+
+  const classOptsHtml =
+    '<option value="all">Todas Classes</option>' +
+    Object.entries(SPELL_CLASS_MAP)
+      .map(([k, lbl]) => '<option value="' + k + '"' + (k === classFilter ? ' selected' : '') + '>' + lbl + '</option>')
+      .join('');
+
+  const schoolOptsHtml =
+    '<option value="all">Todas Escolas</option>' +
+    SPELL_SCHOOLS.map((sc) => '<option value="' + sc + '">' + sc + '</option>').join('');
+
+  root.classList.remove('minimized');
+  root.innerHTML =
+    '<div class="modal-card catalog-popup-card cat-compact spcat-card">' +
+      '<div class="pin-viewer-header player-hub-header cat-compact-header" id="spcat-drag-handle" title="Arraste para mover o Catálogo de Magias">' +
+        '<div class="cat-head-inline">' +
+          '<span class="cat-head-icon spcat-head-icon">' + SVG_SPARKLE + '</span>' +
+          '<h3>Catálogo de Magias 5e</h3>' +
+          '<span class="mini-badge" id="spcat-total-badge">361</span>' +
+        '</div>' +
+        '<div class="player-hub-win-controls">' +
+          (isGM
+            ? '<button type="button" class="btn btn-primary btn-sm pcat-head-btn" id="spcat-btn-new" title="Criar magia personalizada">' + getUiIcon('plus', 11) + '<span>Nova Magia</span></button>'
+            : '') +
+          '<button type="button" class="mini-btn" id="spcat-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 13) + '</button>' +
+          '<button type="button" class="mini-btn" id="spcat-close-top" title="Fechar">' + getUiIcon('close', 13) + '</button>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="spcat-caster-bar">' +
+        '<select id="spcat-caster-sel" class="modal-select" title="Conjurador ativo (define CD, Ataque Mágico e Grimório)">' +
+          casterOptsHtml +
+        '</select>' +
+        '<span class="mini-badge spcat-stats-pill" id="spcat-stats-pill">CD 13 • Atq +5</span>' +
+        '<div class="spcat-adv-group">' +
+          '<button type="button" class="spcat-adv-btn active" data-sp-adv="normal" title="Rolagem Normal">N</button>' +
+          '<button type="button" class="spcat-adv-btn" data-sp-adv="adv" title="Vantagem">V</button>' +
+          '<button type="button" class="spcat-adv-btn" data-sp-adv="dis" title="Desvantagem">D</button>' +
+        '</div>' +
+        (isGM
+          ? '<label class="spcat-sec-chk" title="Rolar oculto no Chat (visível só para o Mestre)"><input type="checkbox" id="spcat-secret-chk" /><span>Oculto</span></label>'
+          : '') +
+      '</div>' +
+
+      '<div class="spcat-level-tabs" id="spcat-level-tabs" role="tablist">' +
+        LEVEL_TABS.map(
+          (t) =>
+            '<button type="button" class="modal-tab' + (levelFilter === t.key ? ' active' : '') + '" data-sp-lvl="' + t.key + '">' +
+              t.label +
+            '</button>'
+        ).join('') +
+      '</div>' +
+
+      '<div class="catalog-toolbar spcat-toolbar">' +
+        '<input type="text" id="spcat-search" class="modal-input" placeholder="Buscar magia por nome, escola ou efeito..." />' +
+        '<select id="spcat-class-sel" class="modal-select">' + classOptsHtml + '</select>' +
+        '<select id="spcat-school-sel" class="modal-select">' + schoolOptsHtml + '</select>' +
+      '</div>' +
+
+      '<div class="modal-scroll-body catalog-scroll-body">' +
+        '<div id="spcat-creator-panel" class="pcat-inline-panel hidden"></div>' +
+        '<div id="spcat-list" class="spcat-grid"></div>' +
+      '</div>' +
+
+      '<div class="modal-actions modal-actions-spread cat-compact-footer">' +
+        '<span class="hint-text" id="spcat-count-hint"></span>' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="spcat-close-btn">Fechar</button>' +
+      '</div>' +
+    '</div>';
+
+  root.classList.remove('hidden');
+  root.setAttribute('aria-hidden', 'false');
+
+  const casterSel = document.getElementById('spcat-caster-sel');
+  const statsPill = document.getElementById('spcat-stats-pill');
+  const totalBadge = document.getElementById('spcat-total-badge');
+  const levelTabsEl = document.getElementById('spcat-level-tabs');
+  const searchInp = document.getElementById('spcat-search');
+  const classSel = document.getElementById('spcat-class-sel');
+  const schoolSel = document.getElementById('spcat-school-sel');
+  const creatorPanel = document.getElementById('spcat-creator-panel');
+  const listEl = document.getElementById('spcat-list');
+  const countHint = document.getElementById('spcat-count-hint');
+
+  const syncCasterStatsBadge = () => {
+    const p = getSelectedPin();
+    const st = getCasterSpellStats(p);
+    statsPill.textContent = 'CD ' + st.saveDc + ' • Atq ' + fmtSigned(st.attackBonus) + ' (' + st.abilityShort + ')';
+  };
+
+  const renderCreator = () => {
+    if (!showCreatorForm || !isGM) {
+      creatorPanel.classList.add('hidden');
+      creatorPanel.innerHTML = '';
+      return;
+    }
+    creatorPanel.classList.remove('hidden');
+    creatorPanel.innerHTML =
+      '<div class="dnd-card pcat-panel-box">' +
+        '<div class="dnd-card-title dnd-title-spread">' +
+          '<span>Criar Nova Magia (Mestre)</span>' +
+          '<button type="button" class="mini-btn" id="spcr-close">' + getUiIcon('close', 11) + '</button>' +
+        '</div>' +
+        '<div class="spcr-grid">' +
+          '<label class="field"><span>Nome da Magia</span><input class="modal-input" id="spcr-name" type="text" placeholder="Ex.: Raio Solar Arcano" /></label>' +
+          '<label class="field"><span>Círculo</span><select class="modal-select" id="spcr-lvl">' +
+            '<option value="0">Truque (0)</option>' +
+            [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => '<option value="' + n + '">' + n + 'º Círculo</option>').join('') +
+          '</select></label>' +
+          '<label class="field"><span>Escola</span><select class="modal-select" id="spcr-school">' +
+            SPELL_SCHOOLS.map((s) => '<option value="' + s + '">' + s + '</option>').join('') +
+          '</select></label>' +
+          '<label class="field"><span>Tipo de Ação</span><select class="modal-select" id="spcr-action">' +
+            '<option value="atk">Ataque Mágico</option>' +
+            '<option value="save">Teste de Resistência</option>' +
+            '<option value="heal">Cura</option>' +
+            '<option value="auto">Dano / Dado Automático</option>' +
+            '<option value="util">Utilidade / Efeito</option>' +
+          '</select></label>' +
+          '<label class="field"><span>Salvaguarda</span><select class="modal-select" id="spcr-save">' +
+            '<option value="">Nenhuma</option><option value="FOR">FOR</option><option value="DES">DES</option><option value="CON">CON</option><option value="INT">INT</option><option value="SAB">SAB</option><option value="CAR">CAR</option>' +
+          '</select></label>' +
+          '<label class="field"><span>Fórmula (opcional)</span><input class="modal-input" id="spcr-formula" type="text" placeholder="Ex.: 3d8 ou 1d8+MOD" /></label>' +
+          '<label class="field"><span>Tipo Dano / Efeito</span><input class="modal-input" id="spcr-dmgtype" type="text" placeholder="Ex.: Fogo, Cura" /></label>' +
+          '<label class="field"><span>Escala (opcional)</span><input class="modal-input" id="spcr-scale" type="text" placeholder="Ex.: +1d6/nv ou cantrip" /></label>' +
+          '<label class="field"><span>Tempo</span><input class="modal-input" id="spcr-time" type="text" value="1 ação" /></label>' +
+          '<label class="field"><span>Alcance</span><input class="modal-input" id="spcr-range" type="text" value="18m" /></label>' +
+          '<label class="field"><span>Duração</span><input class="modal-input" id="spcr-dur" type="text" value="Instantânea" /></label>' +
+          '<label class="field"><span>Componentes</span><input class="modal-input" id="spcr-comp" type="text" value="V, S" /></label>' +
+        '</div>' +
+        '<div class="pcat-inline-row">' +
+          '<input class="modal-input" id="spcr-summary" type="text" placeholder="Descrição / regras resumidas da magia..." style="flex:1;" />' +
+          '<button type="button" class="btn btn-primary btn-sm" id="spcr-save-btn">Salvar Magia</button>' +
+        '</div>' +
+      '</div>';
+
+    document.getElementById('spcr-close').onclick = () => {
+      showCreatorForm = false;
+      renderCreator();
+    };
+    document.getElementById('spcr-save-btn').onclick = () => {
+      const name = document.getElementById('spcr-name').value.trim();
+      if (!name) {
+        showToast('Digite o nome da magia.', 'error');
+        return;
+      }
+      const created = {
+        id: 'cspell_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        name,
+        level: Math.max(0, Math.min(9, Number(document.getElementById('spcr-lvl').value) || 0)),
+        school: document.getElementById('spcr-school').value || 'Evocação',
+        classes: Object.keys(SPELL_CLASS_MAP),
+        castingTime: document.getElementById('spcr-time').value.trim() || '1 ação',
+        range: document.getElementById('spcr-range').value.trim() || '18m',
+        components: document.getElementById('spcr-comp').value.trim() || 'V, S',
+        duration: document.getElementById('spcr-dur').value.trim() || 'Instantânea',
+        action: document.getElementById('spcr-action').value || 'util',
+        save: document.getElementById('spcr-save').value || '',
+        formula: document.getElementById('spcr-formula').value.trim(),
+        damageType: document.getElementById('spcr-dmgtype').value.trim(),
+        scale: document.getElementById('spcr-scale').value.trim(),
+        summary: document.getElementById('spcr-summary').value.trim() || 'Magia personalizada do Mestre.',
+        ritual: false,
+        emitsLight: false,
+        concentration: /^conc/i.test(document.getElementById('spcr-dur').value.trim()),
+        isCustom: true
+      };
+      addCustomSpell(created);
+      showCreatorForm = false;
+      levelFilter = 'custom';
+      syncTabsAndRender();
+      showToast('Magia "' + name + '" salva em Magias Criadas!');
+    };
+    document.getElementById('spcr-name').focus();
+  };
+
+  const renderList = () => {
+    const all = getAllSpells();
+    totalBadge.textContent = String(all.length);
+    const activePin = getSelectedPin();
+    const stats = getCasterSpellStats(activePin);
+    const q = normStr(searchTerm);
+
+    const filtered = all.filter((sp) => {
+      if (levelFilter === 'custom') {
+        if (!sp.isCustom) return false;
+      } else if (levelFilter === '1-3') {
+        if (sp.level < 1 || sp.level > 3) return false;
+      } else if (levelFilter === '4-6') {
+        if (sp.level < 4 || sp.level > 6) return false;
+      } else if (levelFilter === '7-9') {
+        if (sp.level < 7 || sp.level > 9) return false;
+      } else if (levelFilter !== 'all') {
+        if (sp.level !== Number(levelFilter)) return false;
+      }
+
+      if (classFilter !== 'all' && !sp.isCustom && !sp.classes.includes(classFilter)) {
+        return false;
+      }
+      if (schoolFilter !== 'all' && sp.school !== schoolFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = normStr(
+          sp.name + ' ' + sp.school + ' ' + sp.damageType + ' ' + sp.summary + ' ' + sp.save
+        );
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    filtered.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, 'pt-BR'));
+
+    countHint.textContent =
+      filtered.length + (filtered.length === 1 ? ' magia encontrada' : ' magias encontradas');
+    listEl.innerHTML = '';
+
+    if (!filtered.length) {
+      listEl.innerHTML =
+        '<p class="hint-text" style="grid-column:1/-1;margin:8px 2px;">' +
+        (levelFilter === 'custom'
+          ? 'Nenhuma magia criada ainda. Clique em <strong>+ Nova Magia</strong> acima para adicionar.'
+          : 'Nenhuma magia encontrada para este filtro.') +
+        '</p>';
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+
+    filtered.forEach((sp) => {
+      const isExpanded = expandedSpellId === sp.id;
+      const inGrimoire = Boolean(activePin && Array.isArray(activePin.spells) && activePin.spells.includes(sp.id));
+      const { formula: baseFormula } = computeScaledSpellFormula(sp, sp.level, stats);
+
+      const actionTag =
+        sp.action === 'atk'
+          ? 'Atq ' + fmtSigned(stats.attackBonus) + (baseFormula ? ' • ' + baseFormula : '')
+          : sp.action === 'save'
+          ? 'CD ' + stats.saveDc + ' ' + (sp.save || '') + (baseFormula ? ' • ' + baseFormula : '')
+          : sp.action === 'heal'
+          ? 'Cura ' + (baseFormula || 'Total')
+          : sp.action === 'auto'
+          ? (baseFormula || 'Auto')
+          : 'Efeito';
+
+      const card = document.createElement('div');
+      card.className = 'catalog-item-card spcat-item-card' + (isExpanded ? ' is-expanded' : '');
+
+      let upcastSelectHtml = '';
+      if (isExpanded && sp.level > 0 && sp.level < 9) {
+        const opts = [];
+        for (let lv = sp.level; lv <= 9; lv++) {
+          opts.push('<option value="' + lv + '">' + lv + 'º Círculo' + (lv === sp.level ? ' (Base)' : '') + '</option>');
+        }
+        upcastSelectHtml =
+          '<label class="spcat-upcast-row">' +
+            '<span>Conjurar no:</span>' +
+            '<select class="modal-select spcat-upcast-sel">' + opts.join('') + '</select>' +
+          '</label>';
+      }
+
+      const classesText = sp.classes.map((c) => SPELL_CLASS_MAP[c] || c).join(', ');
+
+      card.innerHTML =
+        '<div class="spcat-card-top">' +
+          '<div class="spcat-card-info">' +
+            '<div class="catalog-item-head">' +
+              '<strong class="catalog-item-name"></strong>' +
+              '<span class="spcat-lvl-pill">' + (sp.level === 0 ? 'Truque' : sp.level + 'º') + '</span>' +
+              (sp.concentration ? '<span class="spcat-flag-pill" title="Requer Concentração">C</span>' : '') +
+              (sp.ritual ? '<span class="spcat-flag-pill is-ritual" title="Ritual">R</span>' : '') +
+              (sp.emitsLight ? '<span class="spcat-flag-pill is-light" title="Emite Luz">☀</span>' : '') +
+            '</div>' +
+            '<div class="catalog-item-stats">' +
+              '<span class="cat-stat-pill">' + escHtml(sp.school) + '</span>' +
+              '<span class="cat-stat-pill spcat-act-pill is-' + escHtml(sp.action) + '">' + escHtml(actionTag) + '</span>' +
+              '<span class="cat-stat-pill">' + escHtml(sp.castingTime) + ' • ' + escHtml(sp.range) + '</span>' +
+            '</div>' +
+            '<p class="catalog-item-props spcat-summary"></p>' +
+          '</div>' +
+          '<div class="spcat-card-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm spcat-cast-btn" title="Conjurar magia (rola no Chat 3D)">' +
+              SVG_CAST + '<span>Conjurar</span>' +
+            '</button>' +
+            (activePin || onAddSpell
+              ? '<button type="button" class="mini-btn spcat-add-btn' + (inGrimoire ? ' is-in-grim' : '') + '" title="' +
+                  (inGrimoire ? 'Já está no grimório' : 'Adicionar ao grimório do personagem') + '">' +
+                  (inGrimoire ? '✓' : getUiIcon('plus', 11)) +
+                '</button>'
+              : '') +
+            (sp.isCustom && isGM
+              ? '<button type="button" class="mini-btn spcat-del-btn" title="Excluir magia criada">' + getUiIcon('trash', 11) + '</button>'
+              : '') +
+          '</div>' +
+        '</div>' +
+        (isExpanded
+          ? '<div class="spcat-details">' +
+              '<div class="spcat-detail-meta">' +
+                '<span><strong>Duração:</strong> ' + escHtml(sp.duration) + '</span>' +
+                '<span><strong>Comp.:</strong> ' + escHtml(sp.components) + '</span>' +
+                (sp.damageType ? '<span><strong>Tipo:</strong> ' + escHtml(sp.damageType) + '</span>' : '') +
+                (sp.scale ? '<span><strong>Círculo Superior:</strong> ' + escHtml(sp.scale) + '</span>' : '') +
+              '</div>' +
+              '<p class="spcat-detail-classes"><strong>Classes:</strong> ' + escHtml(classesText) + '</p>' +
+              upcastSelectHtml +
+            '</div>'
+          : '');
+
+      const nameEl = card.querySelector('.catalog-item-name');
+      nameEl.textContent = sp.name;
+      nameEl.title = sp.name;
+
+      const sumEl = card.querySelector('.spcat-summary');
+      sumEl.textContent = sp.summary;
+
+      // Clicar na área de texto expande / recolhe detalhes completos e opção de Círculo Superior
+      card.querySelector('.spcat-card-info').onclick = () => {
+        expandedSpellId = expandedSpellId === sp.id ? null : sp.id;
+        renderList();
+      };
+
+      card.querySelector('.spcat-cast-btn').onclick = (e) => {
+        e.stopPropagation();
+        const upSel = card.querySelector('.spcat-upcast-sel');
+        const castLvl = upSel ? Number(upSel.value) : sp.level;
+        castSpellFromData(sp, {
+          pin: getSelectedPin(),
+          castLevel: castLvl,
+          advMode,
+          secret: isGM && secretCast
+        });
+      };
+
+      const addBtn = card.querySelector('.spcat-add-btn');
+      if (addBtn) {
+        addBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (typeof onAddSpell === 'function') {
+            onAddSpell(sp);
+            renderList();
+            return;
+          }
+          const targetPin = getSelectedPin();
+          if (targetPin) {
+            addSpellToPinGrimoire(targetPin, activeSceneId, sp.id);
+            renderList();
+          }
+        };
+      }
+
+      const delBtn = card.querySelector('.spcat-del-btn');
+      if (delBtn) {
+        delBtn.onclick = async (e) => {
+          e.stopPropagation();
+          const ok = await showModalConfirm({
+            title: 'Excluir Magia Criada',
+            message: 'Remover "' + sp.name + '" das Magias Criadas?',
+            confirmText: 'Excluir'
+          });
+          if (ok) {
+            removeCustomSpell(sp.id);
+            renderList();
+          }
+        };
+      }
+
+      frag.appendChild(card);
+    });
+
+    listEl.appendChild(frag);
+  };
+
+  const syncTabsAndRender = () => {
+    levelTabsEl.querySelectorAll('[data-sp-lvl]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.spLvl === levelFilter);
+    });
+    syncCasterStatsBadge();
+    renderCreator();
+    renderList();
+  };
+
+  levelTabsEl.querySelectorAll('[data-sp-lvl]').forEach((btn) => {
+    btn.onclick = () => {
+      levelFilter = btn.dataset.spLvl;
+      if (levelFilter !== 'custom') showCreatorForm = false;
+      syncTabsAndRender();
+    };
+  });
+
+  casterSel.onchange = () => {
+    selectedCasterId = casterSel.value;
+    syncCasterStatsBadge();
+    renderList();
+  };
+
+  classSel.onchange = () => {
+    classFilter = classSel.value;
+    renderList();
+  };
+
+  schoolSel.onchange = () => {
+    schoolFilter = schoolSel.value;
+    renderList();
+  };
+
+  searchInp.oninput = () => {
+    searchTerm = searchInp.value;
+    renderList();
+  };
+
+  root.querySelectorAll('[data-sp-adv]').forEach((btn) => {
+    btn.onclick = () => {
+      advMode = btn.dataset.spAdv || 'normal';
+      root.querySelectorAll('[data-sp-adv]').forEach((b) => b.classList.toggle('active', b === btn));
+    };
+  });
+
+  const secChk = document.getElementById('spcat-secret-chk');
+  if (secChk) {
+    secChk.onchange = () => {
+      secretCast = secChk.checked;
+    };
+  }
+
+  const newBtn = document.getElementById('spcat-btn-new');
+  if (newBtn) {
+    newBtn.onclick = () => {
+      showCreatorForm = !showCreatorForm;
+      renderCreator();
+    };
+  }
+
+  syncTabsAndRender();
+
+  // Posição inicial e arraste
+  const isSmall = window.innerWidth <= 640;
+  const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 660, window.innerWidth - 20);
+  root.style.left = Math.max(8, Math.round((window.innerWidth - popW) / 2)) + 'px';
+  root.style.top = '64px';
+
+  const dragHandle = document.getElementById('spcat-drag-handle');
+  let dragging = false;
+  let dragOffX = 0;
+  let dragOffY = 0;
+
+  dragHandle.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button') || e.target.closest('input') || e.target.closest('select')) return;
+    dragging = true;
+    const rect = root.getBoundingClientRect();
+    dragOffX = e.clientX - rect.left;
+    dragOffY = e.clientY - rect.top;
+    dragHandle.setPointerCapture?.(e.pointerId);
+  });
+  dragHandle.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const maxL = Math.max(8, window.innerWidth - root.offsetWidth - 8);
+    const maxT = Math.max(60, window.innerHeight - 64);
+    root.style.left = Math.max(8, Math.min(maxL, Math.round(e.clientX - dragOffX))) + 'px';
+    root.style.top = Math.max(60, Math.min(maxT, Math.round(e.clientY - dragOffY))) + 'px';
+  });
+  const endDrag = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    dragHandle.releasePointerCapture?.(e.pointerId);
+  };
+  dragHandle.addEventListener('pointerup', endDrag);
+  dragHandle.addEventListener('pointercancel', endDrag);
+
+  const minBtn = document.getElementById('spcat-minimize');
+  minBtn.onclick = () => {
+    const minimized = root.classList.toggle('minimized');
+    minBtn.innerHTML = getUiIcon(minimized ? 'plus' : 'minus', 13);
+  };
+
+  const close = () => {
+    root.classList.add('hidden');
+    root.classList.remove('minimized');
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = '';
+    if (activeSpellPopupCleanup === close) activeSpellPopupCleanup = null;
+  };
+  activeSpellPopupCleanup = close;
+
+  document.getElementById('spcat-close-btn').onclick = close;
+  document.getElementById('spcat-close-top').onclick = close;
+}
+// FIM DO SPELLS.JS
