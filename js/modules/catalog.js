@@ -1,15 +1,18 @@
 /**
- * Catálogo Oficial Completo D&D 5e (2014) + Itens Criados pelo Mestre
- * + Regras rígidas de Espaços do Corpo Humano, 1 Mão / 2 Mãos e Ataques Automáticos no Chat 3D.
- * Abre em pop-up flutuante arrastável sem travar a tela atrás.
+ * Catálogo Oficial Completo D&D 5e (2014) + Itens Criados pelo Mestre + Imagens (.png transparente)
+ * + Regras rígidas de Espaços do Corpo Humano, 1 Mão / 2 Mãos, Ataques no Chat 3D
+ * + Renderização de Esferas de Armas Equipadas ao redor do Token no tabuleiro.
  */
 
 import {
   state,
   getActiveScene,
   addCustomCatalogItem,
-  removeCustomCatalogItem
+  removeCustomCatalogItem,
+  setCatalogItemImage
 } from '../core/state.js';
+import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
+import { formatBytes } from '../core/media.js';
 import { getUiIcon } from './icons.js';
 import { showToast, showModalConfirm } from './ui.js';
 import { rollMacroToChat, rollFormulaToChat } from './chat.js';
@@ -51,13 +54,20 @@ const SLOT_TYPE_LABELS = {
   bag: 'Mochila'
 };
 
+const TOKEN_SIZE_MULT = {
+  tiny: 0.5,
+  small: 1,
+  medium: 1,
+  large: 2,
+  huge: 3,
+  gargantuan: 4
+};
+
 /**
  * Catálogo Completo D&D 5e (2014) — Livro do Jogador / SRD.
  */
 export const DND_CATALOG_ITEMS = [
-  // ========================================================
   // ARMAS SIMPLES CORPO-A-CORPO (10)
-  // ========================================================
   { id: 'w_adaga', name: 'Adaga', category: 'weapon', subcat: 'Simples Corpo-a-Corpo', slotType: 'hand', hands: 1, damage: '1d4', damageType: 'Perfurante', attackAbility: 'finesse', weight: 0.5, cost: '2 PO', props: 'Acuidade, Leve, Arremesso (6/18m)' },
   { id: 'w_azagaia', name: 'Azagaia', category: 'weapon', subcat: 'Simples Corpo-a-Corpo', slotType: 'hand', hands: 1, damage: '1d6', damageType: 'Perfurante', attackAbility: 'str', weight: 1, cost: '5 PP', props: 'Arremesso (9/36m)' },
   { id: 'w_bordao', name: 'Bordão', category: 'weapon', subcat: 'Simples Corpo-a-Corpo', slotType: 'hand', hands: 1, versatile: '1d8', damage: '1d6', damageType: 'Concussão', attackAbility: 'str', weight: 2, cost: '2 PP', props: 'Versátil (1d8 com 2 mãos)' },
@@ -69,17 +79,13 @@ export const DND_CATALOG_ITEMS = [
   { id: 'w_machadinha', name: 'Machadinha', category: 'weapon', subcat: 'Simples Corpo-a-Corpo', slotType: 'hand', hands: 1, damage: '1d6', damageType: 'Cortante', attackAbility: 'str', weight: 1, cost: '5 PO', props: 'Leve, Arremesso (6/18m)' },
   { id: 'w_martelo_leve', name: 'Martelo Leve', category: 'weapon', subcat: 'Simples Corpo-a-Corpo', slotType: 'hand', hands: 1, damage: '1d4', damageType: 'Concussão', attackAbility: 'str', weight: 1, cost: '2 PO', props: 'Leve, Arremesso (6/18m)' },
 
-  // ========================================================
   // ARMAS SIMPLES À DISTÂNCIA (4)
-  // ========================================================
   { id: 'w_arco_curto', name: 'Arco Curto', category: 'weapon', subcat: 'Simples à Distância', slotType: 'hand', hands: 2, damage: '1d6', damageType: 'Perfurante', attackAbility: 'dex', weight: 1, cost: '25 PO', props: 'Munição (24/96m), Duas Mãos' },
   { id: 'w_besta_leve', name: 'Besta Leve', category: 'weapon', subcat: 'Simples à Distância', slotType: 'hand', hands: 2, damage: '1d8', damageType: 'Perfurante', attackAbility: 'dex', weight: 2.5, cost: '25 PO', props: 'Munição (24/96m), Recarga, Duas Mãos' },
   { id: 'w_dardo', name: 'Dardo', category: 'weapon', subcat: 'Simples à Distância', slotType: 'hand', hands: 1, damage: '1d4', damageType: 'Perfurante', attackAbility: 'finesse', weight: 0.1, cost: '5 PC', props: 'Acuidade, Arremesso (6/18m)' },
   { id: 'w_funda', name: 'Funda', category: 'weapon', subcat: 'Simples à Distância', slotType: 'hand', hands: 1, damage: '1d4', damageType: 'Concussão', attackAbility: 'dex', weight: 0, cost: '1 PP', props: 'Munição (9/36m)' },
 
-  // ========================================================
   // ARMAS MARCIAIS CORPO-A-CORPO (18)
-  // ========================================================
   { id: 'w_alabarda', name: 'Alabarda', category: 'weapon', subcat: 'Marcial Corpo-a-Corpo', slotType: 'hand', hands: 2, damage: '1d10', damageType: 'Cortante', attackAbility: 'str', weight: 3, cost: '20 PO', props: 'Pesada, Alcance, Duas Mãos' },
   { id: 'w_chicote', name: 'Chicote', category: 'weapon', subcat: 'Marcial Corpo-a-Corpo', slotType: 'hand', hands: 1, damage: '1d4', damageType: 'Cortante', attackAbility: 'finesse', weight: 1.5, cost: '2 PO', props: 'Acuidade, Alcance' },
   { id: 'w_cimitarra', name: 'Cimitarra', category: 'weapon', subcat: 'Marcial Corpo-a-Corpo', slotType: 'hand', hands: 1, damage: '1d6', damageType: 'Cortante', attackAbility: 'finesse', weight: 1.5, cost: '25 PO', props: 'Acuidade, Leve' },
@@ -99,18 +105,14 @@ export const DND_CATALOG_ITEMS = [
   { id: 'w_rapieira', name: 'Rapieira', category: 'weapon', subcat: 'Marcial Corpo-a-Corpo', slotType: 'hand', hands: 1, damage: '1d8', damageType: 'Perfurante', attackAbility: 'finesse', weight: 1, cost: '25 PO', props: 'Acuidade' },
   { id: 'w_tridente', name: 'Tridente', category: 'weapon', subcat: 'Marcial Corpo-a-Corpo', slotType: 'hand', hands: 1, versatile: '1d8', damage: '1d6', damageType: 'Perfurante', attackAbility: 'str', weight: 2, cost: '5 PO', props: 'Arremesso (6/18m), Versátil (1d8)' },
 
-  // ========================================================
   // ARMAS MARCIAIS À DISTÂNCIA (5)
-  // ========================================================
   { id: 'w_arco_longo', name: 'Arco Longo', category: 'weapon', subcat: 'Marcial à Distância', slotType: 'hand', hands: 2, damage: '1d8', damageType: 'Perfurante', attackAbility: 'dex', weight: 1, cost: '50 PO', props: 'Munição (45/180m), Pesada, Duas Mãos' },
   { id: 'w_besta_mao', name: 'Besta de Mão', category: 'weapon', subcat: 'Marcial à Distância', slotType: 'hand', hands: 1, damage: '1d6', damageType: 'Perfurante', attackAbility: 'dex', weight: 1.5, cost: '75 PO', props: 'Munição (9/36m), Leve, Recarga' },
   { id: 'w_besta_pesada', name: 'Besta Pesada', category: 'weapon', subcat: 'Marcial à Distância', slotType: 'hand', hands: 2, damage: '1d10', damageType: 'Perfurante', attackAbility: 'dex', weight: 9, cost: '50 PO', props: 'Munição (30/120m), Pesada, Recarga, Duas Mãos' },
   { id: 'w_rede', name: 'Rede', category: 'weapon', subcat: 'Marcial à Distância', slotType: 'hand', hands: 1, damage: '', damageType: 'Contenção', attackAbility: 'dex', weight: 1.5, cost: '1 PO', props: 'Especial (contém criatura), Arremesso (1,5/4,5m)' },
   { id: 'w_zarabatana', name: 'Zarabatana', category: 'weapon', subcat: 'Marcial à Distância', slotType: 'hand', hands: 1, damage: '1', damageType: 'Perfurante', attackAbility: 'dex', weight: 0.5, cost: '10 PO', props: 'Munição (7,5/30m), Recarga' },
 
-  // ========================================================
   // ESCUDOS & ARMADURAS (D&D 5e 2014)
-  // ========================================================
   { id: 's_escudo', name: 'Escudo', category: 'armor', subcat: 'Escudo', slotType: 'hand', hands: 1, acBonus: 2, armorType: 'shield', weight: 3, cost: '10 PO', props: '+2 na CA • Ocupa 1 mão (somente 1 escudo ativo)' },
   { id: 's_escudo_madeira', name: 'Escudo de Madeira', category: 'armor', subcat: 'Escudo', slotType: 'hand', hands: 1, acBonus: 2, armorType: 'shield', weight: 3, cost: '10 PO', props: '+2 na CA • Ocupa 1 mão • Ideal para Druidas' },
   { id: 's_escudo_aco', name: 'Escudo de Aço', category: 'armor', subcat: 'Escudo', slotType: 'hand', hands: 1, acBonus: 2, armorType: 'shield', weight: 3, cost: '10 PO', props: '+2 na CA • Ocupa 1 mão • Brasão / Emblema' },
@@ -128,9 +130,7 @@ export const DND_CATALOG_ITEMS = [
   { id: 'a_cota_talas', name: 'Cota de Talas', category: 'armor', subcat: 'Armadura Pesada', slotType: 'body', acBase: 17, armorType: 'heavy', weight: 30, cost: '200 PO', props: 'CA 17 • FOR 15 • Desv. Furtividade' },
   { id: 'a_placas', name: 'Armadura de Placas', category: 'armor', subcat: 'Armadura Pesada', slotType: 'body', acBase: 18, armorType: 'heavy', weight: 32.5, cost: '1.500 PO', props: 'CA 18 • FOR 15 • Desv. Furtividade' },
 
-  // ========================================================
-  // VESTUÁRIO, CABEÇA, PERNAS & ACESSÓRIOS (INCLUINDO FOCOS)
-  // ========================================================
+  // VESTUÁRIO, CABEÇA, PERNAS & ACESSÓRIOS
   { id: 'v_roupas_comuns', name: 'Roupas Comuns', category: 'wearable', subcat: 'Roupa', slotType: 'clothes', weight: 1.5, cost: '5 PP', props: 'Vestimenta básica do dia a dia' },
   { id: 'v_roupas_viajante', name: 'Roupas de Viajante', category: 'wearable', subcat: 'Roupa', slotType: 'clothes', weight: 2, cost: '2 PO', props: 'Resistente para estradas e clima adverso' },
   { id: 'v_roupas_finas', name: 'Roupas Finas', category: 'wearable', subcat: 'Roupa', slotType: 'clothes', weight: 3, cost: '15 PO', props: 'Traje nobre para bailes e cortes' },
@@ -163,9 +163,7 @@ export const DND_CATALOG_ITEMS = [
   { id: 'v_simbolo_emblema', name: 'Símbolo Sagrado: Emblema', category: 'wearable', subcat: 'Acessório', slotType: 'accessory', weight: 0, cost: '5 PO', props: 'Foco divino gravado em escudo ou armadura' },
   { id: 'v_simbolo_relicario', name: 'Símbolo Sagrado: Relicário', category: 'wearable', subcat: 'Acessório', slotType: 'accessory', weight: 1, cost: '5 PO', props: 'Foco divino contendo relíquia sagrada' },
 
-  // ========================================================
-  // CONSUMÍVEIS & ITENS ARREMESSÁVEIS
-  // ========================================================
+  // CONSUMÍVEIS & ARREMESSÁVEIS
   { id: 'g_pocao_cura', name: 'Poção de Cura', category: 'gear', subcat: 'Consumível', slotType: 'bag', damage: '2d4+2', damageType: 'Cura', attackAbility: 'none', weight: 0.25, cost: '50 PO', props: 'Recupera 2d4+2 PV ao beber' },
   { id: 'g_antidoto', name: 'Antídoto (Frasco)', category: 'gear', subcat: 'Consumível', slotType: 'bag', weight: 0.1, cost: '50 PO', props: 'Vantagem em salvaguardas contra veneno por 1h' },
   { id: 'g_veneno_basico', name: 'Veneno Básico (Frasco)', category: 'gear', subcat: 'Consumível', slotType: 'bag', damage: '1d4', damageType: 'Veneno', attackAbility: 'none', weight: 0, cost: '100 PO', props: 'Aplica em 1 arma ou 3 munições • CD 10 CON ou +1d4 veneno' },
@@ -174,17 +172,13 @@ export const DND_CATALOG_ITEMS = [
   { id: 'g_acido', name: 'Ácido (Frasco)', category: 'gear', subcat: 'Consumível', slotType: 'hand', hands: 1, damage: '2d6', damageType: 'Ácido', attackAbility: 'dex', weight: 0.5, cost: '25 PO', props: 'Arremesso (6m)' },
   { id: 'g_oleo', name: 'Óleo (Frasco)', category: 'gear', subcat: 'Consumível', slotType: 'hand', hands: 1, damage: '5', damageType: 'Fogo', attackAbility: 'dex', weight: 0.5, cost: '1 PP', props: 'Arremesso (6m) • +5 de dano de fogo por 2 rodadas' },
 
-  // ========================================================
   // MUNIÇÕES
-  // ========================================================
   { id: 'g_flechas', name: 'Flechas (20)', category: 'gear', subcat: 'Munição', slotType: 'bag', weight: 0.5, cost: '1 PO', props: 'Munição para Arcos' },
   { id: 'g_virotes', name: 'Virotes de Besta (20)', category: 'gear', subcat: 'Munição', slotType: 'bag', weight: 0.75, cost: '1 PO', props: 'Munição para Bestas' },
   { id: 'g_balas_funda', name: 'Balas de Funda (20)', category: 'gear', subcat: 'Munição', slotType: 'bag', weight: 0.75, cost: '4 PC', props: 'Munição para Funda' },
   { id: 'g_agulhas', name: 'Agulhas de Zarabatana (50)', category: 'gear', subcat: 'Munição', slotType: 'bag', weight: 0.5, cost: '1 PO', props: 'Munição para Zarabatana' },
 
-  // ========================================================
-  // EQUIPAMENTOS DE AVENTURA (PHB p. 150 COMPLETO)
-  // ========================================================
+  // EQUIPAMENTOS DE AVENTURA
   { id: 'g_abaco', name: 'Ábaco', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 1, cost: '2 PO', props: 'Instrumento de cálculo comercial' },
   { id: 'g_algemas', name: 'Algemas', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 3, cost: '2 PO', props: 'CD 20 DES para escapar ou FOR para quebrar' },
   { id: 'g_aljava', name: 'Aljava', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 0.5, cost: '1 PO', props: 'Armazena até 20 flechas' },
@@ -240,9 +234,7 @@ export const DND_CATALOG_ITEMS = [
   { id: 'g_vara_3m', name: 'Vara de Madeira (3 metros)', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 2, weight: 3.5, cost: '5 PC', props: 'Testar armadilhas e pisos à distância (2 mãos)' },
   { id: 'g_vela', name: 'Velas (5 unidades)', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 0, cost: '5 PC', props: 'Luz plena 1,5m + penumbra 1,5m por 1h cada' },
 
-  // ========================================================
-  // KITS, FERRAMENTAS & INSTRUMENTOS (PHB p. 154)
-  // ========================================================
+  // KITS, FERRAMENTAS & INSTRUMENTOS
   { id: 't_curandeiro', name: 'Kit de Curandeiro', category: 'gear', subcat: 'Kit / Ferramenta', slotType: 'bag', weight: 1.5, cost: '5 PO', props: '10 usos • Estabiliza criatura com 0 PV sem teste' },
   { id: 't_escalada', name: 'Kit de Escalada', category: 'gear', subcat: 'Kit / Ferramenta', slotType: 'bag', weight: 6, cost: '25 PO', props: 'Pítons, arreio, luvas e botas com travas' },
   { id: 't_ladrao', name: 'Ferramentas de Ladrão', category: 'gear', subcat: 'Kit / Ferramenta', slotType: 'bag', weight: 0.5, cost: '25 PO', props: 'Gazuas, lima e espelho para fechaduras e armadilhas' },
@@ -257,9 +249,7 @@ export const DND_CATALOG_ITEMS = [
   { id: 't_instrumento_alaude', name: 'Instrumento Musical (Alaúde / Flauta)', category: 'gear', subcat: 'Kit / Ferramenta', slotType: 'bag', weight: 1, cost: '35 PO', props: 'Foco de conjuração de Bardo e apresentações' },
   { id: 't_jogos', name: 'Conjunto de Jogos (Dados / Baralho)', category: 'gear', subcat: 'Kit / Ferramenta', slotType: 'bag', weight: 0.2, cost: '1 PP', props: 'Jogos de taverna e apostas' },
 
-  // ========================================================
-  // TODOS OS 7 PACOTES DE EQUIPAMENTO (PHB p. 151)
-  // ========================================================
+  // TODOS OS 7 PACOTES DE EQUIPAMENTO
   { id: 'p_artista', name: 'Pacote de Artista', category: 'gear', subcat: 'Pacote', slotType: 'bag', weight: 19, cost: '40 PO', props: 'Mochila, saco de dormir, 2 fantasias, 5 velas, 5 rações, cantil, kit de disfarce' },
   { id: 'p_assaltante', name: 'Pacote de Assaltante', category: 'gear', subcat: 'Pacote', slotType: 'bag', weight: 23, cost: '16 PO', props: 'Mochila, 1.000 esferas, 3m barbante, sino, 5 velas, pé de cabra, martelo, 10 pítons, lanterna capuz, 2 óleos, 5 rações, caixa de fogo, cantil, corda 15m' },
   { id: 'p_masmorra', name: 'Pacote de Aventureiro (Masmorra)', category: 'gear', subcat: 'Pacote', slotType: 'bag', weight: 30, cost: '12 PO', props: 'Mochila, pé de cabra, martelo, 10 pítons, 10 tochas, caixa de fogo, 10 rações, cantil, corda 15m' },
@@ -268,6 +258,65 @@ export const DND_CATALOG_ITEMS = [
   { id: 'p_explorador', name: 'Pacote de Explorador', category: 'gear', subcat: 'Pacote', slotType: 'bag', weight: 29, cost: '10 PO', props: 'Mochila, saco de dormir, kit refeição, caixa de fogo, 10 tochas, 10 rações, cantil, corda 15m' },
   { id: 'p_sacerdote', name: 'Pacote de Sacerdote', category: 'gear', subcat: 'Pacote', slotType: 'bag', weight: 12, cost: '19 PO', props: 'Mochila, cobertor, 10 velas, caixa de fogo, caixa de esmolas, 2 incensos, turíbulo, vestes, 2 rações, cantil' }
 ];
+
+/**
+ * Processa imagem de item do catálogo preservando 100% da transparência .png e .webp.
+ */
+async function processCatalogImage(file) {
+  const isPng = file.type === 'image/png' || /\.png$/i.test(file.name || '');
+  const isWebp = file.type === 'image/webp' || /\.webp$/i.test(file.name || '');
+  const imgUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Falha ao ler imagem.'));
+      el.src = imgUrl;
+    });
+
+    const maxSide = 384;
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    const id = 'catimg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+
+    if (isPng && scale === 1 && file.size <= 350 * 1024) {
+      return {
+        id,
+        blob: file,
+        mimeType: 'image/png',
+        width,
+        height,
+        originalSize: file.size,
+        compressedSize: file.size
+      };
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const targetMime = isPng ? 'image/png' : isWebp ? 'image/webp' : 'image/webp';
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob((b) => resolve(b), targetMime, isPng ? undefined : 0.9)
+    );
+    const finalBlob = blob || file;
+    return {
+      id,
+      blob: finalBlob,
+      mimeType: finalBlob.type || targetMime,
+      width,
+      height,
+      originalSize: file.size,
+      compressedSize: finalBlob.size
+    };
+  } finally {
+    URL.revokeObjectURL(imgUrl);
+  }
+}
 
 export function getCustomCatalogItems() {
   if (!Array.isArray(state.customCatalog)) {
@@ -278,6 +327,19 @@ export function getCustomCatalogItems() {
 
 export function getAllCatalogItems() {
   return [...DND_CATALOG_ITEMS, ...getCustomCatalogItems()];
+}
+
+/**
+ * Resolve o ID da imagem atual de um item (do catálogo padrão, criado ou já na mochila do jogador).
+ * Se o Mestre atualizar a imagem no catálogo, o token no mapa recebe a atualização automaticamente.
+ */
+export function getCatalogItemImageId(item) {
+  if (!item) return null;
+  const map = state.catalogImages && typeof state.catalogImages === 'object' ? state.catalogImages : {};
+  const lookupKey = item.catalogId || item.id;
+  if (lookupKey && map[lookupKey]) return map[lookupKey];
+  if (item.id && map[item.id]) return map[item.id];
+  return item.imageId || null;
 }
 
 export function ensureEquipmentMap(pin) {
@@ -291,9 +353,6 @@ export function ensureEquipmentMap(pin) {
   return pin.equipment;
 }
 
-/**
- * Identifica se um item de mão ocupa 1 ou 2 mãos (retrocompatível com itens antigos salvos).
- */
 export function getItemHands(item) {
   if (!item) return 0;
   if (item.slotType !== 'hand') return 0;
@@ -313,9 +372,6 @@ export function getItemSlotLabel(item) {
   return SLOT_TYPE_LABELS[st] || 'Mochila';
 }
 
-/**
- * Validação rígida: verifica se o item é coerente com aquele espaço do Corpo Humano.
- */
 export function canEquipItemInSlot(item, slotKey) {
   if (!item || !slotKey) return false;
   const slotDef = BODY_SLOTS.find((s) => s.key === slotKey);
@@ -325,17 +381,11 @@ export function canEquipItemInSlot(item, slotKey) {
   return slotDef.accepts.includes(st);
 }
 
-/**
- * Lista todos os espaços do Corpo Humano coerentes para este item.
- */
 export function getCompatibleSlotsForItem(item) {
   if (!item) return [];
   return BODY_SLOTS.filter((s) => canEquipItemInSlot(item, s.key));
 }
 
-/**
- * Retorna todos os slots do corpo ocupados por um item (ex.: ['rightHand', 'leftHand'] para 2 mãos).
- */
 export function getItemBodySlots(pin, itemId) {
   const eq = ensureEquipmentMap(pin);
   const found = [];
@@ -345,9 +395,6 @@ export function getItemBodySlots(pin, itemId) {
   return found;
 }
 
-/**
- * Retorna o slot principal do corpo em que o item está encaixado (ou null).
- */
 export function getItemBodySlot(pin, itemId) {
   const slots = getItemBodySlots(pin, itemId);
   if (!slots.length) return null;
@@ -355,9 +402,6 @@ export function getItemBodySlot(pin, itemId) {
   return slots[0];
 }
 
-/**
- * Rótulo amigável do local equipado no corpo (ex.: "Ambas as Mãos (2M)", "Corpo", "Mão Direita").
- */
 export function getItemEquippedLocationLabel(pin, itemId) {
   const slots = getItemBodySlots(pin, itemId);
   if (!slots.length) return null;
@@ -365,18 +409,12 @@ export function getItemEquippedLocationLabel(pin, itemId) {
   return SLOT_LABELS[slots[0]] || slots[0];
 }
 
-/**
- * Um item está equipado se estiver no Corpo Humano OU marcado como equipado na mochila.
- */
 export function isItemEquipped(pin, item) {
   if (!item) return false;
   if (getItemBodySlots(pin, item.id).length > 0) return true;
   return Boolean(item.equipped);
 }
 
-/**
- * Verifica se o item pode gerar botão de Atacar / Usar com rolagem.
- */
 export function canItemAttack(item) {
   if (!item) return false;
   if (item.category === 'weapon') return true;
@@ -385,15 +423,20 @@ export function canItemAttack(item) {
   return false;
 }
 
-/**
- * Converte um item do catálogo em instância independente para a mochila do jogador.
- */
+function isTokenOrbWeapon(item) {
+  if (!item) return false;
+  if (item.category === 'weapon') return true;
+  if (item.slotType === 'hand' && canItemAttack(item) && item.attackAbility !== 'none') return true;
+  return false;
+}
+
 export function createBagItemFromCatalog(catItem) {
   const slotType = catItem.slotType || 'bag';
   const hands = slotType === 'hand' ? getItemHands(catItem) : 0;
   return {
     id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
     catalogId: catItem.id || null,
+    imageId: getCatalogItemImageId(catItem),
     name: catItem.name || 'Item',
     category: catItem.category || 'gear',
     subcat: catItem.subcat || '',
@@ -417,9 +460,6 @@ export function createBagItemFromCatalog(catItem) {
   };
 }
 
-/**
- * Sugere o melhor slot coerente para o item (retorna null se for item apenas de mochila).
- */
 export function getPreferredSlotForItem(pin, item) {
   const eq = ensureEquipmentMap(pin);
   const st = item.slotType || 'bag';
@@ -447,9 +487,6 @@ export function getPreferredSlotForItem(pin, item) {
   return null;
 }
 
-/**
- * Remove um item específico de TODOS os slots do corpo onde estiver encaixado.
- */
 export function unequipItemFromBody(pin, itemId) {
   const eq = ensureEquipmentMap(pin);
   let removed = false;
@@ -464,9 +501,6 @@ export function unequipItemFromBody(pin, itemId) {
   return removed;
 }
 
-/**
- * Encaixa um item da mochila em um slot do Corpo Humano respeitando coerência e bloqueio de 2 Mãos.
- */
 export function equipItemToBodySlot(pin, itemId, slotKey) {
   const eq = ensureEquipmentMap(pin);
   const items = pin.bag?.items || [];
@@ -483,13 +517,11 @@ export function equipItemToBodySlot(pin, itemId, slotKey) {
 
   const isTwoHanded = item.slotType === 'hand' && getItemHands(item) === 2;
 
-  // Libera qualquer slot antigo que já continha este mesmo item
   for (const s of BODY_SLOTS) {
     if (eq[s.key] === itemId) eq[s.key] = null;
   }
 
   if (isTwoHanded) {
-    // Bloqueia ambas as mãos: remove o que estiver na direita e na esquerda
     const prevRight = eq.rightHand;
     const prevLeft = eq.leftHand;
     if (prevRight && prevRight !== itemId) unequipItemFromBody(pin, prevRight);
@@ -501,12 +533,10 @@ export function equipItemToBodySlot(pin, itemId, slotKey) {
     return { ok: true, twoHanded: true, label: 'Ambas as Mãos (2 Mãos)' };
   }
 
-  // Se o slot alvo é uma das mãos e hoje está bloqueado por uma arma de 2 mãos, desequipamos a arma de 2 mãos
   if ((slotKey === 'rightHand' || slotKey === 'leftHand') && eq.rightHand && eq.rightHand === eq.leftHand) {
     unequipItemFromBody(pin, eq.rightHand);
   }
 
-  // Se já havia outro item ocupando esse slot, devolve para a mochila como não-equipado
   const displacedId = eq[slotKey];
   if (displacedId && displacedId !== itemId) {
     unequipItemFromBody(pin, displacedId);
@@ -517,9 +547,6 @@ export function equipItemToBodySlot(pin, itemId, slotKey) {
   return { ok: true, twoHanded: false, label: SLOT_LABELS[slotKey] || slotKey };
 }
 
-/**
- * Remove o item de um slot do Corpo Humano (se for 2 mãos, libera ambas as mãos juntas).
- */
 export function unequipBodySlot(pin, slotKey) {
   const eq = ensureEquipmentMap(pin);
   const itemId = eq[slotKey];
@@ -541,9 +568,6 @@ function fmtSigned(n) {
   return n >= 0 ? '+' + n : String(n);
 }
 
-/**
- * Calcula automaticamente a fórmula de ataque e dano de um item equipado com base na Ficha 5e.
- */
 export function computeItemAttackStats(item, pin) {
   const sheet = pin.sheet || {};
   const ab = sheet.abilities || {};
@@ -563,7 +587,7 @@ export function computeItemAttackStats(item, pin) {
     };
   }
 
-    let usedMod = strMod;
+  let usedMod = strMod;
   let usedAbility = 'str';
   let abTag = 'FOR';
   if (abKey === 'dex') {
@@ -605,7 +629,7 @@ export function computeItemAttackStats(item, pin) {
     ? damageFormula + (item.damageType ? ' ' + item.damageType : '')
     : item.damageType || '';
 
-    return {
+  return {
     isPureEffect: false,
     usedAbility,
     abTag,
@@ -617,16 +641,10 @@ export function computeItemAttackStats(item, pin) {
   };
 }
 
-/**
- * Calcula a CA sugerida somando Armadura + até 1 Escudo (regra D&D 5e) + bônus de acessórios/mágicos.
- */
 export function computeEquippedAc(pin) {
   return computeStrictDnd5eAc(pin);
 }
 
-/**
- * Dispara o ataque (ou uso com dados) de um item equipado direto no Chat & Dados 3D.
- */
 export function triggerEquippedItemAttack(pin, item, opts = {}) {
   const stats = computeItemAttackStats(item, pin);
   const loc = getItemEquippedLocationLabel(pin, item.id);
@@ -677,6 +695,226 @@ export function triggerEquippedItemAttack(pin, item, opts = {}) {
     { color: pin.color || '#2563eb' }
   );
 }
+
+// ========================================================
+// ESFERAS DE ARMAS EQUIPADAS AO REDOR DO TOKEN NO MAPA
+// ========================================================
+const orbImageCache = new Map();
+
+function getCachedOrbMedia(mediaId, onLoaded) {
+  if (!mediaId) return null;
+  const cached = orbImageCache.get(mediaId);
+  if (cached) {
+    return cached.status === 'ready' ? cached : null;
+  }
+
+  const entry = { status: 'loading', img: null, url: null, hasAlpha: true };
+  orbImageCache.set(mediaId, entry);
+
+  getMediaRecord(mediaId)
+    .then((rec) => {
+      if (!rec?.blob) {
+        entry.status = 'error';
+        return;
+      }
+      const mime = String(rec.mimeType || rec.blob.type || '').toLowerCase();
+      entry.hasAlpha = mime.includes('png') || mime.includes('webp');
+      const url = URL.createObjectURL(rec.blob);
+      const img = new Image();
+      img.onload = () => {
+        entry.url = url;
+        entry.img = img;
+        entry.status = 'ready';
+        if (typeof onLoaded === 'function') onLoaded();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        entry.status = 'error';
+      };
+      img.src = url;
+    })
+    .catch(() => {
+      entry.status = 'error';
+    });
+
+  return null;
+}
+
+function drawFallbackWeaponGlyph(ctx, x, y, r, accent) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-Math.PI / 4);
+  ctx.strokeStyle = accent || '#f8e3a3';
+  ctx.fillStyle = accent || '#f8e3a3';
+  ctx.lineWidth = Math.max(1.4, r * 0.16);
+  ctx.lineCap = 'round';
+
+  // Lâmina
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.56);
+  ctx.lineTo(0, r * 0.34);
+  ctx.stroke();
+
+  // Guarda
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.3, r * 0.16);
+  ctx.lineTo(r * 0.3, r * 0.16);
+  ctx.stroke();
+
+  // Pomo
+  ctx.beginPath();
+  ctx.arc(0, r * 0.44, Math.max(1.3, r * 0.11), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Desenha pequenas esferas ao redor de cada token com armas equipadas.
+ * Respeita transparência .png/.webp dentro da esfera.
+ */
+export function drawEquippedWeaponOrbs(ctx, scene, zoom, role, onMediaLoaded) {
+  if (!ctx || !scene || !Array.isArray(scene.pins)) return;
+
+  const cellSize = Number(scene.grid?.size || scene.grid?.cellSize || 64);
+  const safeZoom = Math.max(0.2, Number(zoom) || 1);
+
+  for (const pin of scene.pins) {
+    if (!pin) continue;
+    if (pin.hidden && role !== 'gm') continue;
+    if (!Array.isArray(pin.bag?.items) || pin.bag.items.length === 0) continue;
+
+    const equippedWeapons = pin.bag.items.filter(
+      (it) => isItemEquipped(pin, it) && isTokenOrbWeapon(it)
+    );
+    if (!equippedWeapons.length) continue;
+
+    const mult = TOKEN_SIZE_MULT[pin.sizeKey] || 1;
+    const tokenRadius = Math.max(18, cellSize * mult * 0.48);
+    const orbR = Math.max(10, Math.min(18, tokenRadius * 0.34));
+    const orbitR = tokenRadius + orbR * 0.48;
+
+    // Organiza posições coerentes em volta do token (Mão Direita à direita, Mão Esquerda à esquerda, extras no arco)
+    const fallbackAngles = [
+      -0.32,               // direita superior
+      Math.PI + 0.32,      // esquerda superior
+      -0.92,               // topo-direita
+      Math.PI + 0.92,      // topo-esquerda
+      0.34,                // direita inferior
+      Math.PI - 0.34,      // esquerda inferior
+      -Math.PI / 2         // topo central
+    ];
+
+    const usedAngles = [];
+    const maxOrbs = Math.min(equippedWeapons.length, 6);
+    const eq = ensureEquipmentMap(pin);
+
+    for (let i = 0; i < maxOrbs; i++) {
+      const wep = equippedWeapons[i];
+      const isRight = eq.rightHand === wep.id;
+      const isLeft = eq.leftHand === wep.id && !isRight;
+
+      let angle = null;
+      if (isRight && !usedAngles.includes(-0.32)) {
+        angle = -0.32;
+      } else if (isLeft && !usedAngles.includes(Math.PI + 0.32)) {
+        angle = Math.PI + 0.32;
+      } else {
+        angle = fallbackAngles.find((a) => !usedAngles.includes(a));
+        if (angle === undefined) {
+          angle = -Math.PI / 2 + (i * Math.PI * 2) / maxOrbs;
+        }
+      }
+      usedAngles.push(angle);
+
+      const ox = pin.x + Math.cos(angle) * orbitR;
+      const oy = pin.y + Math.sin(angle) * orbitR;
+      const ringColor = pin.color || '#d4a64f';
+
+      ctx.save();
+
+      // 1. Sombra suave da esfera sobre o mapa
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = Math.max(4, 8 / safeZoom);
+      ctx.shadowOffsetY = Math.max(1.5, 2.5 / safeZoom);
+
+      // 2. Fundo vítreo/translúcido da esfera (realça PNGs transparentes)
+      const bgGrad = ctx.createRadialGradient(
+        ox - orbR * 0.32,
+        oy - orbR * 0.32,
+        orbR * 0.1,
+        ox,
+        oy,
+        orbR
+      );
+      bgGrad.addColorStop(0, 'rgba(42, 48, 62, 0.94)');
+      bgGrad.addColorStop(0.75, 'rgba(17, 21, 30, 0.92)');
+      bgGrad.addColorStop(1, 'rgba(9, 12, 18, 0.96)');
+
+      ctx.beginPath();
+      ctx.arc(ox, oy, orbR, 0, Math.PI * 2);
+      ctx.fillStyle = bgGrad;
+      ctx.fill();
+
+      // Desliga sombra para os detalhes internos
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+
+      // 3. Imagem do item recortada dentro da esfera (.png preserva transparência)
+      const mediaId = getCatalogItemImageId(wep);
+      const cached = mediaId ? getCachedOrbMedia(mediaId, onMediaLoaded) : null;
+
+      if (cached && cached.img) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(ox, oy, Math.max(2, orbR - 1.5), 0, Math.PI * 2);
+        ctx.clip();
+
+        const iw = cached.img.naturalWidth || cached.img.width || 1;
+        const ih = cached.img.naturalHeight || cached.img.height || 1;
+        const innerDiam = (orbR - 1.5) * 2;
+
+        // PNG/WebP transparente: encaixa inteiro com respiro (contain); JPG: preenche o círculo (cover)
+        const scale = cached.hasAlpha
+          ? Math.min((innerDiam * 0.88) / iw, (innerDiam * 0.88) / ih)
+          : Math.max(innerDiam / iw, innerDiam / ih);
+
+        const dw = iw * scale;
+        const dh = ih * scale;
+        ctx.drawImage(cached.img, ox - dw / 2, oy - dh / 2, dw, dh);
+        ctx.restore();
+      } else {
+        drawFallbackWeaponGlyph(ctx, ox, oy, orbR, '#f8e3a3');
+      }
+
+      // 4. Reflexo sutil de esfera de vidro no topo esquerdo
+      const gloss = ctx.createLinearGradient(ox - orbR, oy - orbR, ox, oy);
+      gloss.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+      gloss.addColorStop(0.55, 'rgba(255, 255, 255, 0.04)');
+      gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.beginPath();
+      ctx.arc(ox, oy, orbR - 1, 0, Math.PI * 2);
+      ctx.fillStyle = gloss;
+      ctx.fill();
+
+      // 5. Aro metálico da esfera
+      ctx.beginPath();
+      ctx.arc(ox, oy, orbR, 0, Math.PI * 2);
+      ctx.lineWidth = Math.max(1.5, 2 / safeZoom);
+      ctx.strokeStyle = ringColor;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(ox, oy, Math.max(1, orbR - 1.4), 0, Math.PI * 2);
+      ctx.lineWidth = Math.max(0.75, 0.9 / safeZoom);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+}
+
 // ========================================================
 // POP-UP FLUTUANTE ARRASTÁVEL DO CATÁLOGO DE ARMAS E ITENS
 // ========================================================
@@ -740,6 +978,23 @@ export function openCatalogModal({
   let searchTerm = '';
   let subFilter = 'all';
 
+  const tempUrls = [];
+  const modalThumbUrlCache = new Map();
+  let pendingImageItemId = null;
+  let draftCustomImageId = null;
+  let draftCustomImageUrl = null;
+
+  const loadThumbUrl = async (mediaId) => {
+    if (!mediaId) return null;
+    if (modalThumbUrlCache.has(mediaId)) return modalThumbUrlCache.get(mediaId);
+    const rec = await getMediaRecord(mediaId);
+    if (!rec?.blob) return null;
+    const url = URL.createObjectURL(rec.blob);
+    tempUrls.push(url);
+    modalThumbUrlCache.set(mediaId, url);
+    return url;
+  };
+
   const scene = getActiveScene();
   const scenePlayers = (scene?.pins || []).filter(
     (p) => p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player')
@@ -747,71 +1002,70 @@ export function openCatalogModal({
   let targetPin = pin || (scenePlayers.length === 1 ? scenePlayers[0] : null);
 
   root.classList.remove('minimized');
-  root.innerHTML = `
-    <div class="modal-card catalog-popup-card">
-      <div class="pin-viewer-header player-hub-header" id="cat-drag-handle" title="Arraste para mover o catálogo">
-        <div class="pin-avatar doc-avatar">
-          <span class="pin-avatar-svg" style="color:var(--accent-bright)">${getUiIcon('swords', 24)}</span>
-        </div>
-        <div class="pin-viewer-title">
-          <h3>Catálogo de Armas e Itens</h3>
-          <div class="pin-badges">
-            <span class="mini-badge">D&D 5e (2014) Completo</span>
-            <span class="mini-badge" id="cat-target-badge"></span>
-          </div>
-        </div>
-        <div class="player-hub-win-controls">
-          <button type="button" class="mini-btn" id="cat-minimize" title="Minimizar / Expandir">${getUiIcon('minus', 14)}</button>
-          <button type="button" class="mini-btn" id="cat-close-top" title="Fechar">${getUiIcon('close', 14)}</button>
-        </div>
-      </div>
+  root.innerHTML =
+    '<div class="modal-card catalog-popup-card">' +
+      '<div class="pin-viewer-header player-hub-header" id="cat-drag-handle" title="Arraste para mover o catálogo">' +
+        '<div class="pin-avatar doc-avatar">' +
+          '<span class="pin-avatar-svg" style="color:var(--accent-bright)">' + getUiIcon('swords', 24) + '</span>' +
+        '</div>' +
+        '<div class="pin-viewer-title">' +
+          '<h3>Catálogo de Armas e Itens</h3>' +
+          '<div class="pin-badges">' +
+            '<span class="mini-badge">D&D 5e (2014) Completo</span>' +
+            '<span class="mini-badge" id="cat-target-badge"></span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="player-hub-win-controls">' +
+          '<button type="button" class="mini-btn" id="cat-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 14) + '</button>' +
+          '<button type="button" class="mini-btn" id="cat-close-top" title="Fechar">' + getUiIcon('close', 14) + '</button>' +
+        '</div>' +
+      '</div>' +
 
-      ${
-        !pin && isGM && scenePlayers.length > 0
-          ? '<div class="cat-gm-target-row">' +
-              '<span class="hint-text">Enviar itens adicionados para:</span>' +
-              '<select id="cat-target-select" class="modal-select">' +
-                scenePlayers
-                  .map(
-                    (p) =>
-                      '<option value="' +
-                      p.id +
-                      '"' +
-                      (targetPin && targetPin.id === p.id ? ' selected' : '') +
-                      '>' +
-                      (p.name || 'Jogador') +
-                      '</option>'
-                  )
-                  .join('') +
-              '</select>' +
-            '</div>'
-          : ''
-      }
+      (!pin && isGM && scenePlayers.length > 0
+        ? '<div class="cat-gm-target-row">' +
+            '<span class="hint-text">Enviar itens adicionados para:</span>' +
+            '<select id="cat-target-select" class="modal-select">' +
+              scenePlayers
+                .map(
+                  (p) =>
+                    '<option value="' +
+                    p.id +
+                    '"' +
+                    (targetPin && targetPin.id === p.id ? ' selected' : '') +
+                    '>' +
+                    (p.name || 'Jogador') +
+                    '</option>'
+                )
+                .join('') +
+            '</select>' +
+          '</div>'
+        : '') +
 
-      <div class="catalog-tabs" role="tablist">
-        <button type="button" class="modal-tab" data-cat="weapon">Armas</button>
-        <button type="button" class="modal-tab" data-cat="armor">Armaduras & Escudos</button>
-        <button type="button" class="modal-tab" data-cat="wearable">Vestuário</button>
-        <button type="button" class="modal-tab" data-cat="gear">Aventura & Kits</button>
-        <button type="button" class="modal-tab" data-cat="custom">${getUiIcon('plus', 12)}<span>Itens Criados</span></button>
-      </div>
+      '<div class="catalog-tabs" role="tablist">' +
+        '<button type="button" class="modal-tab" data-cat="weapon">Armas</button>' +
+        '<button type="button" class="modal-tab" data-cat="armor">Armaduras & Escudos</button>' +
+        '<button type="button" class="modal-tab" data-cat="wearable">Vestuário</button>' +
+        '<button type="button" class="modal-tab" data-cat="gear">Aventura & Kits</button>' +
+        '<button type="button" class="modal-tab" data-cat="custom">' + getUiIcon('plus', 12) + '<span>Itens Criados</span></button>' +
+      '</div>' +
 
-      <div class="catalog-toolbar" id="cat-toolbar">
-        <input type="text" id="cat-search-input" class="modal-input" placeholder="Buscar por nome, dano, 2 mãos, escudo, poção..." />
-        <select id="cat-sub-filter" class="modal-select"></select>
-      </div>
+      '<div class="catalog-toolbar" id="cat-toolbar">' +
+        '<input type="text" id="cat-search-input" class="modal-input" placeholder="Buscar por nome, dano, 2 mãos, escudo, poção..." />' +
+        '<select id="cat-sub-filter" class="modal-select"></select>' +
+      '</div>' +
 
-      <div class="modal-scroll-body catalog-scroll-body">
-        <div id="cat-gm-creator" class="cat-gm-creator hidden"></div>
-        <div id="cat-items-grid" class="catalog-items-grid"></div>
-      </div>
+      '<div class="modal-scroll-body catalog-scroll-body">' +
+        '<div id="cat-gm-creator" class="cat-gm-creator hidden"></div>' +
+        '<div id="cat-items-grid" class="catalog-items-grid"></div>' +
+      '</div>' +
 
-      <div class="modal-actions modal-actions-spread">
-        <span class="hint-text" id="cat-count-hint"></span>
-        <button type="button" class="btn btn-primary btn-sm" id="cat-close-btn">Fechar</button>
-      </div>
-    </div>
-  `;
+      '<input type="file" id="cat-item-img-file" accept="image/png,image/webp,image/jpeg,image/*" hidden />' +
+
+      '<div class="modal-actions modal-actions-spread">' +
+        '<span class="hint-text" id="cat-count-hint"></span>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="cat-close-btn">Fechar</button>' +
+      '</div>' +
+    '</div>';
 
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
@@ -821,7 +1075,7 @@ export function openCatalogModal({
     targetBadge.textContent = targetPin
       ? 'Mochila: ' + (targetPin.name || 'Jogador')
       : isGM
-      ? 'Modo Consulta / Criação do Mestre'
+      ? 'Modo Mestre (imagens e criação)'
       : 'Sem personagem selecionado';
   };
   syncTargetBadge();
@@ -839,6 +1093,36 @@ export function openCatalogModal({
   const gridEl = document.getElementById('cat-items-grid');
   const gmCreatorEl = document.getElementById('cat-gm-creator');
   const countHint = document.getElementById('cat-count-hint');
+  const itemFileInput = document.getElementById('cat-item-img-file');
+
+  itemFileInput.onchange = async (e) => {
+    const file = e.target.files?.[0];
+    itemFileInput.value = '';
+    if (!file || !pendingImageItemId) return;
+    const itemId = pendingImageItemId;
+    pendingImageItemId = null;
+
+    try {
+      const media = await processCatalogImage(file);
+      await saveMediaRecord(media);
+      setCatalogItemImage(itemId, media.id);
+
+      const url = URL.createObjectURL(media.blob);
+      tempUrls.push(url);
+      modalThumbUrlCache.set(media.id, url);
+
+      window.dispatchEvent(
+        new CustomEvent('vtt:catalog-image-updated', {
+          detail: { itemId, mediaId: media.id }
+        })
+      );
+      if (board) board.requestRender();
+      renderCatalogList();
+      showToast('Imagem aplicada ao item (' + formatBytes(media.compressedSize) + ').');
+    } catch {
+      showToast('Erro ao processar imagem do item.', 'error');
+    }
+  };
 
   const syncSubFilterOptions = () => {
     const opts = SUBFILTERS_BY_TAB[activeTab];
@@ -863,95 +1147,137 @@ export function openCatalogModal({
     }
 
     gmCreatorEl.classList.remove('hidden');
-    gmCreatorEl.innerHTML = `
-      <div class="dnd-card cat-create-card">
-        <div class="dnd-card-title">${getUiIcon('plus', 14)}<span>Criar Novo Item Personalizado (Mestre)</span></div>
-        <div class="field-grid-2">
-          <label class="field">
-            <span>Nome do Item</span>
-            <input class="modal-input" id="cc-name" type="text" placeholder="Ex.: Espada Flamejante +1 / Escudo Rúnico" />
-          </label>
-          <label class="field">
-            <span>Tipo / Categoria</span>
-            <select class="modal-select" id="cc-category">
-              <option value="weapon">Arma</option>
-              <option value="shield">Escudo</option>
-              <option value="armor">Armadura</option>
-              <option value="wearable">Vestuário / Acessório</option>
-              <option value="gear">Aventura / Consumível</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Espaço no Corpo</span>
-            <select class="modal-select" id="cc-slot">
-              <option value="hand">Mãos (Arma / Escudo)</option>
-              <option value="body">Corpo (Armadura)</option>
-              <option value="clothes">Roupa (Vestuário)</option>
-              <option value="head">Cabeça</option>
-              <option value="legs">Pernas</option>
-              <option value="accessory">Acessório (1, 2 ou 3)</option>
-              <option value="bag">Apenas Mochila</option>
-            </select>
-          </label>
-          <label class="field" id="cc-hands-field">
-            <span>Empunhadura (Mãos)</span>
-            <select class="modal-select" id="cc-hands">
-              <option value="1">1 Mão</option>
-              <option value="2">2 Mãos (bloqueia ambas)</option>
-            </select>
-          </label>
-        </div>
+    gmCreatorEl.innerHTML =
+      '<div class="dnd-card cat-create-card">' +
+        '<div class="dnd-card-title">' + getUiIcon('plus', 14) + '<span>Criar Novo Item Personalizado (Mestre)</span></div>' +
 
-        <div class="cat-create-grid-4">
-          <label class="field">
-            <span>Atributo de Ataque</span>
-            <select class="modal-select" id="cc-ability">
-              <option value="str">Força (FOR)</option>
-              <option value="dex">Destreza (DES)</option>
-              <option value="finesse">Acuidade (FOR/DES)</option>
-              <option value="int">Inteligência (INT)</option>
-              <option value="wis">Sabedoria (SAB)</option>
-              <option value="cha">Carisma (CAR)</option>
-              <option value="none">Sem teste (só efeito)</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Dano / Dado</span>
-            <input class="modal-input" id="cc-damage" type="text" placeholder="Ex.: 1d8+1d6" />
-          </label>
-          <label class="field">
-            <span>Tipo de Dano</span>
-            <input class="modal-input" id="cc-dmgtype" type="text" placeholder="Ex.: Fogo / Cortante" />
-          </label>
-          <label class="field">
-            <span>Bônus Atq / CA</span>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
-              <input class="modal-input" id="cc-atkbonus" type="number" value="0" min="-5" max="10" title="Bônus de Ataque e Dano" placeholder="Atq" />
-              <input class="modal-input" id="cc-acbonus" type="number" value="0" min="0" max="25" title="CA Base (armadura) ou Bônus de CA" placeholder="CA" />
-            </div>
-          </label>
-        </div>
+        '<div class="cat-create-img-row">' +
+          '<div class="cat-item-thumb cat-create-thumb doc-thumb-checkered" id="cc-img-prev">' +
+            (draftCustomImageUrl
+              ? '<img src="' + draftCustomImageUrl + '" alt="" />'
+              : '<span class="thumb-empty">PNG</span>') +
+          '</div>' +
+          '<div class="cat-create-img-info">' +
+            '<span class="hint-text">Imagem do item (.png com fundo transparente aparece nas esferas ao redor do token)</span>' +
+            '<div class="btn-row">' +
+              '<button type="button" class="btn btn-secondary btn-sm" id="cc-img-up">Escolher Imagem (.png)</button>' +
+              '<button type="button" class="btn btn-danger-ghost btn-sm" id="cc-img-clr">Remover</button>' +
+              '<input type="file" id="cc-img-file" accept="image/png,image/webp,image/jpeg,image/*" hidden />' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
 
-        <div class="cat-create-grid-3">
-          <label class="field">
-            <span>Peso (kg)</span>
-            <input class="modal-input" id="cc-weight" type="number" min="0" step="0.1" value="1" />
-          </label>
-          <label class="field">
-            <span>Preço</span>
-            <input class="modal-input" id="cc-cost" type="text" placeholder="Ex.: 250 PO" />
-          </label>
-          <label class="field">
-            <span>Propriedades / Efeito</span>
-            <input class="modal-input" id="cc-props" type="text" placeholder="Ex.: Mágico, Brilha no escuro" />
-          </label>
-        </div>
+        '<div class="field-grid-2">' +
+          '<label class="field">' +
+            '<span>Nome do Item</span>' +
+            '<input class="modal-input" id="cc-name" type="text" placeholder="Ex.: Espada Flamejante +1 / Escudo Rúnico" />' +
+          '</label>' +
+          '<label class="field">' +
+            '<span>Tipo / Categoria</span>' +
+            '<select class="modal-select" id="cc-category">' +
+              '<option value="weapon">Arma</option>' +
+              '<option value="shield">Escudo</option>' +
+              '<option value="armor">Armadura</option>' +
+              '<option value="wearable">Vestuário / Acessório</option>' +
+              '<option value="gear">Aventura / Consumível</option>' +
+            '</select>' +
+          '</label>' +
+          '<label class="field">' +
+            '<span>Espaço no Corpo</span>' +
+            '<select class="modal-select" id="cc-slot">' +
+              '<option value="hand">Mãos (Arma / Escudo)</option>' +
+              '<option value="body">Corpo (Armadura)</option>' +
+              '<option value="clothes">Roupa (Vestuário)</option>' +
+              '<option value="head">Cabeça</option>' +
+              '<option value="legs">Pernas</option>' +
+              '<option value="accessory">Acessório (1, 2 ou 3)</option>' +
+              '<option value="bag">Apenas Mochila</option>' +
+            '</select>' +
+          '</label>' +
+          '<label class="field" id="cc-hands-field">' +
+            '<span>Empunhadura (Mãos)</span>' +
+            '<select class="modal-select" id="cc-hands">' +
+              '<option value="1">1 Mão</option>' +
+              '<option value="2">2 Mãos (bloqueia ambas)</option>' +
+            '</select>' +
+          '</label>' +
+        '</div>' +
 
-        <div class="btn-row" style="justify-content:flex-end;">
-          <button type="button" class="btn btn-primary btn-sm" id="cc-btn-save">${getUiIcon('plus', 13)}<span>Salvar em Itens Criados</span></button>
-        </div>
-      </div>
-    `;
+        '<div class="cat-create-grid-4">' +
+          '<label class="field">' +
+            '<span>Atributo de Ataque</span>' +
+            '<select class="modal-select" id="cc-ability">' +
+              '<option value="str">Força (FOR)</option>' +
+              '<option value="dex">Destreza (DES)</option>' +
+              '<option value="finesse">Acuidade (FOR/DES)</option>' +
+              '<option value="int">Inteligência (INT)</option>' +
+              '<option value="wis">Sabedoria (SAB)</option>' +
+              '<option value="cha">Carisma (CAR)</option>' +
+              '<option value="none">Sem teste (só efeito)</option>' +
+            '</select>' +
+          '</label>' +
+          '<label class="field">' +
+            '<span>Dano / Dado</span>' +
+            '<input class="modal-input" id="cc-damage" type="text" placeholder="Ex.: 1d8+1d6" />' +
+          '</label>' +
+          '<label class="field">' +
+            '<span>Tipo de Dano</span>' +
+            '<input class="modal-input" id="cc-dmgtype" type="text" placeholder="Ex.: Fogo / Cortante" />' +
+          '</label>' +
+          '<label class="field">' +
+            '<span>Bônus Atq / CA</span>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">' +
+              '<input class="modal-input" id="cc-atkbonus" type="number" value="0" min="-5" max="10" title="Bônus de Ataque e Dano" placeholder="Atq" />' +
+              '<input class="modal-input" id="cc-acbonus" type="number" value="0" min="0" max="25" title="CA Base (armadura) ou Bônus de CA" placeholder="CA" />' +
+            '</div>' +
+          '</label>' +
+        '</div>' +
+
+        '<div class="cat-create-grid-3">' +
+          '<label class="field">' +
+            '<span>Peso (kg)</span>' +
+            '<input class="modal-input" id="cc-weight" type="number" min="0" step="0.1" value="1" />' +
+          '</label>' +
+          '<label class="field">' +
+            '<span>Preço</span>' +
+            '<input class="modal-input" id="cc-cost" type="text" placeholder="Ex.: 250 PO" />' +
+          '</label>' +
+          '<label class="field">' +
+            '<span>Propriedades / Efeito</span>' +
+            '<input class="modal-input" id="cc-props" type="text" placeholder="Ex.: Mágico, Brilha no escuro" />' +
+          '</label>' +
+        '</div>' +
+
+        '<div class="btn-row" style="justify-content:flex-end;">' +
+          '<button type="button" class="btn btn-primary btn-sm" id="cc-btn-save">' + getUiIcon('plus', 13) + '<span>Salvar em Itens Criados</span></button>' +
+        '</div>' +
+      '</div>';
+
+    const ccImgFile = document.getElementById('cc-img-file');
+    const ccImgPrev = document.getElementById('cc-img-prev');
+    document.getElementById('cc-img-up').onclick = () => ccImgFile.click();
+    document.getElementById('cc-img-clr').onclick = () => {
+      draftCustomImageId = null;
+      draftCustomImageUrl = null;
+      ccImgPrev.innerHTML = '<span class="thumb-empty">PNG</span>';
+    };
+    ccImgFile.onchange = async (e) => {
+      const file = e.target.files?.[0];
+      ccImgFile.value = '';
+      if (!file) return;
+      try {
+        const media = await processCatalogImage(file);
+        await saveMediaRecord(media);
+        draftCustomImageId = media.id;
+        draftCustomImageUrl = URL.createObjectURL(media.blob);
+        tempUrls.push(draftCustomImageUrl);
+        modalThumbUrlCache.set(media.id, draftCustomImageUrl);
+        ccImgPrev.innerHTML = '<img src="' + draftCustomImageUrl + '" alt="" />';
+        showToast('Imagem pronta (' + formatBytes(media.compressedSize) + ').');
+      } catch {
+        showToast('Erro ao processar imagem.', 'error');
+      }
+    };
 
     const catSel = document.getElementById('cc-category');
     const slotSel = document.getElementById('cc-slot');
@@ -1006,6 +1332,7 @@ export function openCatalogModal({
 
       const created = {
         id: 'custom_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        imageId: draftCustomImageId || null,
         name,
         category,
         subcat: rawCat === 'shield' ? 'Escudo (Mestre)' : 'Item do Mestre',
@@ -1025,6 +1352,11 @@ export function openCatalogModal({
       };
 
       addCustomCatalogItem(created);
+      if (draftCustomImageId) {
+        setCatalogItemImage(created.id, draftCustomImageId);
+      }
+      draftCustomImageId = null;
+      draftCustomImageUrl = null;
       showToast('Item "' + name + '" criado e salvo em Itens Criados!');
       renderGmCreator();
       renderCatalogList();
@@ -1067,7 +1399,6 @@ export function openCatalogModal({
       card.className = 'catalog-item-card';
 
       const statsBadges = [];
-      // Identificador obrigatório de espaço do corpo / 1 Mão / 2 Mãos
       if (it.slotType === 'hand') {
         statsBadges.push({ text: getItemHands(it) === 2 ? '2 Mãos' : '1 Mão', kind: getItemHands(it) === 2 ? 'twohand' : 'hand' });
       } else if (it.slotType && it.slotType !== 'bag') {
@@ -1082,24 +1413,72 @@ export function openCatalogModal({
       if (it.weight > 0) statsBadges.push({ text: String(it.weight).replace('.', ',') + ' kg', kind: 'muted' });
       if (it.cost && it.cost !== '—') statsBadges.push({ text: it.cost, kind: 'muted' });
 
-      card.innerHTML = `
-        <div class="catalog-item-main">
-          <div class="catalog-item-head">
-            <strong class="catalog-item-name"></strong>
-            <span class="mini-badge catalog-subcat"></span>
-          </div>
-          <div class="catalog-item-stats"></div>
-          <p class="catalog-item-props"></p>
-        </div>
-        <div class="catalog-item-actions">
-          <button type="button" class="btn btn-primary btn-sm cat-add-btn">${getUiIcon('plus', 12)}<span>Mochila</span></button>
-          ${
-            activeTab === 'custom' && isGM
-              ? '<button type="button" class="mini-btn cat-del-custom" title="Excluir do catálogo">' + getUiIcon('trash', 12) + '</button>'
-              : ''
+      const currentImgId = getCatalogItemImageId(it);
+      const placeholderIcon = it.category === 'weapon' ? 'swords' : it.category === 'armor' ? 'shield' : 'backpack';
+
+      card.innerHTML =
+        '<div class="cat-thumb-col">' +
+          '<div class="cat-item-thumb doc-thumb-checkered' + (isGM ? ' is-clickable' : '') + '" title="' + (isGM ? 'Clique para colocar imagem (.png) neste item' : '') + '">' +
+            '<span class="cat-thumb-ph">' + getUiIcon(placeholderIcon, 20) + '</span>' +
+          '</div>' +
+          (isGM
+            ? '<div class="cat-thumb-gm-btns">' +
+                '<button type="button" class="cat-img-mini-btn cat-img-up" title="Subir imagem (.png)">Img</button>' +
+                (currentImgId
+                  ? '<button type="button" class="cat-img-mini-btn cat-img-clr" title="Remover imagem">' + getUiIcon('close', 10) + '</button>'
+                  : '') +
+              '</div>'
+            : '') +
+        '</div>' +
+        '<div class="catalog-item-main">' +
+          '<div class="catalog-item-head">' +
+            '<strong class="catalog-item-name"></strong>' +
+            '<span class="mini-badge catalog-subcat"></span>' +
+          '</div>' +
+          '<div class="catalog-item-stats"></div>' +
+          '<p class="catalog-item-props"></p>' +
+        '</div>' +
+        '<div class="catalog-item-actions">' +
+          '<button type="button" class="btn btn-primary btn-sm cat-add-btn">' + getUiIcon('plus', 12) + '<span>Mochila</span></button>' +
+          (activeTab === 'custom' && isGM
+            ? '<button type="button" class="mini-btn cat-del-custom" title="Excluir do catálogo">' + getUiIcon('trash', 12) + '</button>'
+            : '') +
+        '</div>';
+
+      const thumbEl = card.querySelector('.cat-item-thumb');
+      if (currentImgId) {
+        loadThumbUrl(currentImgId).then((url) => {
+          if (url && thumbEl.isConnected) {
+            thumbEl.innerHTML = '<img src="' + url + '" alt="" />';
           }
-        </div>
-      `;
+        });
+      }
+
+      if (isGM) {
+        const triggerUpload = () => {
+          pendingImageItemId = it.id;
+          itemFileInput.click();
+        };
+        thumbEl.onclick = triggerUpload;
+        const upBtn = card.querySelector('.cat-img-up');
+        if (upBtn) upBtn.onclick = triggerUpload;
+
+        const clrBtn = card.querySelector('.cat-img-clr');
+        if (clrBtn) {
+          clrBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            setCatalogItemImage(it.id, null);
+            window.dispatchEvent(
+              new CustomEvent('vtt:catalog-image-updated', {
+                detail: { itemId: it.id, mediaId: null }
+              })
+            );
+            if (board) board.requestRender();
+            renderCatalogList();
+            showToast('Imagem removida de "' + it.name + '".');
+          };
+        }
+      }
 
       card.querySelector('.catalog-item-name').textContent = it.name;
       card.querySelector('.catalog-subcat').textContent = it.subcat || 'Item';
@@ -1149,6 +1528,7 @@ export function openCatalogModal({
             confirmText: 'Excluir'
           });
           if (ok) {
+            setCatalogItemImage(it.id, null);
             removeCustomCatalogItem(it.id);
             renderCatalogList();
           }
@@ -1183,7 +1563,6 @@ export function openCatalogModal({
   renderGmCreator();
   renderCatalogList();
 
-  // Posiciona solto ao lado da ficha sem travar o mapa atrás
   const positionCatalog = () => {
     const isSmall = window.innerWidth <= 640;
     const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 620, window.innerWidth - 20);
@@ -1209,7 +1588,6 @@ export function openCatalogModal({
   };
   positionCatalog();
 
-  // Arraste fluido pelo cabeçalho
   const dragHandle = document.getElementById('cat-drag-handle');
   let dragging = false;
   let dragOffX = 0;
@@ -1263,6 +1641,7 @@ export function openCatalogModal({
 
   const close = () => {
     window.removeEventListener('resize', clampOnResize);
+    tempUrls.forEach((u) => URL.revokeObjectURL(u));
     root.classList.add('hidden');
     root.classList.remove('minimized');
     root.setAttribute('aria-hidden', 'true');
