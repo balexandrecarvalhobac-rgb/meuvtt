@@ -369,22 +369,34 @@
     });
   </script>
         <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-   <script type="module">
+     <script type="module">
     import('./js/main.js').catch(async (err) => {
       const files = [
-        './js/data/spells_0_2.js',
-        './js/data/spells_3_5.js',
-        './js/data/spells_6_9.js',
+        './js/core/state.js',
+        './js/modules/chat.js',
+        './js/modules/npcs.js',
         './js/modules/spells.js',
-        './js/modules/ui.js',
-        './js/modules/players.js'
+        './js/modules/multiplayer.js',
+        './js/modules/players.js',
+        './js/modules/ui.js'
       ];
       const checks = await Promise.all(
         files.map(async (f) => {
           try {
             const r = await fetch(f);
             if (!r.ok) return `FALTANDO (${r.status}): ${f}`;
-            await import(f);
+            const code = await r.text();
+            const cleaned = code
+              .replace(/^\s*import\s+['"][^'"]+['"]\s*;?/gm, '')
+              .replace(/^\s*import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?/gm, (m) => m.replace(/[^\n]/g, ''))
+              .replace(/^\s*export\s*\{[^}]*\}\s*;?/gm, '')
+              .replace(/^\s*export\s+default\s+/gm, '')
+              .replace(/^\s*export\s+(?=(?:async\s+)?(?:function|const|let|var|class)\b)/gm, '');
+            try {
+              new Function(cleaned);
+            } catch (synErr) {
+              return `ERRO DE SINTAXE em ${f}: ${synErr.message}`;
+            }
             return null;
           } catch (e) {
             return `ERRO em ${f}: ${e?.message || e}`;
