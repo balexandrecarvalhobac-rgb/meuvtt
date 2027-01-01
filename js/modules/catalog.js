@@ -700,6 +700,10 @@ export function triggerEquippedItemAttack(pin, item, opts = {}) {
 // ESFERAS DE ARMAS EQUIPADAS AO REDOR DO TOKEN NO MAPA
 // ========================================================
 const orbImageCache = new Map();
+let renderedWeaponOrbs = [];
+let hoveredOrbKey = null;
+let pulsedOrbKey = null;
+let pulseResetTimer = null;
 
 function getCachedOrbMedia(mediaId, onLoaded) {
   if (!mediaId) return null;
@@ -768,15 +772,60 @@ function drawFallbackWeaponGlyph(ctx, x, y, r, accent) {
   ctx.restore();
 }
 
+function drawOrbHoverTooltip(ctx, orb, safeZoom) {
+  const fontSize = Math.max(9, 11.5 / safeZoom);
+  const padX = 8 / safeZoom;
+  const padY = 4.5 / safeZoom;
+  const radius = 6 / safeZoom;
+
+  ctx.save();
+  ctx.font = '700 ' + fontSize + 'px system-ui, -apple-system, Segoe UI, sans-serif';
+  const textW = ctx.measureText(orb.tooltipText).width;
+  const boxW = textW + padX * 2;
+  const boxH = fontSize + padY * 2;
+  const bx = orb.ox - boxW / 2;
+  const by = orb.oy - orb.orbR - boxH - 6 / safeZoom;
+
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = 8 / safeZoom;
+  ctx.fillStyle = 'rgba(13, 17, 25, 0.94)';
+  ctx.strokeStyle = orb.hasAutoDis ? 'rgba(239, 68, 68, 0.85)' : 'rgba(212, 166, 79, 0.85)';
+  ctx.lineWidth = Math.max(1, 1.25 / safeZoom);
+
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(bx, by, boxW, boxH, radius);
+  } else {
+    ctx.rect(bx, by, boxW, boxH);
+  }
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(orb.tooltipText, orb.ox, by + boxH / 2 + 0.5 / safeZoom);
+  ctx.restore();
+}
+
 /**
- * Desenha pequenas esferas ao redor de cada token com armas equipadas.
- * Respeita transparência .png/.webp dentro da esfera.
+ * Desenha pequenas esferas clicáveis ao redor de cada token com armas equipadas.
+ * Respeita transparência .png/.webp dentro da esfera e registra a área de clique exata.
  */
 export function drawEquippedWeaponOrbs(ctx, scene, zoom, role, onMediaLoaded) {
+  renderedWeaponOrbs = [];
   if (!ctx || !scene || !Array.isArray(scene.pins)) return;
 
   const cellSize = Number(scene.grid?.size || scene.grid?.cellSize || 64);
   const safeZoom = Math.max(0.2, Number(zoom) || 1);
+  const m = ctx.getTransform ? ctx.getTransform() : null;
+  const canvasEl = ctx.canvas;
+  const rect = canvasEl ? canvasEl.getBoundingClientRect() : null;
+  const scaleX = rect && canvasEl && canvasEl.width > 0 ? rect.width / canvasEl.width : 1;
+  const scaleY = rect && canvasEl && canvasEl.height > 0 ? rect.height / canvasEl.height : 1;
+
+  let hoveredTooltipOrb = null;
 
   for (const pin of scene.pins) {
     if (!pin) continue;
@@ -793,20 +842,21 @@ export function drawEquippedWeaponOrbs(ctx, scene, zoom, role, onMediaLoaded) {
     const orbR = Math.max(10, Math.min(18, tokenRadius * 0.34));
     const orbitR = tokenRadius + orbR * 0.48;
 
-    // Organiza posições coerentes em volta do token (Mão Direita à direita, Mão Esquerda à esquerda, extras no arco)
     const fallbackAngles = [
-      -0.32,               // direita superior
-      Math.PI + 0.32,      // esquerda superior
-      -0.92,               // topo-direita
-      Math.PI + 0.92,      // topo-esquerda
-      0.34,                // direita inferior
-      Math.PI - 0.34,      // esquerda inferior
-      -Math.PI / 2         // topo central
+      -0.32,
+      Math.PI + 0.32,
+      -0.92,
+      Math.PI + 0.92,
+      0.34,
+      Math.PI - 0.34,
+      -Math.PI / 2
     ];
 
     const usedAngles = [];
     const maxOrbs = Math.min(equippedWeapons.length, 6);
     const eq = ensureEquipmentMap(pin);
+    const pinCssX = m ? (m.a * pin.x + m.c * pin.y + m.e) * scaleX : 0;
+    const pinCssY = m ? (m.b * pin.x + m.d * pin.y + m.f) * scaleY : 0;
 
     for (let i = 0; i < maxOrbs; i++) {
       const wep = equippedWeapons[i];
@@ -828,34 +878,81 @@ export function drawEquippedWeaponOrbs(ctx, scene, zoom, role, onMediaLoaded) {
 
       const ox = pin.x + Math.cos(angle) * orbitR;
       const oy = pin.y + Math.sin(angle) * orbitR;
-      const ringColor = pin.color || '#d4a64f';
+      const orbKey = pin.id + ':' + wep.id;
+      const isHovered = hoveredOrbKey === orbKey;
+      const isPulsed = pulsedOrbKey === orbKey;
+      const drawR = isPulsed ? orbR * 1.18 : isHovered ? orbR * 1.1 : orbR;
+      const ringColor = isPulsed ? '#fde047' : isHovered ? '#f8e3a3' : pin.color || '#d4a64f';
+
+      // Registra posição exata em pixels CSS para clique/toque preciso em qualquer zoom
+      if (m && rect && rect.width > 0) {
+        const cssX = (m.a * ox + m.c * oy + m.e) * scaleX;
+        const cssY = (m.b * ox + m.d * oy + m.f) * scaleY;
+        const cssR = orbR * Math.hypot(m.a, m.b) * scaleX;
+        renderedWeaponOrbs.push({
+          key: orbKey,
+          sceneId: scene.id,
+          pinId: pin.id,
+          itemId: wep.id,
+          cssX,
+          cssY,
+          cssR,
+          pinCssX,
+          pinCssY
+        });
+      }
+
+      if (isHovered) {
+        const stats = computeItemAttackStats(wep, pin);
+        const mods = stats.isPureEffect
+          ? { hasAutoDis: false }
+          : getRollRuleModifiers(pin, { kind: 'attack', ability: stats.usedAbility, item: wep });
+        hoveredTooltipOrb = {
+          ox,
+          oy,
+          orbR: drawR,
+          hasAutoDis: Boolean(mods.hasAutoDis),
+          tooltipText:
+            wep.name +
+            (stats.summary ? ' • ' + stats.summary : '') +
+            (mods.hasAutoDis ? ' [DESV]' : '')
+        };
+      }
 
       ctx.save();
 
+      // Pulso externo ao disparar ataque pela esfera
+      if (isPulsed) {
+        ctx.beginPath();
+        ctx.arc(ox, oy, drawR + 4 / safeZoom, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.78)';
+        ctx.lineWidth = Math.max(2, 2.6 / safeZoom);
+        ctx.stroke();
+      }
+
       // 1. Sombra suave da esfera sobre o mapa
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-      ctx.shadowBlur = Math.max(4, 8 / safeZoom);
-      ctx.shadowOffsetY = Math.max(1.5, 2.5 / safeZoom);
+      ctx.shadowColor = isHovered || isPulsed ? 'rgba(212, 166, 79, 0.72)' : 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = Math.max(4, (isHovered || isPulsed ? 12 : 8) / safeZoom);
+      ctx.shadowOffsetY = isHovered || isPulsed ? 0 : Math.max(1.5, 2.5 / safeZoom);
 
       // 2. Fundo vítreo/translúcido da esfera (realça PNGs transparentes)
       const bgGrad = ctx.createRadialGradient(
-        ox - orbR * 0.32,
-        oy - orbR * 0.32,
-        orbR * 0.1,
+        ox - drawR * 0.32,
+        oy - drawR * 0.32,
+        drawR * 0.1,
         ox,
         oy,
-        orbR
+        drawR
       );
       bgGrad.addColorStop(0, 'rgba(42, 48, 62, 0.94)');
       bgGrad.addColorStop(0.75, 'rgba(17, 21, 30, 0.92)');
       bgGrad.addColorStop(1, 'rgba(9, 12, 18, 0.96)');
 
       ctx.beginPath();
-      ctx.arc(ox, oy, orbR, 0, Math.PI * 2);
+      ctx.arc(ox, oy, drawR, 0, Math.PI * 2);
       ctx.fillStyle = bgGrad;
       ctx.fill();
 
-      // Desliga sombra para os detalhes internos
       ctx.shadowColor = 'transparent';
       ctx.shadowBlur = 0;
       ctx.shadowOffsetY = 0;
@@ -867,14 +964,13 @@ export function drawEquippedWeaponOrbs(ctx, scene, zoom, role, onMediaLoaded) {
       if (cached && cached.img) {
         ctx.save();
         ctx.beginPath();
-        ctx.arc(ox, oy, Math.max(2, orbR - 1.5), 0, Math.PI * 2);
+        ctx.arc(ox, oy, Math.max(2, drawR - 1.5), 0, Math.PI * 2);
         ctx.clip();
 
         const iw = cached.img.naturalWidth || cached.img.width || 1;
         const ih = cached.img.naturalHeight || cached.img.height || 1;
-        const innerDiam = (orbR - 1.5) * 2;
+        const innerDiam = (drawR - 1.5) * 2;
 
-        // PNG/WebP transparente: encaixa inteiro com respiro (contain); JPG: preenche o círculo (cover)
         const scale = cached.hasAlpha
           ? Math.min((innerDiam * 0.88) / iw, (innerDiam * 0.88) / ih)
           : Math.max(innerDiam / iw, innerDiam / ih);
@@ -884,35 +980,191 @@ export function drawEquippedWeaponOrbs(ctx, scene, zoom, role, onMediaLoaded) {
         ctx.drawImage(cached.img, ox - dw / 2, oy - dh / 2, dw, dh);
         ctx.restore();
       } else {
-        drawFallbackWeaponGlyph(ctx, ox, oy, orbR, '#f8e3a3');
+        drawFallbackWeaponGlyph(ctx, ox, oy, drawR, '#f8e3a3');
       }
 
-      // 4. Reflexo sutil de esfera de vidro no topo esquerdo
-      const gloss = ctx.createLinearGradient(ox - orbR, oy - orbR, ox, oy);
-      gloss.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+      // 4. Reflexo sutil de esfera de vidro
+      const gloss = ctx.createLinearGradient(ox - drawR, oy - drawR, ox, oy);
+      gloss.addColorStop(0, 'rgba(255, 255, 255, 0.36)');
       gloss.addColorStop(0.55, 'rgba(255, 255, 255, 0.04)');
       gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
       ctx.beginPath();
-      ctx.arc(ox, oy, orbR - 1, 0, Math.PI * 2);
+      ctx.arc(ox, oy, drawR - 1, 0, Math.PI * 2);
       ctx.fillStyle = gloss;
       ctx.fill();
 
       // 5. Aro metálico da esfera
       ctx.beginPath();
-      ctx.arc(ox, oy, orbR, 0, Math.PI * 2);
-      ctx.lineWidth = Math.max(1.5, 2 / safeZoom);
+      ctx.arc(ox, oy, drawR, 0, Math.PI * 2);
+      ctx.lineWidth = Math.max(1.5, (isHovered || isPulsed ? 2.6 : 2) / safeZoom);
       ctx.strokeStyle = ringColor;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(ox, oy, Math.max(1, orbR - 1.4), 0, Math.PI * 2);
+      ctx.arc(ox, oy, Math.max(1, drawR - 1.4), 0, Math.PI * 2);
       ctx.lineWidth = Math.max(0.75, 0.9 / safeZoom);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
       ctx.stroke();
 
       ctx.restore();
     }
   }
+
+  if (hoveredTooltipOrb) {
+    drawOrbHoverTooltip(ctx, hoveredTooltipOrb, safeZoom);
+  }
+}
+
+function findWeaponOrbAtClientPoint(canvas, clientX, clientY) {
+  if (!canvas || !renderedWeaponOrbs.length) return null;
+  const rect = canvas.getBoundingClientRect();
+  const lx = clientX - rect.left;
+  const ly = clientY - rect.top;
+  const scene = getActiveScene();
+  if (!scene) return null;
+
+  for (let i = renderedWeaponOrbs.length - 1; i >= 0; i--) {
+    const orb = renderedWeaponOrbs[i];
+    if (orb.sceneId !== scene.id) continue;
+    if (orb.cssR < 5) continue;
+
+    const dist = Math.hypot(lx - orb.cssX, ly - orb.cssY);
+    const touchPadR = Math.max(orb.cssR + 4, 14);
+    if (dist > touchPadR) continue;
+
+    // Se estiver só na margem extra de toque (fora do desenho da esfera), não rouba clique do centro do token
+    if (dist > orb.cssR) {
+      const distToPin = Math.hypot(lx - orb.pinCssX, ly - orb.pinCssY);
+      if (distToPin < dist) continue;
+    }
+
+    const pin = (scene.pins || []).find((p) => p.id === orb.pinId);
+    if (!pin) continue;
+    const item = (pin.bag?.items || []).find((it) => it.id === orb.itemId);
+    if (!item) continue;
+
+    return { orb, pin, item };
+  }
+  return null;
+}
+
+/**
+ * Conecta clique/toque e hover nas esferas de arma no canvas do tabuleiro.
+ * Intercepta antes do arraste do mapa/pin para disparar o ataque direto no Chat 3D.
+ */
+export function bindWeaponOrbInteractions(canvas, requestRender) {
+  if (!canvas || canvas.dataset.weaponOrbBound === '1') return;
+  canvas.dataset.weaponOrbBound = '1';
+
+  const host = canvas.parentElement || canvas;
+  let suppressUntil = 0;
+  let savedCursor = '';
+  let cursorApplied = false;
+
+  const canRollForPin = (pin) => {
+    if (!pin) return false;
+    if (state.role === 'gm') return true;
+    return pin.id === state.activePlayerPinId;
+  };
+
+  host.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.target !== canvas) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      const hit = findWeaponOrbAtClientPoint(canvas, e.clientX, e.clientY);
+      if (!hit) return;
+
+      const allowed = canRollForPin(hit.pin);
+      if (!allowed) {
+        if (state.role !== 'gm' && hit.pin.type === 'player' && !state.activePlayerPinId) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          suppressUntil = performance.now() + 420;
+          showToast('Assuma este personagem primeiro para atacar pela esfera.');
+        }
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      suppressUntil = performance.now() + 420;
+
+      pulsedOrbKey = hit.orb.key;
+      clearTimeout(pulseResetTimer);
+      pulseResetTimer = setTimeout(() => {
+        pulsedOrbKey = null;
+        if (typeof requestRender === 'function') requestRender();
+      }, 320);
+
+      const manualMode = e.shiftKey ? 'adv' : e.altKey ? 'dis' : 'normal';
+      triggerEquippedItemAttack(hit.pin, hit.item, { manualMode });
+      if (typeof requestRender === 'function') requestRender();
+    },
+    { capture: true }
+  );
+
+  host.addEventListener(
+    'pointerup',
+    (e) => {
+      if (e.target !== canvas) return;
+      if (performance.now() < suppressUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    },
+    { capture: true }
+  );
+
+  host.addEventListener(
+    'click',
+    (e) => {
+      if (e.target !== canvas) return;
+      if (performance.now() < suppressUntil) {
+        suppressUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    },
+    { capture: true }
+  );
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    const hit = findWeaponOrbAtClientPoint(canvas, e.clientX, e.clientY);
+    const nextKey = hit && canRollForPin(hit.pin) ? hit.orb.key : null;
+
+    if (nextKey !== hoveredOrbKey) {
+      hoveredOrbKey = nextKey;
+      if (nextKey) {
+        if (!cursorApplied) {
+          savedCursor = canvas.style.cursor;
+          cursorApplied = true;
+        }
+        canvas.style.cursor = 'pointer';
+      } else if (cursorApplied) {
+        canvas.style.cursor = savedCursor;
+        cursorApplied = false;
+      }
+      if (typeof requestRender === 'function') requestRender();
+    }
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    if (hoveredOrbKey !== null || cursorApplied) {
+      hoveredOrbKey = null;
+      if (cursorApplied) {
+        canvas.style.cursor = savedCursor;
+        cursorApplied = false;
+      }
+      if (typeof requestRender === 'function') requestRender();
+    }
+  });
 }
 
 // ========================================================
