@@ -216,9 +216,28 @@
           <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="wearable">Vestuário</button>
           <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="gear">Aventura &amp; Kits</button>
         </div>
-        <button type="button" class="btn btn-primary btn-sm" data-catalog-tab="custom" style="width:100%;justify-content:center;margin-top:6px;">
+                <button type="button" class="btn btn-primary btn-sm" data-catalog-tab="custom" style="width:100%;justify-content:center;margin-top:6px;">
           + Itens Criados (<span id="sidebar-custom-cat-count">0</span>)
         </button>
+      </section>
+
+      <!-- Seção: Catálogo de Pins (Moldes & Álbuns do Mestre) -->
+      <section class="panel-section" id="sidebar-pin-catalog-section">
+        <h2>Catálogo de Pins</h2>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-open-pin-catalog" style="width:100%;justify-content:center;">
+          Abrir Catálogo (<span id="sidebar-pin-cat-count">0</span>)
+        </button>
+        <div class="pin-add-grid">
+          <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="local">Locais</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="npc">NPCs</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="document">Docs</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="player">Jogadores</button>
+        </div>
+        <div class="pcat-side-albums-head">
+          <span>Álbuns</span>
+          <button type="button" class="mini-btn" id="btn-side-new-pin-album" title="Criar novo álbum">+</button>
+        </div>
+        <div id="sidebar-pin-albums-list" class="pcat-side-albums-list"></div>
       </section>
     </aside>
 
