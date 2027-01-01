@@ -1426,18 +1426,27 @@ export function ensureSpellbookData(pin) {
   const def = createDefaultSpellbook();
   if (!pin.spellbook || typeof pin.spellbook !== 'object') {
     pin.spellbook = def;
-  } else {
-    pin.spellbook = {
-      ...def,
-      ...pin.spellbook,
-      mode: pin.spellbook.mode === 'manual' ? 'manual' : 'auto',
-      manualEnabled: Boolean(pin.spellbook.manualEnabled),
-      manualMaxSlots: { ...def.manualMaxSlots, ...(pin.spellbook.manualMaxSlots || {}) },
-      usedSlots: { ...def.usedSlots, ...(pin.spellbook.usedSlots || {}) },
-      pactUsed: Math.max(0, Number(pin.spellbook.pactUsed) || 0)
-    };
+    return pin.spellbook;
   }
-  return pin.spellbook;
+  const sb = pin.spellbook;
+  sb.mode = sb.mode === 'manual' ? 'manual' : 'auto';
+  sb.manualEnabled = Boolean(sb.manualEnabled);
+  if (!sb.manualMaxSlots || typeof sb.manualMaxSlots !== 'object') {
+    sb.manualMaxSlots = { ...def.manualMaxSlots };
+  } else {
+    for (let c = 1; c <= 9; c++) {
+      if (sb.manualMaxSlots[c] === undefined) sb.manualMaxSlots[c] = 0;
+    }
+  }
+  if (!sb.usedSlots || typeof sb.usedSlots !== 'object') {
+    sb.usedSlots = { ...def.usedSlots };
+  } else {
+    for (let c = 1; c <= 9; c++) {
+      if (sb.usedSlots[c] === undefined) sb.usedSlots[c] = 0;
+    }
+  }
+  sb.pactUsed = Math.max(0, Number(sb.pactUsed) || 0);
+  return sb;
 }
 
 export function isPinSpellcaster(pin) {
@@ -1864,21 +1873,21 @@ export function mountGrimoireTab({
       levelLockNotice +
       '<div class="grim-circles-stack">' + sectionsHtml + '</div>';
 
-    // Alternar Auto (Livro) <-> Manual
+        // Alternar Auto (Livro) <-> Manual
     const modeBtn = container.querySelector('#grim-mode-btn');
     if (modeBtn) {
       modeBtn.onclick = () => {
-        if (sb.mode !== 'manual') {
-          // Copia os espaços oficiais atuais como ponto de partida do modo Manual
+        const liveSb = ensureSpellbookData(pin);
+        if (liveSb.mode !== 'manual') {
           for (let c = 1; c <= 9; c++) {
-            sb.manualMaxSlots[c] = prog.isPactMagic && c === prog.pactLevel
+            liveSb.manualMaxSlots[c] = prog.isPactMagic && c === prog.pactLevel
               ? prog.pactMax
               : (prog.maxSlots[c] || 0);
           }
-          sb.mode = 'manual';
+          liveSb.mode = 'manual';
           showToast('Grimório em modo Manual: use − e + para definir espaços em cada círculo.');
         } else {
-          sb.mode = 'auto';
+          liveSb.mode = 'auto';
           showToast('Grimório em modo Automático (regras oficiais da classe).');
         }
         saveGrimoire();
@@ -1890,7 +1899,9 @@ export function mountGrimoireTab({
     const shortRestBtn = container.querySelector('#grim-short-rest');
     if (shortRestBtn) {
       shortRestBtn.onclick = () => {
-        sb.pactUsed = 0;
+        const liveSb = ensureSpellbookData(pin);
+        liveSb.pactUsed = 0;
+        selectedUpcast.clear();
         saveGrimoire();
         render();
         showToast('Descanso Curto: espaços de Pacto restaurados!');
@@ -1901,8 +1912,10 @@ export function mountGrimoireTab({
     const longRestBtn = container.querySelector('#grim-long-rest');
     if (longRestBtn) {
       longRestBtn.onclick = () => {
-        sb.pactUsed = 0;
-        for (let c = 1; c <= 9; c++) sb.usedSlots[c] = 0;
+        const liveSb = ensureSpellbookData(pin);
+        liveSb.pactUsed = 0;
+        for (let c = 1; c <= 9; c++) liveSb.usedSlots[c] = 0;
+        selectedUpcast.clear();
         saveGrimoire();
         render();
         showToast('Descanso Longo: todos os espaços de magia restaurados!');
