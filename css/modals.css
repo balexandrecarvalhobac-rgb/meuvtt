@@ -6496,4 +6496,55 @@ body[data-role="gm"] .topbar .player-only {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+/* =========================================================
+   SISTEMA DE LUZ — ETAPA 1 (CATÁLOGO DE ITENS)
+   ========================================================= */
+.cat-light-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.cat-light-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cat-light-grid.hidden {
+  display: none !important;
+}
+
+.cat-light-grid .field > span {
+  font-size: 10px;
+}
+
+.cat-light-grid .modal-input,
+.cat-light-grid .modal-select {
+  height: 28px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+}
+
+.cat-stat-pill.pill-light {
+  background: rgba(251, 191, 36, 0.16) !important;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fbbf24 !important;
+}
+
+[data-theme="light"] .cat-stat-pill.pill-light {
+  background: rgba(217, 119, 6, 0.12) !important;
+  border-color: rgba(217, 119, 6, 0.4);
+  color: #b45309 !important;
+}
+
+@media (max-width: 540px) {
+  .cat-light-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 /* FIM DO MODALS.CSS */
