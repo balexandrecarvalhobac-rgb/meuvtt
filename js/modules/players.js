@@ -1292,28 +1292,40 @@ export function mountDnd5eSheet({
       .filter(Boolean)
       .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, 'pt-BR'));
 
-    resolved.forEach((sp) => {
+        resolved.forEach((sp) => {
       const row = document.createElement('div');
       row.className = 'macro-roll-wrap sp-grim-row';
+      const canUpcast = sp.level > 0 && sp.level < 9 && Boolean(sp.scale && sp.scale.trim());
       const meta = [
         sp.level === 0 ? 'Truque' : sp.level + 'º',
         sp.save ? 'CD ' + st.saveDc + ' ' + sp.save : '',
         sp.formula || sp.school
       ].filter(Boolean).join(' • ');
 
+      let upHtml = '';
+      if (canUpcast) {
+        const opts = [];
+        for (let lv = sp.level; lv <= 9; lv++) {
+          opts.push('<option value="' + lv + '">' + lv + 'º</option>');
+        }
+        upHtml = '<select class="spcat-upcast-sel sp-grim-lvl" title="Círculo para conjurar">' + opts.join('') + '</select>';
+      }
+
       row.innerHTML =
         '<button type="button" class="macro-roll-btn sp-grim-cast">' +
           '<strong><span></span></strong>' +
           '<span class="macro-formula-lbl"></span>' +
         '</button>' +
+        upHtml +
         '<button type="button" class="mini-btn sp-grim-del" title="Remover do grimório">' + getUiIcon('close', 12) + '</button>';
 
       row.querySelector('strong span').textContent = sp.name;
       row.querySelector('.macro-formula-lbl').textContent = meta;
       row.querySelector('.sp-grim-cast').onclick = () => {
+        const lvlSel = row.querySelector('.sp-grim-lvl');
         castSpellFromData(sp, {
           pin,
-          castLevel: sp.level,
+          castLevel: lvlSel ? Number(lvlSel.value) : sp.level,
           advMode: sheetRollMode,
           secret: getSecret()
         });
