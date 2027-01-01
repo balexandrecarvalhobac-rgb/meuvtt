@@ -105,8 +105,26 @@ export async function exportBundleJSON(projectData) {
     for (const mid of Object.values(projectData.catalogImages)) addId(mid);
   }
 
-  for (const customItem of projectData.customCatalog || []) {
+    for (const customItem of projectData.customCatalog || []) {
     addId(customItem?.imageId);
+  }
+
+  for (const tpl of projectData.pinCatalog?.templates || []) {
+    const d = tpl?.data;
+    if (!d) continue;
+    addId(d.imageId);
+    addId(d.dialogueImageId);
+    if (d.sprites && typeof d.sprites === 'object') {
+      for (const sid of Object.values(d.sprites)) addId(sid);
+    }
+    for (const bagItem of d.bag?.items || []) {
+      addId(bagItem?.imageId);
+    }
+    if (d.equipment && typeof d.equipment === 'object') {
+      for (const slot of Object.values(d.equipment)) {
+        if (slot && typeof slot === 'object') addId(slot.imageId);
+      }
+    }
   }
 
   const mediaBundle = {};
