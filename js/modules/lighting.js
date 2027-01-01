@@ -290,7 +290,7 @@ export function isPointVisibleToPlayer(worldX, worldY, scene) {
 }
 
 // ========================================================
-// RENDERIZAÇÃO DA ESCURIDÃO, LUZES E OVERLAYS DO MESTRE
+// RECORTE DO GRID E RENDERIZAÇÃO DA ESCURIDÃO / LUZES
 // ========================================================
 function cutRadialLight(ctx, x, y, r, innerStop, innerAlpha, midAlpha) {
   if (r <= 1) return;
@@ -304,84 +304,6 @@ function cutRadialLight(ctx, x, y, r, innerStop, innerAlpha, midAlpha) {
   }
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
-}
-
-function traceLitAreasPath(ctx, lights, dvs, cell) {
-  ctx.beginPath();
-  for (const dv of dvs) {
-    ctx.moveTo(dv.x + dv.radiusPx, dv.y);
-    ctx.arc(dv.x, dv.y, dv.radiusPx, 0, Math.PI * 2);
-  }
-  for (const src of lights) {
-    if (src.shape === 'cone') {
-      const selfR = cell * 0.55;
-      ctx.moveTo(src.x + selfR, src.y);
-      ctx.arc(src.x, src.y, selfR, 0, Math.PI * 2);
-      const half = src.angleRad / 2;
-      ctx.moveTo(src.x, src.y);
-      ctx.arc(src.x, src.y, src.totalPx, src.dirRad - half, src.dirRad + half);
-      ctx.closePath();
-    } else {
-      ctx.moveTo(src.x + src.totalPx, src.y);
-      ctx.arc(src.x, src.y, src.totalPx, 0, Math.PI * 2);
-    }
-  }
-}
-
-/**
- * Oculta o grid e o destaque do cursor dentro de áreas escuras para jogadores,
- * revelando-os apenas em áreas claras, sob luz acesa ou dentro da Visão no Escuro.
- */
-export function drawPlayerAwareGrid(ctx, scene, drawFn) {
-  if (!scene || typeof drawFn !== 'function') return;
-  const lighting = normalizeSceneLighting(scene.lighting);
-  const effectiveRole = getEffectiveRole();
-
-  if (effectiveRole === 'gm' || lighting.mode === 'normal') {
-    drawFn();
-    return;
-  }
-
-  const { cell } = getPxPerMeter(scene);
-  const lights = collectSceneLightSources(scene, effectiveRole);
-  const dvs = collectDarkvisionSources(scene, effectiveRole);
-  const hasAnyLit = lights.length > 0 || dvs.length > 0;
-
-  if (lighting.scope === 'full') {
-    if (!hasAnyLit) return;
-    ctx.save();
-    traceLitAreasPath(ctx, lights, dvs, cell);
-    ctx.clip();
-    drawFn();
-    ctx.restore();
-    return;
-  }
-
-  if (!lighting.zones.length) {
-    drawFn();
-    return;
-  }
-
-  // 1. Parte clara (fora das zonas escuras)
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, scene.width, scene.height);
-  for (const z of lighting.zones) traceZonePath(ctx, z);
-  ctx.clip('evenodd');
-  drawFn();
-  ctx.restore();
-
-  // 2. Dentro das zonas escuras, apenas onde há luz acesa ou Visão no Escuro
-  if (hasAnyLit) {
-    ctx.save();
-    ctx.beginPath();
-    for (const z of lighting.zones) traceZonePath(ctx, z);
-    ctx.clip();
-    traceLitAreasPath(ctx, lights, dvs, cell);
-    ctx.clip();
-    drawFn();
-    ctx.restore();
-  }
 }
 
 function traceLitAreasPath(ctx, lights, dvs, cell) {
@@ -506,7 +428,7 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
       octx.clip();
     }
 
-        // Densidade da escuridão por modo e visão
+    // Densidade da escuridão por modo e visão
     let darkFill;
     if (lighting.mode === 'pitch') {
       darkFill = isGmView ? 'rgba(4, 7, 16, 0.52)' : 'rgba(2, 4, 10, 1)';
