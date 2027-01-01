@@ -237,7 +237,40 @@
           <span>Álbuns</span>
           <button type="button" class="mini-btn" id="btn-side-new-pin-album" title="Criar novo álbum">+</button>
         </div>
-        <div id="sidebar-pin-albums-list" class="pcat-side-albums-list"></div>
+                <div id="sidebar-pin-albums-list" class="pcat-side-albums-list"></div>
+      </section>
+
+      <!-- Seção: Iluminação & Escuro (Normal / Escuro Total / Breu) -->
+      <section class="panel-section" id="sidebar-lighting-section">
+        <h2>Iluminação &amp; Escuro</h2>
+        <div class="field">
+          <span>Nível de Escuridão</span>
+          <div class="light-seg-row light-seg-3">
+            <button type="button" class="light-seg-btn active" data-light-mode="normal">Normal</button>
+            <button type="button" class="light-seg-btn" data-light-mode="dark">Escuro Total</button>
+            <button type="button" class="light-seg-btn" data-light-mode="pitch">Breu</button>
+          </div>
+        </div>
+        <div class="field">
+          <span>Alcance no Mapa</span>
+          <div class="light-seg-row light-seg-2">
+            <button type="button" class="light-seg-btn active" data-light-scope="full">Mapa Total</button>
+            <button type="button" class="light-seg-btn" data-light-scope="partial">Mapa Parcial</button>
+          </div>
+        </div>
+        <div id="light-partial-controls" class="light-partial-box hidden">
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-light-draw-rect" style="flex:1;justify-content:center;">+ Retângulo</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-light-draw-poly" style="flex:1;justify-content:center;">+ Polígono</button>
+          </div>
+          <div id="light-zones-list" class="light-zones-list"></div>
+          <button type="button" class="btn btn-danger-ghost btn-sm hidden" id="btn-light-clear-zones" style="width:100%;justify-content:center;">Limpar Áreas</button>
+        </div>
+        <label class="checkbox-row" title="Mostra o mapa exatamente com a escuridão vista pelos jogadores (selecione um personagem para testar a Visão no Escuro dele)">
+          <input type="checkbox" id="chk-light-gm-preview" />
+          <span>Pré-visualizar visão do jogador</span>
+        </label>
+        <p class="hint-text" id="light-active-sources-hint" style="margin:0;"></p>
       </section>
     </aside>
 
