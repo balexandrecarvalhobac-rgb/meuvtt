@@ -246,6 +246,39 @@ export function collectSceneLightSources(scene, effectiveRole) {
     }
   }
 
+    // 1.5. Magias de luz ativas nos tokens (Luz, Luz do Dia, Chama Contínua, etc.)
+  for (const pin of scene.pins || []) {
+    if (pin.type !== 'npc' && pin.type !== 'player') continue;
+    if (effectiveRole !== 'gm' && isPinHiddenForRole(pin, effectiveRole)) continue;
+    const spLight = pin.spellLight;
+    if (!spLight || typeof spLight !== 'object') continue;
+
+    const bright = Math.max(0, Number(spLight.bright) || 0);
+    const dim = Math.max(0, Number(spLight.dim) || 0);
+    const totalMeters = bright + dim;
+    if (totalMeters <= 0) continue;
+
+    const shape = spLight.shape === 'cone' ? 'cone' : 'circle';
+    const angleDeg = shape === 'cone' ? Math.max(15, Math.min(180, Number(spLight.angle) || 60)) : 360;
+    const dirDeg = Number.isFinite(Number(pin.lightAngle))
+      ? Number(pin.lightAngle)
+      : (FACING_ANGLES_DEG[pin.facing] ?? 90);
+
+    sources.push({
+      pinId: pin.id,
+      spellLightId: spLight.spellId || 'spell_light',
+      x: pin.x,
+      y: pin.y,
+      brightPx: bright * pxPerMeter,
+      totalPx: totalMeters * pxPerMeter,
+      shape,
+      angleRad: (angleDeg * Math.PI) / 180,
+      dirRad: (dirDeg * Math.PI) / 180,
+      color: spLight.color || '#fff4c2',
+      flicker: Boolean(spLight.flicker)
+    });
+  }
+
   // 2. Equipamentos de luz soltos no chão do cenário
   for (const drop of scene.droppedLights || []) {
     if (!drop?.lit) continue;
