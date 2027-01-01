@@ -352,7 +352,11 @@ export function addNpcPin(sceneId, config) {
     hp: Number(config.hp ?? 20),
     maxHp: Math.max(1, Number(config.maxHp ?? 20)),
     ac: Number(config.ac ?? 12),
-    macros: Array.isArray(config.macros) ? config.macros : [],
+        macros: Array.isArray(config.macros) ? config.macros : [],
+    damageAffinities:
+      config.damageAffinities && typeof config.damageAffinities === 'object'
+        ? { ...config.damageAffinities }
+        : {},
     recruitable: Boolean(config.recruitable),
     recruited: Boolean(config.recruited),
     hidden: config.roleTag === 'player' ? false : Boolean(config.hidden)
