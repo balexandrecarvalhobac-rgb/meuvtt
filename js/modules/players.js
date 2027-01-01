@@ -342,30 +342,148 @@ export function mountDnd5eSheet({
     ? 'Características, Ações & Traços'
     : 'Características, Talentos & Traços';
 
-  container.innerHTML =
-        '<div class="dnd-header-grid dnd-header-compact">' +
-      '<label class="field">' +
-        '<span>Classe</span>' +
-        '<select class="modal-select" id="sh-class-select">' + classOptionsHtml + '</select>' +
-        '<input class="modal-input dnd-custom-inline hidden" id="sh-class-custom" type="text" placeholder="Classe personalizada" />' +
-      '</label>' +
-      '<label class="field">' +
-        '<span id="sh-subclass-label">Subclasse</span>' +
-        '<select class="modal-select" id="sh-subclass-select"></select>' +
-        '<input class="modal-input dnd-custom-inline hidden" id="sh-subclass-custom" type="text" placeholder="Subclasse personalizada" />' +
-      '</label>' +
-      '<label class="field">' +
-        '<span>Raça</span>' +
-        '<select class="modal-select" id="sh-race-select">' + raceOptionsHtml + '</select>' +
-        '<input class="modal-input dnd-custom-inline hidden" id="sh-race-custom" type="text" placeholder="Raça personalizada" />' +
-      '</label>' +
-      '<label class="field">' +
-        '<span>' + (isNpc ? 'Nv / ND' : 'Nível') + '</span>' +
-        '<input class="modal-input" id="sh-level" type="number" min="1" max="20" />' +
+    container.innerHTML =
+    '<!-- ZONA 1: VIDA, DESCANSO & VITAIS DE COMBATE -->' +
+    '<div class="dnd-hp-panel dnd-hp-compact">' +
+      '<div class="dnd-hp-top-grid">' +
+        '<div class="dnd-hp-pair">' +
+          '<span class="dnd-mini-lbl">PV (Atual / Máx)</span>' +
+          '<div class="dnd-hp-slash-row">' +
+            '<input class="modal-input" id="sh-hp" type="number" min="0" max="9999" title="HP Atual" />' +
+            '<span class="dnd-hp-slash">/</span>' +
+            '<input class="modal-input" id="sh-maxhp" type="number" min="1" max="9999" title="HP Máximo" />' +
+          '</div>' +
+        '</div>' +
+        '<label class="dnd-hp-mini-field">' +
+          '<span class="dnd-mini-lbl">Temp.</span>' +
+          '<input class="modal-input" id="sh-temphp" type="number" min="0" max="9999" />' +
+        '</label>' +
+        '<div class="dnd-hp-mini-field dnd-hd-field">' +
+          '<span class="dnd-mini-lbl">Dado Vida</span>' +
+          '<div class="dnd-inline-roll">' +
+            '<input class="modal-input" id="sh-hitdice" type="text" placeholder="1d10" />' +
+            '<button type="button" class="mini-btn" id="sh-hitdice-roll" title="Rolar Dado de Vida no Chat">' + getUiIcon('d20', 12) + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="dnd-hp-rest-actions">' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="sh-short-rest" title="Descanso Curto: restaura espaços de Pacto (Bruxo)">Curto</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" id="sh-long-rest" title="Descanso Longo: PV ao máximo, zera morte e recupera espaços de magia">Longo</button>' +
+          '<button type="button" class="mini-btn dnd-death-toggle-btn" id="sh-death-toggle" title="Testes contra a Morte (abre automaticamente com 0 PV)">☠</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="dnd-death-row hidden" id="sh-death-row">' +
+        '<div class="dnd-death-group">' +
+          '<span>Sucessos</span>' +
+          '<div class="death-dots" id="sh-ds-success"></div>' +
+        '</div>' +
+        '<div class="dnd-death-group">' +
+          '<span>Falhas</span>' +
+          '<div class="death-dots" id="sh-ds-fail"></div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="sh-death-roll" title="Rolar Teste contra a Morte (d20)">' +
+          getUiIcon('d20', 12) + '<span>Rolar Morte</span>' +
+        '</button>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="dnd-vitals-strip dnd-vitals-compact">' +
+      '<div class="dnd-stat-box dnd-ac-box">' +
+        '<div class="dnd-ac-head-row">' +
+          '<span class="dnd-stat-label">CA</span>' +
+          '<button type="button" class="dnd-auto-ac-pill" id="sh-ac-auto-toggle" title="Alternar CA Automática / Manual">Auto</button>' +
+        '</div>' +
+        '<input class="dnd-stat-input" id="sh-ac" type="number" min="0" max="99" />' +
+      '</div>' +
+      '<button type="button" class="dnd-stat-box dnd-stat-roll" id="sh-init-roll" title="Rolar Iniciativa no Chat">' +
+        '<span class="dnd-stat-label">' + getUiIcon('d20', 11) + ' Inic.</span>' +
+        '<strong class="dnd-stat-big" id="sh-init-val">+0</strong>' +
+      '</button>' +
+      '<div class="dnd-stat-box">' +
+        '<span class="dnd-stat-label">Desloc.</span>' +
+        '<input class="dnd-stat-input" id="sh-speed" type="text" placeholder="9m" />' +
+      '</div>' +
+      '<div class="dnd-stat-box">' +
+        '<span class="dnd-stat-label">Prof.</span>' +
+        '<strong class="dnd-stat-big" id="sh-prof-val">+2</strong>' +
+      '</div>' +
+      '<div class="dnd-stat-box">' +
+        '<span class="dnd-stat-label">Perc.</span>' +
+        '<strong class="dnd-stat-big" id="sh-passive-perc">10</strong>' +
+      '</div>' +
+      '<label class="dnd-stat-box dnd-insp-box">' +
+        '<span class="dnd-stat-label">Insp.</span>' +
+        '<input type="checkbox" id="sh-inspiration" />' +
       '</label>' +
     '</div>' +
-        '<details class="dnd-extra-details">' +
-      '<summary>Antecedente, Tendência, XP &amp; Grimório</summary>' +
+
+    '<div class="dnd-status-bar">' +
+      '<div class="dnd-status-pills">' +
+        '<button type="button" class="dnd-meta-pill" id="sh-pill-ac" title="Clique para ver regra de CA, bônus extra e Classe/Raça">CA Auto</button>' +
+        '<button type="button" class="dnd-meta-pill" id="sh-pill-dv" title="Clique para configurar Visão no Escuro">Visão: Off</button>' +
+      '</div>' +
+      '<div class="dnd-roll-mode-group">' +
+        '<button type="button" class="dnd-roll-mode-btn active" data-rmode="normal" title="Rolagem Normal">Normal</button>' +
+        '<button type="button" class="dnd-roll-mode-btn" data-rmode="adv" title="Vantagem">Vant.</button>' +
+        '<button type="button" class="dnd-roll-mode-btn" data-rmode="dis" title="Desvantagem">Desv.</button>' +
+      '</div>' +
+    '</div>' +
+    '<div id="sh-ac-alerts" class="dnd-ac-alerts"></div>' +
+
+    '<!-- ZONA 2: ATRIBUTOS, ATAQUES, RESISTÊNCIAS & PERÍCIAS -->' +
+    '<div class="dnd-abilities-grid dnd-abilities-compact" id="sh-abilities-grid"></div>' +
+
+    '<div class="dnd-card dnd-attacks-card">' +
+      '<div class="dnd-card-title dnd-title-spread">' +
+        '<span>Ataques &amp; Macros</span>' +
+        '<button type="button" class="mini-btn" id="sh-atk-form-toggle" title="Adicionar ataque ou macro manual">+ Macro</button>' +
+      '</div>' +
+      '<div id="sh-equipped-attacks" class="macro-roll-list equipped-atk-list"></div>' +
+      '<div id="sh-attacks-list" class="macro-roll-list"></div>' +
+      '<div class="dnd-quick-atk hidden" id="sh-quick-atk-box">' +
+        '<input class="modal-input" id="sh-atk-name" type="text" placeholder="Ataque / Magia" />' +
+        '<input class="modal-input" id="sh-atk-form" type="text" placeholder="1d20+5" />' +
+        '<input class="modal-input" id="sh-atk-dmg" type="text" placeholder="1d8+3" />' +
+        '<button type="button" class="btn btn-primary btn-sm" id="sh-atk-add" title="Adicionar ataque ou macro">' + getUiIcon('plus', 12) + '<span>Salvar</span></button>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="dnd-card dnd-saves-card">' +
+      '<div class="dnd-card-title">Testes de Resistência</div>' +
+      '<div id="sh-saves-list" class="dnd-check-list dnd-saves-grid"></div>' +
+    '</div>' +
+
+    '<div class="dnd-card dnd-skills-card">' +
+      '<div class="dnd-card-title dnd-title-spread">' +
+        '<span>Perícias</span>' +
+        '<span class="hint-text" style="font-size:10px;font-weight:500;">bolinha: prof. / 2×</span>' +
+      '</div>' +
+      '<div id="sh-skills-list" class="dnd-check-list dnd-skills-grid"></div>' +
+    '</div>' +
+
+    '<!-- ZONA 3: CONSTRUÇÃO, REGRAS & ANOTAÇÕES (RECOLHIDAS) -->' +
+    '<details class="dnd-extra-details" id="sh-build-details">' +
+      '<summary>Classe, Raça, Nível, Regras de CA &amp; Visão no Escuro</summary>' +
+      '<div class="dnd-header-grid dnd-header-compact" style="margin-top:6px;">' +
+        '<label class="field">' +
+          '<span>Classe</span>' +
+          '<select class="modal-select" id="sh-class-select">' + classOptionsHtml + '</select>' +
+          '<input class="modal-input dnd-custom-inline hidden" id="sh-class-custom" type="text" placeholder="Classe personalizada" />' +
+        '</label>' +
+        '<label class="field">' +
+          '<span id="sh-subclass-label">Subclasse</span>' +
+          '<select class="modal-select" id="sh-subclass-select"></select>' +
+          '<input class="modal-input dnd-custom-inline hidden" id="sh-subclass-custom" type="text" placeholder="Subclasse personalizada" />' +
+        '</label>' +
+        '<label class="field">' +
+          '<span>Raça</span>' +
+          '<select class="modal-select" id="sh-race-select">' + raceOptionsHtml + '</select>' +
+          '<input class="modal-input dnd-custom-inline hidden" id="sh-race-custom" type="text" placeholder="Raça personalizada" />' +
+        '</label>' +
+        '<label class="field">' +
+          '<span>' + (isNpc ? 'Nv / ND' : 'Nível') + '</span>' +
+          '<input class="modal-input" id="sh-level" type="number" min="1" max="20" />' +
+        '</label>' +
+      '</div>' +
       '<div class="dnd-extra-grid">' +
         '<label class="field">' +
           '<span>Antecedente</span>' +
@@ -380,158 +498,54 @@ export function mountDnd5eSheet({
           '<input class="modal-input" id="sh-xp" type="number" min="0" />' +
         '</label>' +
       '</div>' +
-      '<label class="checkbox-row" style="margin-top:6px;" title="Libera a aba Grimório mesmo para classes não mágicas (ex.: talento mágico ou classe personalizada)">' +
+      '<div class="dnd-ac-rule-box" id="sh-ac-rule-box">' +
+        '<div class="dnd-ac-rule-top">' +
+          '<div class="dnd-ac-rule-info">' +
+            '<strong id="sh-ac-formula-lbl">CA Automática</strong>' +
+            '<span class="hint-text" id="sh-ac-prof-lbl"></span>' +
+          '</div>' +
+          '<label class="dnd-ac-misc-wrap" title="Bônus extra de CA (ex.: Estilo Defesa +1, Escudo da Fé +2)">' +
+            '<span>+Extra</span>' +
+            '<input type="number" id="sh-ac-misc" min="-10" max="20" value="0" />' +
+          '</label>' +
+        '</div>' +
+        '<div id="sh-race-trait-line" class="dnd-race-trait-line"></div>' +
+      '</div>' +
+      '<div class="dnd-dv-bar" id="sh-dv-bar">' +
+        '<div class="dnd-dv-head">' +
+          '<span class="dnd-dv-title">' + getUiIcon('eye', 12) + '<span>Visão no Escuro</span></span>' +
+          '<button type="button" class="dnd-auto-ac-pill" id="sh-dv-mode-toggle" title="Alternar entre detecção automática pela Raça ou controle Manual">Auto (Raça)</button>' +
+        '</div>' +
+        '<div class="dnd-dv-controls">' +
+          '<span class="hint-text dnd-dv-auto-status" id="sh-dv-auto-status"></span>' +
+          '<div class="dnd-dv-manual-row hidden" id="sh-dv-manual-row">' +
+            '<label class="dnd-dv-chk-lbl"><input type="checkbox" id="sh-dv-enabled" /><span>Ativa</span></label>' +
+            '<input class="modal-input dnd-dv-range" id="sh-dv-range" type="number" min="1.5" max="90" step="1.5" value="18" />' +
+            '<span class="hint-text">m</span>' +
+            '<button type="button" class="mini-btn dnd-dv-preset" data-dv="18" title="18m (60 pés — padrão)">18m</button>' +
+            '<button type="button" class="mini-btn dnd-dv-preset" data-dv="36" title="36m (120 pés — superior)">36m</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<label class="checkbox-row" style="margin-top:6px;" title="Libera a aba Grimório mesmo para classes não mágicas">' +
         '<input type="checkbox" id="sh-manual-grimoire" />' +
         '<span>Habilitar subaba Grimório manualmente</span>' +
       '</label>' +
     '</details>' +
 
-    '<div class="dnd-vitals-strip">' +
-      '<div class="dnd-stat-box">' +
-        '<span class="dnd-stat-label">Proficiência</span>' +
-        '<strong class="dnd-stat-big" id="sh-prof-val">+2</strong>' +
-      '</div>' +
-      '<div class="dnd-stat-box dnd-ac-box">' +
-        '<div class="dnd-ac-head-row">' +
-          '<span class="dnd-stat-label">CA</span>' +
-          '<button type="button" class="dnd-auto-ac-pill" id="sh-ac-auto-toggle" title="Alternar CA Automática (rastreia armadura, classe e raça) / Manual">Auto</button>' +
-        '</div>' +
-        '<input class="dnd-stat-input" id="sh-ac" type="number" min="0" max="99" />' +
-      '</div>' +
-      '<button type="button" class="dnd-stat-box dnd-stat-roll" id="sh-init-roll" title="Rolar Iniciativa no Chat">' +
-        '<span class="dnd-stat-label">' + getUiIcon('d20', 12) + ' Iniciativa</span>' +
-        '<strong class="dnd-stat-big" id="sh-init-val">+0</strong>' +
-      '</button>' +
-      '<div class="dnd-stat-box">' +
-        '<span class="dnd-stat-label">Deslocamento</span>' +
-        '<input class="dnd-stat-input" id="sh-speed" type="text" placeholder="9m" />' +
-      '</div>' +
-      '<div class="dnd-stat-box">' +
-        '<span class="dnd-stat-label">Perc. Passiva</span>' +
-        '<strong class="dnd-stat-big" id="sh-passive-perc">10</strong>' +
-      '</div>' +
-      '<label class="dnd-stat-box dnd-insp-box">' +
-        '<span class="dnd-stat-label">Inspiração</span>' +
-        '<input type="checkbox" id="sh-inspiration" />' +
-      '</label>' +
-    '</div>' +
-
-    '<div class="dnd-ac-rule-box" id="sh-ac-rule-box">' +
-      '<div class="dnd-ac-rule-top">' +
-        '<div class="dnd-ac-rule-info">' +
-          '<strong id="sh-ac-formula-lbl">CA Automática</strong>' +
-          '<span class="hint-text" id="sh-ac-prof-lbl"></span>' +
-        '</div>' +
-        '<label class="dnd-ac-misc-wrap" title="Bônus extra de CA (ex.: Estilo Defesa +1, Escudo da Fé +2)">' +
-          '<span>+Extra</span>' +
-          '<input type="number" id="sh-ac-misc" min="-10" max="20" value="0" />' +
-        '</label>' +
-      '</div>' +
-      '<div id="sh-ac-alerts" class="dnd-ac-alerts"></div>' +
-            '<div id="sh-race-trait-line" class="dnd-race-trait-line"></div>' +
-    '</div>' +
-
-    '<div class="dnd-dv-bar" id="sh-dv-bar">' +
-      '<div class="dnd-dv-head">' +
-        '<span class="dnd-dv-title">' + getUiIcon('eye', 12) + '<span>Visão no Escuro</span></span>' +
-        '<button type="button" class="dnd-auto-ac-pill" id="sh-dv-mode-toggle" title="Alternar entre detecção automática pela Raça ou controle Manual">Auto (Raça)</button>' +
-      '</div>' +
-      '<div class="dnd-dv-controls">' +
-        '<span class="hint-text dnd-dv-auto-status" id="sh-dv-auto-status"></span>' +
-        '<div class="dnd-dv-manual-row hidden" id="sh-dv-manual-row">' +
-          '<label class="dnd-dv-chk-lbl"><input type="checkbox" id="sh-dv-enabled" /><span>Ativa</span></label>' +
-          '<input class="modal-input dnd-dv-range" id="sh-dv-range" type="number" min="1.5" max="90" step="1.5" value="18" />' +
-          '<span class="hint-text">m</span>' +
-          '<button type="button" class="mini-btn dnd-dv-preset" data-dv="18" title="18m (60 pés — padrão)">18m</button>' +
-          '<button type="button" class="mini-btn dnd-dv-preset" data-dv="36" title="36m (120 pés — superior)">36m</button>' +
-        '</div>' +
-      '</div>' +
-    '</div>' +
-
-    '<div class="dnd-hp-panel">' +
-      '<div class="dnd-hp-inputs">' +
+    '<details class="dnd-extra-details" id="sh-notes-details">' +
+      '<summary>Proficiências, Idiomas &amp; ' + featuresLabel + '</summary>' +
+      '<div class="dnd-columns-2" style="margin-top:6px;">' +
         '<label class="field">' +
-          '<span>HP Atual</span>' +
-          '<input class="modal-input" id="sh-hp" type="number" min="0" max="9999" />' +
+          '<span>Idiomas &amp; Proficiências</span>' +
+          '<textarea class="modal-textarea" id="sh-proficiencies" rows="3" placeholder="Armas simples, armaduras leves, Comum, Élfico..."></textarea>' +
         '</label>' +
         '<label class="field">' +
-          '<span>HP Máximo</span>' +
-          '<input class="modal-input" id="sh-maxhp" type="number" min="1" max="9999" />' +
-        '</label>' +
-        '<label class="field">' +
-          '<span>HP Temp.</span>' +
-          '<input class="modal-input" id="sh-temphp" type="number" min="0" max="9999" />' +
-        '</label>' +
-        '<label class="field">' +
-          '<span>Dados de Vida</span>' +
-          '<div class="dnd-inline-roll">' +
-            '<input class="modal-input" id="sh-hitdice" type="text" placeholder="1d10" />' +
-            '<button type="button" class="mini-btn" id="sh-hitdice-roll" title="Rolar Dado de Vida no Chat">' + getUiIcon('d20', 13) + '</button>' +
-          '</div>' +
+          '<span>' + featuresLabel + '</span>' +
+          '<textarea class="modal-textarea" id="sh-features" rows="3" placeholder="Visão no Escuro, Ataque Múltiplo, Retomar Fôlego..."></textarea>' +
         '</label>' +
       '</div>' +
-      '<div class="dnd-death-row">' +
-        '<div class="dnd-death-group">' +
-          '<span>Sucessos (Morte)</span>' +
-          '<div class="death-dots" id="sh-ds-success"></div>' +
-        '</div>' +
-        '<div class="dnd-death-group">' +
-          '<span>Falhas (Morte)</span>' +
-          '<div class="death-dots" id="sh-ds-fail"></div>' +
-        '</div>' +
-                '<button type="button" class="btn btn-secondary btn-sm" id="sh-death-roll" title="Rolar Teste contra a Morte (d20)">' +
-          getUiIcon('d20', 13) + '<span>Rolar Morte</span>' +
-        '</button>' +
-      '</div>' +
-      '<div class="dnd-rest-row">' +
-        '<span class="dnd-rest-lbl">Descanso:</span>' +
-        '<div class="dnd-rest-btns">' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="sh-short-rest" title="Restaura espaços de Pacto (Bruxo) — use Dados de Vida acima para curar PV">Descanso Curto</button>' +
-          '<button type="button" class="btn btn-primary btn-sm" id="sh-long-rest" title="Restaura PV ao máximo, zera testes contra a morte e recupera todos os espaços de magia">Descanso Longo</button>' +
-        '</div>' +
-      '</div>' +
-    '</div>' +
-
-    '<div class="dnd-roll-mode-bar">' +
-      '<span class="dnd-roll-mode-lbl">Modo do Teste:</span>' +
-      '<div class="dnd-roll-mode-group">' +
-        '<button type="button" class="dnd-roll-mode-btn active" data-rmode="normal">Normal</button>' +
-        '<button type="button" class="dnd-roll-mode-btn" data-rmode="adv">Vantagem</button>' +
-        '<button type="button" class="dnd-roll-mode-btn" data-rmode="dis">Desvantagem</button>' +
-      '</div>' +
-    '</div>' +
-
-    '<div class="dnd-abilities-grid" id="sh-abilities-grid"></div>' +
-
-    '<div class="dnd-columns-2">' +
-      '<div class="dnd-card">' +
-        '<div class="dnd-card-title">Testes de Resistência</div>' +
-        '<div id="sh-saves-list" class="dnd-check-list"></div>' +
-        '<div class="dnd-card-title" style="margin-top:12px;">Ataques & Macros</div>' +
-        '<div id="sh-equipped-attacks" class="macro-roll-list equipped-atk-list"></div>' +
-        '<div id="sh-attacks-list" class="macro-roll-list"></div>' +
-        '<div class="dnd-quick-atk">' +
-          '<input class="modal-input" id="sh-atk-name" type="text" placeholder="Ataque / Magia" />' +
-          '<input class="modal-input" id="sh-atk-form" type="text" placeholder="1d20+5" />' +
-          '<input class="modal-input" id="sh-atk-dmg" type="text" placeholder="1d8+3" />' +
-          '<button type="button" class="btn btn-primary btn-sm" id="sh-atk-add" title="Adicionar ataque ou macro">' + getUiIcon('plus', 13) + '<span>Adicionar</span></button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="dnd-card">' +
-        '<div class="dnd-card-title"><span>Perícias (clique na bolinha para alternar)</span></div>' +
-        '<div id="sh-skills-list" class="dnd-check-list"></div>' +
-      '</div>' +
-    '</div>' +
-            '<div class="dnd-columns-2">' +
-      '<label class="field">' +
-        '<span>Idiomas & Proficiências</span>' +
-        '<textarea class="modal-textarea" id="sh-proficiencies" rows="3" placeholder="Armas simples, armaduras leves, Comum, Élfico..."></textarea>' +
-      '</label>' +
-      '<label class="field">' +
-        '<span>' + featuresLabel + '</span>' +
-        '<textarea class="modal-textarea" id="sh-features" rows="3" placeholder="Visão no Escuro, Ataque Múltiplo, Retomar Fôlego..."></textarea>' +
-      '</label>' +
-    '</div>';
+    '</details>';
 
   const q = (sel) => container.querySelector(sel);
   const clsSel = q('#sh-class-select');
@@ -693,6 +707,15 @@ export function mountDnd5eSheet({
       shAc.value = acData.total;
     }
 
+    const acPill = q('#sh-pill-ac');
+    if (acPill) {
+      const misc = Number(pin.sheet.acMiscBonus) || 0;
+      acPill.textContent =
+        (isAuto ? 'CA Auto' : 'CA Manual') + (misc !== 0 ? ' (' + fmtSigned(misc) + ')' : '');
+      acPill.title = acData.formulaText + ' • Clique para ajustar regras/classe';
+    }
+
+    syncDeathSavesVisibility();
     syncRollRuleBadges();
     renderEquippedAttacks();
   }
@@ -836,9 +859,19 @@ export function mountDnd5eSheet({
       dvManualRow.classList.toggle('hidden', isAuto);
     }
     if (dvEnabledChk) dvEnabledChk.checked = Boolean(dv.enabled);
-    if (dvRangeInp) {
+      if (dvRangeInp) {
       dvRangeInp.value = dv.range || 18;
       dvRangeInp.disabled = !dv.enabled;
+    }
+    const dvPill = q('#sh-pill-dv');
+    if (dvPill) {
+      const rTxt = String(resolved.range).replace('.', ',');
+      dvPill.innerHTML =
+        getUiIcon('eye', 11) +
+        '<span>' +
+        (resolved.enabled ? rTxt + 'm' : 'Sem Visão') +
+        '</span>';
+      dvPill.classList.toggle('is-on', resolved.enabled);
     }
   };
 
@@ -1057,7 +1090,64 @@ export function mountDnd5eSheet({
       }
     }
   };
+    function syncDeathSavesVisibility() {
+    const row = q('#sh-death-row');
+    const toggleBtn = q('#sh-death-toggle');
+    if (!row) return;
+    const hpZero = (Number(pin.hp) || 0) <= 0;
+    const hasDots =
+      (Number(pin.sheet?.deathSaves?.success) || 0) > 0 ||
+      (Number(pin.sheet?.deathSaves?.fail) || 0) > 0;
+    const manual = row.dataset.manualOpen === '1';
+    const show = hpZero || hasDots || manual;
+    row.classList.toggle('hidden', !show);
+    if (toggleBtn) toggleBtn.classList.toggle('active', show);
+  }
+
+  const deathToggleBtn = q('#sh-death-toggle');
+  if (deathToggleBtn) {
+    deathToggleBtn.onclick = () => {
+      const row = q('#sh-death-row');
+      if (!row) return;
+      row.dataset.manualOpen = row.classList.contains('hidden') ? '1' : '0';
+      syncDeathSavesVisibility();
+    };
+  }
+
+  const buildDetails = q('#sh-build-details');
+  if (buildDetails && !pin.sheet.classId && !pin.sheet.className) {
+    buildDetails.open = true;
+  }
+
+  const openBuildSection = () => {
+    if (!buildDetails) return;
+    buildDetails.open = !buildDetails.open;
+    if (buildDetails.open) buildDetails.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  const pillAcBtn = q('#sh-pill-ac');
+  if (pillAcBtn) pillAcBtn.onclick = openBuildSection;
+  const pillDvBtn = q('#sh-pill-dv');
+  if (pillDvBtn) pillDvBtn.onclick = openBuildSection;
+
+  const atkFormToggle = q('#sh-atk-form-toggle');
+  const quickAtkBox = q('#sh-quick-atk-box');
+  if (atkFormToggle && quickAtkBox) {
+    atkFormToggle.onclick = () => {
+      const isOpen = !quickAtkBox.classList.toggle('hidden');
+      atkFormToggle.textContent = isOpen ? 'Fechar' : '+ Macro';
+      if (isOpen) q('#sh-atk-name')?.focus();
+    };
+  }
+
+  shHp.addEventListener('input', syncDeathSavesVisibility);
+  q('#sh-long-rest')?.addEventListener('click', () => {
+    const row = q('#sh-death-row');
+    if (row) row.dataset.manualOpen = '0';
+    setTimeout(syncDeathSavesVisibility, 0);
+  });
+
   renderDeathSaves();
+  syncDeathSavesVisibility();
 
   q('#sh-death-roll').onclick = () => {
     const entry = rollD20ToChat({
@@ -1997,7 +2087,7 @@ export function mountInventoryAndBody({
 function setupPopupWindowBehavior({ root, pin, board, isGM, onExtraCleanup }) {
   const positionPopup = () => {
     const isSmall = window.innerWidth <= 640;
-    const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 540, window.innerWidth - 20);
+    const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 496, window.innerWidth - 20);
     const popH = root.offsetHeight || Math.min(620, window.innerHeight - 82);
     let initLeft = window.innerWidth - popW - 12;
     let initTop = 66;
@@ -2085,8 +2175,10 @@ function setupPopupWindowBehavior({ root, pin, board, isGM, onExtraCleanup }) {
   };
   activePlayerHubCleanup = close;
 
-  document.getElementById('pl-hub-close').onclick = close;
-  document.getElementById('pl-hub-close-top').onclick = close;
+  const closeBottom = document.getElementById('pl-hub-close');
+  if (closeBottom) closeBottom.onclick = close;
+  const closeTop = document.getElementById('pl-hub-close-top');
+  if (closeTop) closeTop.onclick = close;
   return close;
 }
 
@@ -2162,20 +2254,18 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   root.classList.remove('minimized');
   root.innerHTML =
     '<div class="modal-card player-hub-card">' +
-      '<div class="pin-viewer-header player-hub-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">' +
+            '<div class="pin-viewer-header player-hub-header hub-compact-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">' +
         '<div class="pin-avatar" id="pl-hub-avatar"></div>' +
         '<div class="pin-viewer-title">' +
           '<h3 id="pl-hub-name"></h3>' +
           '<div class="pin-badges">' +
-            '<span class="mini-badge">Jogador</span>' +
             '<span class="mini-badge" id="pl-hub-class-badge"></span>' +
-            '<span class="mini-badge" id="pl-hub-size-badge"></span>' +
             (combatPos > 0 ? '<span class="mini-badge badge-lock">Combate #' + combatPos + '</span>' : '') +
           '</div>' +
         '</div>' +
         '<div class="player-hub-win-controls">' +
-          '<button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 14) + '</button>' +
-          '<button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">' + getUiIcon('close', 14) + '</button>' +
+          '<button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 13) + '</button>' +
+          '<button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">' + getUiIcon('close', 13) + '</button>' +
         '</div>' +
       '</div>' +
 
@@ -2273,12 +2363,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           '<div class="pf-footer-actions">' + pfFooterBtnHtml + '</div>' +
         '</div>' +
       '</div>' +
-
-      '<div class="modal-actions modal-actions-spread">' +
-        '<span class="hint-text">Rolagens vão direto ao Chat 3D</span>' +
-        '<button class="btn btn-primary btn-sm" id="pl-hub-close">Fechar</button>' +
-      '</div>' +
-    '</div>';
+          '</div>';
 
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
@@ -2339,8 +2424,9 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     const cls = pin.sheet.className?.trim() || 'Sem classe';
     const sub = pin.sheet.subclassName?.trim();
     document.getElementById('pl-hub-class-badge').textContent =
-      cls + (sub ? ' (' + sub + ')' : '') + ' • Nv ' + (pin.sheet.level || 1);
-    document.getElementById('pl-hub-size-badge').textContent = DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)';
+    cls + (sub ? ' (' + sub + ')' : '') + ' • Nv ' + (pin.sheet.level || 1);
+    const sizeBadgeEl = document.getElementById('pl-hub-size-badge');
+    if (sizeBadgeEl) sizeBadgeEl.textContent = DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)';
     syncGrimoireTabVisibility();
   };
   syncHeaderVisuals();
@@ -2700,39 +2786,39 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
   root.classList.remove('minimized');
   root.innerHTML =
     '<div class="modal-card player-hub-card">' +
-      '<div class="pin-viewer-header player-hub-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">' +
+            '<div class="pin-viewer-header player-hub-header hub-compact-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">' +
         '<div class="pin-avatar" style="border-color:' + pinColor + '; background:' + pinColor + '22;">' +
           (spriteUrl
             ? '<img src="' + spriteUrl + '" alt="" />'
-            : '<span class="pin-avatar-svg" style="color:' + pinColor + '">' + getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28) + '</span>') +
+            : '<span class="pin-avatar-svg" style="color:' + pinColor + '">' + getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 22) + '</span>') +
         '</div>' +
         '<div class="pin-viewer-title">' +
           '<h3 id="npc-sh-name"></h3>' +
           '<div class="pin-badges">' +
             '<span class="mini-badge">' + roleLabel + '</span>' +
             '<span class="mini-badge" id="npc-sh-class-badge"></span>' +
-            '<span class="mini-badge">' + (DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)') + '</span>' +
             (combatPos > 0 ? '<span class="mini-badge badge-lock">Combate #' + combatPos + '</span>' : '') +
           '</div>' +
         '</div>' +
         '<div class="player-hub-win-controls">' +
-          '<button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 14) + '</button>' +
-          '<button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">' + getUiIcon('close', 14) + '</button>' +
+          '<button type="button" class="mini-btn" id="npc-sh-open-profile" title="Abrir Perfil / Sprites / Editar">' + getUiIcon('settings', 13) + '</button>' +
+          '<button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 13) + '</button>' +
+          '<button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">' + getUiIcon('close', 13) + '</button>' +
         '</div>' +
       '</div>' +
 
       (isGM
         ? '<label class="chat-secret-row npc-secret-bar">' +
             '<input type="checkbox" id="npc-sh-secret" checked />' +
-            '<span>Rolar dados deste NPC ocultos no chat (visível só para o Mestre)</span>' +
+            '<span>Rolar dados deste NPC ocultos no chat (só Mestre)</span>' +
           '</label>'
         : '') +
 
-                  '<div class="modal-tabs modal-tabs-auto" role="tablist">' +
-        '<button type="button" class="modal-tab ' + (initialTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
-        '<button type="button" class="modal-tab ' + (initialTab === 'grimoire' ? 'active' : '') + (isPinSpellcaster(pin) ? '' : ' hidden') + '" data-tab="grimoire" id="npc-sh-tab-grimoire">' + getUiIcon('bookOpen', 14) + '<span>Grimório</span></button>' +
-        '<button type="button" class="modal-tab ' + (initialTab === 'inventory' ? 'active' : '') + '" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
-        '<button type="button" class="modal-tab ' + (initialTab === 'affinities' ? 'active' : '') + '" data-tab="affinities">' + getUiIcon('shield', 14) + '<span>Resistências</span></button>' +
+      '<div class="modal-tabs modal-tabs-auto" role="tablist">' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 13) + '<span>Ficha 5e</span></button>' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'grimoire' ? 'active' : '') + (isPinSpellcaster(pin) ? '' : ' hidden') + '" data-tab="grimoire" id="npc-sh-tab-grimoire">' + getUiIcon('bookOpen', 13) + '<span>Grimório</span></button>' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'inventory' ? 'active' : '') + '" data-tab="inventory">' + getUiIcon('backpack', 13) + '<span>Inventário</span></button>' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'affinities' ? 'active' : '') + '" data-tab="affinities">' + getUiIcon('shield', 13) + '<span>Resistências</span></button>' +
       '</div>' +
 
       '<div class="modal-scroll-body">' +
@@ -2740,11 +2826,6 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
         '<div class="tab-pane ' + (initialTab === 'grimoire' ? 'active' : '') + '" data-pane="grimoire" id="npc-grim-mount"></div>' +
         '<div class="tab-pane ' + (initialTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="npc-inv-mount"></div>' +
         '<div class="tab-pane ' + (initialTab === 'affinities' ? 'active' : '') + '" data-pane="affinities" id="npc-aff-mount"></div>' +
-      '</div>' +
-
-      '<div class="modal-actions modal-actions-spread">' +
-        '<button type="button" class="btn btn-secondary btn-sm" id="npc-sh-open-profile">' + getUiIcon('settings', 13) + '<span>Perfil / Sprites</span></button>' +
-        '<button type="button" class="btn btn-primary btn-sm" id="pl-hub-close">Fechar</button>' +
       '</div>' +
     '</div>';
 
