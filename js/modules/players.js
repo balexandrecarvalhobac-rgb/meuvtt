@@ -59,6 +59,8 @@ import {
   openCatalogModal
 } from './catalog.js';
 
+import { dropLightItemToScene } from './lighting.js';
+
 const FLAME_ICON_SVG =
   '<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<path d="M12 2c.5 4-3 6.2-3 10a5 5 0 0 0 10 0c0-3.2-2.2-5.6-3.5-7-.2 1.6-1 2.7-2 3.2.2-2.1-.3-4.3-1.5-6.2z"/>' +
@@ -205,8 +207,14 @@ function ensurePlayerData(pin) {
     pin.bag = { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] };
   } else {
     pin.bag.coins = { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0, ...(pin.bag.coins || {}) };
-    if (!Array.isArray(pin.bag.items)) pin.bag.items = [];
+        if (!Array.isArray(pin.bag.items)) pin.bag.items = [];
   }
+  pin.bag.items.forEach((it) => {
+    if (it && getItemLightConfig(it) && (!it.slotType || it.slotType === 'bag')) {
+      it.slotType = 'hand';
+      if (!it.hands) it.hands = 1;
+    }
+  });
   ensureEquipmentMap(pin);
   if (!pin.sprites) {
     pin.sprites = { front: null, back: null, left: null, right: null };
@@ -1371,10 +1379,14 @@ export function mountInventoryAndBody({
     let activeSlotPickKey = null;
   let activeBagEquipItemId = null;
 
+    const isItemInHand = (item) => {
+    const eq = pin?.equipment;
+    return Boolean(eq && item?.id && (eq.rightHand === item.id || eq.leftHand === item.id));
+  };
+
   const toggleBagItemLight = (item) => {
     const cfg = getItemLightConfig(item);
     if (!cfg) return;
-    const isBagOnly = (item.slotType || 'bag') === 'bag';
 
     if (item.lit) {
       item.lit = false;
@@ -1384,15 +1396,9 @@ export function mountInventoryAndBody({
       return;
     }
 
-    if (!isBagOnly && !isItemEquipped(pin, item)) {
-      const pref = getPreferredSlotForItem(pin, item);
-      if (pref) {
-        const res = equipItemToBodySlot(pin, item.id, pref);
-        if (!res.ok) {
-          showToast(res.reason || 'Equipe este item no corpo para acender.', 'error');
-          return;
-        }
-      }
+    if (!isItemInHand(item)) {
+      showToast('Para acender, equipe "' + item.name + '" em uma das mãos no Corpo Humano.', 'error');
+      return;
     }
 
     item.lit = true;
@@ -1473,6 +1479,10 @@ export function mountInventoryAndBody({
 
   const renderBodyDoll = () => {
     const eq = ensureEquipmentMap(pin);
+    // Garante que nenhum item fora das mãos fique marcado como aceso
+    (pin.bag?.items || []).forEach((it) => {
+      if (it.lit && !isItemInHand(it)) it.lit = false;
+    });
     bodyMainEl.innerHTML = '';
     bodyAccEl.innerHTML = '';
 
@@ -1531,8 +1541,10 @@ export function mountInventoryAndBody({
       } else {
                 const attackable = canItemAttack(item);
         const atkStats = attackable ? computeItemAttackStats(item, pin) : null;
-        const lightCfg = getItemLightConfig(item);
-        const badgeTxt = lightCfg
+                const lightCfg = getItemLightConfig(item);
+        const isHandSlot = slotDef.key === 'rightHand' || slotDef.key === 'leftHand';
+        const canUseLightHere = Boolean(lightCfg && isHandSlot);
+        const badgeTxt = canUseLightHere
           ? (item.lit
               ? (item.hooded && lightCfg.hoodedDim ? 'Capuz ↓ (1,5m)' : 'Acesa • ' + formatLightLabel(lightCfg))
               : formatLightLabel(lightCfg))
@@ -1552,17 +1564,18 @@ export function mountInventoryAndBody({
           '<strong class="bs-item-name" title=""></strong>' +
           '<span class="bs-item-meta"></span>' +
           '<div class="bs-btn-row">' +
-            (lightCfg
+            (canUseLightHere
               ? '<button type="button" class="bs-light-btn' + (item.lit ? ' is-lit' : '') + '" title="' + (item.lit ? 'Apagar luz' : 'Acender luz') + '">' +
-                  FLAME_ICON_SVG + '<span>' + (item.lit ? 'Acesa' : 'Acender') + '</span></button>'
+                  FLAME_ICON_SVG + '<span>' + (item.lit ? 'Acesa' : 'Acender') + '</span></button>' +
+                '<button type="button" class="bs-swap-btn bs-drop-btn" title="Soltar este equipamento de luz no chão do mapa">Soltar</button>'
               : '') +
-            (lightCfg && lightCfg.hoodedDim && item.lit
+            (canUseLightHere && lightCfg.hoodedDim && item.lit
               ? '<button type="button" class="bs-swap-btn bs-hood-btn" title="Baixar ou levantar o capuz da lanterna">' + (item.hooded ? 'Capuz ↓' : 'Capuz ↑') + '</button>'
               : '') +
             (attackable
               ? '<button type="button" class="bs-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 11) + '<span>Atacar</span></button>'
               : '') +
-            '<button type="button" class="bs-swap-btn" title="Trocar item deste espaço">Trocar</button>' +
+            '<button type="button" class="bs-swap-btn bs-change-btn" title="Trocar item deste espaço">Trocar</button>' +
           '</div>';
         const nameEl = card.querySelector('.bs-item-name');
         nameEl.textContent = item.name;
@@ -1583,6 +1596,14 @@ export function mountInventoryAndBody({
             toggleBagItemLight(item);
           };
         }
+        const dropBtn = card.querySelector('.bs-drop-btn');
+        if (dropBtn) {
+          dropBtn.onclick = (e) => {
+            e.stopPropagation();
+            dropLightItemToScene({ pin, sceneId, item, board });
+            renderInventoryAndBody();
+          };
+        }
         const hoodBtn = card.querySelector('.bs-hood-btn');
         if (hoodBtn) {
           hoodBtn.onclick = (e) => {
@@ -1593,7 +1614,7 @@ export function mountInventoryAndBody({
             showToast(item.hooded ? 'Capuz abaixado (1,5m de penumbra).' : 'Capuz levantado (alcance total).');
           };
         }
-        card.querySelector('.bs-swap-btn:not(.bs-hood-btn)').onclick = (e) => {
+        card.querySelector('.bs-change-btn').onclick = (e) => {
           e.stopPropagation();
           openSlotPicker(slotDef);
         };
@@ -1689,22 +1710,24 @@ export function mountInventoryAndBody({
             ')">' + getUiIcon('user', 12) + '</button>'
           : '';
 
+                const inHand = isItemInHand(it);
+        const isLitNow = Boolean(it.lit && inHand);
         const row = document.createElement('div');
-        row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '') + (it.lit ? ' is-lit-row' : '');
+        row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '') + (isLitNow ? ' is-lit-row' : '');
         row.innerHTML =
           '<div class="macro-row-info">' +
             '<div class="bag-item-title-line">' +
               '<strong></strong>' +
               (handOrSlotBadge ? '<span class="bag-slot-tag' + (isTwoHand ? ' is-2h' : '') + '">' + handOrSlotBadge + '</span>' : '') +
               (equipped ? '<span class="bag-eq-badge">' + (bodyLocLabel || 'Equipado') + '</span>' : '') +
-              (it.lit ? '<span class="bag-lit-badge">Acesa</span>' : '') +
+              (isLitNow ? '<span class="bag-lit-badge">Acesa</span>' : '') +
             '</div>' +
             '<span class="hint-text"></span>' +
           '</div>' +
           '<div class="bag-row-controls">' +
             (lightCfg
-              ? '<button type="button" class="mini-btn bag-light-btn' + (it.lit ? ' is-lit' : '') + '" title="' +
-                  (it.lit ? 'Apagar luz' : 'Acender ' + it.name) + '">' + FLAME_ICON_SVG + '</button>'
+              ? '<button type="button" class="mini-btn bag-light-btn' + (isLitNow ? ' is-lit' : '') + (!inHand ? ' is-hand-locked' : '') + '" title="' +
+                  (isLitNow ? 'Apagar luz' : inHand ? 'Acender ' + it.name : 'Equipe em uma das mãos para acender') + '">' + FLAME_ICON_SVG + '</button>'
               : '') +
             (equipped && attackable
               ? '<button type="button" class="btn btn-primary btn-sm bag-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 12) + '<span>Atacar</span></button>'
