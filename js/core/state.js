@@ -45,6 +45,7 @@ export function createDefaultScene(name = 'Mapa Principal', parentId = null, par
       showHover: true
     },
     lighting: createDefaultLighting(),
+    droppedLights: [],
     pins: [],
     tokens: [], // Reservado para a próxima etapa
     fog: null   // Reservado para a próxima etapa
@@ -97,7 +98,8 @@ export function hydrateProject(data) {
       pins: [],
       ...s,
       grid: { cellMeters: 1.5, ...(s.grid || {}) },
-      lighting: normalizeSceneLighting(s.lighting)
+      lighting: normalizeSceneLighting(s.lighting),
+      droppedLights: Array.isArray(s.droppedLights) ? s.droppedLights : []
     }));
 
     for (const sc of state.scenes) {
@@ -240,6 +242,47 @@ export function clearActiveLightingZones() {
   scene.lighting = normalizeSceneLighting(scene.lighting);
   scene.lighting.zones = [];
   notify('lightingUpdate');
+}
+
+export function addDroppedLight(sceneId, payload) {
+  const scene = getSceneById(sceneId);
+  if (!scene || !payload) return null;
+  if (!Array.isArray(scene.droppedLights)) scene.droppedLights = [];
+  const entry = {
+    id: payload.id || `dlight_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    ...payload
+  };
+  scene.droppedLights.push(entry);
+  notify('lightingUpdate');
+  return entry;
+}
+
+export function updateDroppedLight(sceneId, dropId, patch) {
+  const scene = getSceneById(sceneId);
+  const entry = scene?.droppedLights?.find((d) => d.id === dropId);
+  if (!entry) return null;
+  Object.assign(entry, patch);
+  notify('lightingUpdate');
+  return entry;
+}
+
+export function moveDroppedLight(sceneId, dropId, x, y) {
+  const scene = getSceneById(sceneId);
+  const entry = scene?.droppedLights?.find((d) => d.id === dropId);
+  if (!entry) return;
+  entry.x = x;
+  entry.y = y;
+  notify('pinMove');
+}
+
+export function removeDroppedLight(sceneId, dropId) {
+  const scene = getSceneById(sceneId);
+  if (!scene || !Array.isArray(scene.droppedLights)) return;
+  const prev = scene.droppedLights.length;
+  scene.droppedLights = scene.droppedLights.filter((d) => d.id !== dropId);
+  if (scene.droppedLights.length !== prev) {
+    notify('lightingUpdate');
+  }
 }
 
 export function getSerializableProject() {
