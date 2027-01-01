@@ -266,6 +266,30 @@
           <div id="light-zones-list" class="light-zones-list"></div>
           <button type="button" class="btn btn-danger-ghost btn-sm hidden" id="btn-light-clear-zones" style="width:100%;justify-content:center;">Limpar Áreas</button>
         </div>
+                <details class="light-walls-submenu" id="light-walls-submenu">
+          <summary>
+            <span>Paredes, Portas &amp; Janelas</span>
+            <span class="mini-badge" id="light-walls-count">0</span>
+          </summary>
+          <div class="light-walls-body">
+            <div class="light-wall-tools">
+              <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="wall" title="Desenhar paredes contínuas">+ Parede</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="door" title="Clique em uma parede para cortar ou arraste">+ Porta</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="window" title="Clique em uma parede para cortar ou arraste">+ Janela</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="erase" title="Clique em uma parede, porta ou janela para apagar">Apagar</button>
+            </div>
+            <label class="checkbox-row" title="Puxa o cursor para a ponta da parede mais próxima, evitando frestas de luz">
+              <input type="checkbox" id="chk-wall-snap" checked />
+              <span>Imã nas pontas</span>
+            </label>
+            <label class="checkbox-row" title="Impede jogadores de atravessar paredes, portas fechadas e janelas fechadas">
+              <input type="checkbox" id="chk-wall-block-move" checked />
+              <span>Bloquear passagem de jogadores</span>
+            </label>
+            <button type="button" class="btn btn-danger-ghost btn-sm hidden" id="btn-light-clear-walls" style="width:100%;justify-content:center;">Limpar Paredes</button>
+          </div>
+        </details>
+
         <label class="checkbox-row" title="Mostra o mapa exatamente com a escuridão vista pelos jogadores (selecione um personagem para testar a Visão no Escuro dele)">
           <input type="checkbox" id="chk-light-gm-preview" />
           <span>Pré-visualizar visão do jogador</span>
