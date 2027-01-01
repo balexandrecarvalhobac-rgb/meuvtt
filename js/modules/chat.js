@@ -24,7 +24,7 @@ const chatState = {
   entries: [],
   filter: 'all', // 'all' | 'roll' | 'msg'
   isOpen: false,
-  trayOpen: true,
+  trayOpen: false,
   unreadCount: 0,
   qty: 1,
   mod: 0,
@@ -2123,19 +2123,19 @@ export function initChat() {
 
       <div id="chat-feed-list" class="chat-feed-list"></div>
 
-      <!-- BANDEJA DE DADOS 3D -->
+            <!-- BANDEJA DE DADOS 3D -->
       <div class="dice-tray-section" id="dice-tray-section">
-        <button type="button" class="dice-tray-header" id="btn-toggle-tray" aria-expanded="true" title="Clique para minimizar ou expandir a bandeja de dados">
+        <button type="button" class="dice-tray-header" id="btn-toggle-tray" aria-expanded="false" title="Clique para minimizar ou expandir a bandeja de dados">
           <span class="dice-tray-title">${getUiIcon('d20', 13)} Bandeja de Dados 3D</span>
           <span class="dice-tray-header-right">
             <span class="dice-tray-preview" id="dice-tray-preview">1D20</span>
             <span class="dice-tray-min-pill" id="dice-tray-min-pill">
-              ${getUiIcon('minus', 11)}<span>Minimizar</span>
+              ${getUiIcon('plus', 11)}<span>Expandir</span>
             </span>
           </span>
         </button>
 
-                <div class="dice-tray-body" id="dice-tray-body">
+        <div class="dice-tray-body hidden" id="dice-tray-body">
           <div id="dice-3d-stage" class="dice-3d-stage is-empty"></div>
 
           <div class="dice-controls-row">
