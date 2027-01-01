@@ -1,0 +1,967 @@
+/**
+ * Motor de Iluminação, Escuridão (Normal / Escuro Total / Breu),
+ * Áreas Parciais (Retângulo & Polígono) e Visão no Escuro D&D 5e (2014).
+ */
+
+import {
+  state,
+  getActiveScene,
+  normalizeSceneLighting,
+  updateActiveLighting,
+  addActiveLightingZone,
+  removeActiveLightingZone,
+  clearActiveLightingZones,
+  isPinHiddenForRole
+} from '../core/state.js';
+import { getItemLightConfig, isItemEquipped } from './catalog.js';
+import { resolvePinDarkvision } from './players.js';
+import { showToast } from './ui.js';
+
+const OFFSCREEN_SCALE = 0.75;
+const FACING_ANGLES_DEG = { right: 0, front: 90, left: 180, back: 270 };
+
+let offCanvas = null;
+let offCtx = null;
+let gmPreviewAsPlayer = false;
+let drawSession = null; // { tool: 'rect'|'poly', sceneId, board, pointerId, startWorld, curWorld, points: [] }
+let escBound = false;
+
+function ensureOffscreen(viewW, viewH) {
+  const tw = Math.max(1, Math.round(viewW * OFFSCREEN_SCALE));
+  const th = Math.max(1, Math.round(viewH * OFFSCREEN_SCALE));
+  if (!offCanvas) {
+    offCanvas = document.createElement('canvas');
+    offCtx = offCanvas.getContext('2d');
+  }
+  if (offCanvas.width !== tw || offCanvas.height !== th) {
+    offCanvas.width = tw;
+    offCanvas.height = th;
+  }
+  return { canvas: offCanvas, ctx: offCtx, w: tw, h: th };
+}
+
+function hexToRgba(hex, alpha) {
+  const clean = String(hex || '#ffa940').replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean.split('').map((c) => c + c).join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const num = parseInt(full, 16);
+  if (!Number.isFinite(num)) return `rgba(255, 169, 64, ${alpha})`;
+  return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
+}
+
+function getPxPerMeter(scene) {
+  const cell = Math.max(24, Number(scene?.grid?.size) || 70);
+  const cellMeters = Math.max(0.25, Number(scene?.grid?.cellMeters) || 1.5);
+  return { cell, pxPerMeter: cell / cellMeters };
+}
+
+function getEffectiveRole() {
+  return state.role === 'gm' && !gmPreviewAsPlayer ? 'gm' : 'player';
+}
+
+export function getGmPreviewAsPlayer() {
+  return gmPreviewAsPlayer;
+}
+
+export function setGmPreviewAsPlayer(enabled, board = null) {
+  gmPreviewAsPlayer = Boolean(enabled);
+  if (board) board.requestRender();
+}
+
+// ========================================================
+// GEOMETRIA DE ZONAS PARCIAIS (RETÂNGULO & POLÍGONO)
+// ========================================================
+function isPointInRect(x, y, z) {
+  return x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h;
+}
+
+function isPointInPoly(x, y, pts) {
+  if (!Array.isArray(pts) || pts.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x;
+    const yi = pts[i].y;
+    const xj = pts[j].x;
+    const yj = pts[j].y;
+    const intersect =
+      yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+export function isPointInAnyLightingZone(x, y, zones) {
+  if (!Array.isArray(zones) || zones.length === 0) return false;
+  for (const z of zones) {
+    if (!z) continue;
+    if (z.type === 'rect' && isPointInRect(x, y, z)) return true;
+    if (z.type === 'poly' && isPointInPoly(x, y, z.points)) return true;
+  }
+  return false;
+}
+
+function traceZonePath(ctx, zone) {
+  if (!zone) return;
+  if (zone.type === 'rect') {
+    ctx.rect(zone.x, zone.y, zone.w, zone.h);
+  } else if (zone.type === 'poly' && Array.isArray(zone.points) && zone.points.length >= 3) {
+    ctx.moveTo(zone.points[0].x, zone.points[0].y);
+    for (let i = 1; i < zone.points.length; i++) {
+      ctx.lineTo(zone.points[i].x, zone.points[i].y);
+    }
+    ctx.closePath();
+  }
+}
+
+function getZoneLabelAnchor(zone) {
+  if (zone.type === 'rect') {
+    return { x: zone.x + 8, y: zone.y + 14 };
+  }
+  if (zone.type === 'poly' && zone.points?.length) {
+    let sx = 0;
+    let sy = 0;
+    zone.points.forEach((p) => {
+      sx += p.x;
+      sy += p.y;
+    });
+    return { x: sx / zone.points.length, y: sy / zone.points.length };
+  }
+  return { x: 20, y: 20 };
+}
+
+// ========================================================
+// COLETA DE FONTES DE LUZ E VISÃO NO ESCURO
+// ========================================================
+export function collectSceneLightSources(scene, effectiveRole) {
+  const sources = [];
+  if (!scene?.pins?.length) return sources;
+  const { pxPerMeter } = getPxPerMeter(scene);
+
+  for (const pin of scene.pins) {
+    if (pin.type !== 'npc' && pin.type !== 'player') continue;
+    if (effectiveRole !== 'gm' && isPinHiddenForRole(pin, effectiveRole)) continue;
+    const items = Array.isArray(pin.bag?.items) ? pin.bag.items : [];
+    if (!items.length) continue;
+
+    for (const it of items) {
+      if (!it?.lit) continue;
+      const cfg = getItemLightConfig(it);
+      if (!cfg) continue;
+
+      const isBagOnly = (it.slotType || 'bag') === 'bag';
+      if (!isBagOnly && !isItemEquipped(pin, it)) continue;
+
+      let bright = cfg.bright;
+      let dim = cfg.dim;
+      let shape = cfg.shape;
+      let angleDeg = cfg.angle || 60;
+
+      if (it.hooded && cfg.hoodedDim > 0) {
+        bright = 0;
+        dim = cfg.hoodedDim;
+        shape = 'circle';
+        angleDeg = 360;
+      }
+
+      const totalMeters = bright + dim;
+      if (totalMeters <= 0) continue;
+
+      const dirDeg = Number.isFinite(Number(pin.lightAngle))
+        ? Number(pin.lightAngle)
+        : (FACING_ANGLES_DEG[pin.facing] ?? 90);
+
+      sources.push({
+        pinId: pin.id,
+        itemId: it.id,
+        x: pin.x,
+        y: pin.y,
+        brightPx: bright * pxPerMeter,
+        totalPx: totalMeters * pxPerMeter,
+        shape,
+        angleRad: (angleDeg * Math.PI) / 180,
+        dirRad: (dirDeg * Math.PI) / 180,
+        color: cfg.color || '#ffa940',
+        flicker: Boolean(cfg.flicker)
+      });
+    }
+  }
+
+  return sources;
+}
+
+function getDarkvisionViewerPins(scene, effectiveRole) {
+  const chars = (scene?.pins || []).filter((p) => p.type === 'player' || p.type === 'npc');
+  if (!chars.length) return [];
+
+  if (effectiveRole === 'gm') {
+    return chars.filter((p) => p.type === 'player' || p.roleTag === 'player');
+  }
+
+  // Jogador real: enxerga apenas a PRÓPRIA Visão no Escuro
+  if (state.role !== 'gm') {
+    if (!state.activePlayerPinId) return [];
+    const own = chars.find((p) => p.id === state.activePlayerPinId);
+    return own ? [own] : [];
+  }
+
+  // Mestre no modo "Pré-visualizar visão do jogador":
+  // Se tiver um token selecionado, pré-visualiza a visão dele; senão usa os personagens jogadores
+  if (state.selectedPinId) {
+    const sel = chars.find((p) => p.id === state.selectedPinId);
+    if (sel) return [sel];
+  }
+  if (state.activePlayerPinId) {
+    const own = chars.find((p) => p.id === state.activePlayerPinId);
+    if (own) return [own];
+  }
+  return chars.filter((p) => p.type === 'player' || p.roleTag === 'player');
+}
+
+export function collectDarkvisionSources(scene, effectiveRole) {
+  const result = [];
+  const viewers = getDarkvisionViewerPins(scene, effectiveRole);
+  if (!viewers.length) return result;
+  const { pxPerMeter } = getPxPerMeter(scene);
+
+  for (const pin of viewers) {
+    const dv = resolvePinDarkvision(pin);
+    if (dv.enabled && dv.range > 0) {
+      result.push({
+        pinId: pin.id,
+        x: pin.x,
+        y: pin.y,
+        rangeMeters: dv.range,
+        radiusPx: dv.range * pxPerMeter
+      });
+    }
+  }
+  return result;
+}
+
+export function hasAnimatedLights(scene) {
+  const lighting = normalizeSceneLighting(scene?.lighting);
+  if (lighting.mode === 'normal') return false;
+  if (lighting.scope === 'partial' && lighting.zones.length === 0) return false;
+  const sources = collectSceneLightSources(scene, getEffectiveRole());
+  return sources.some((s) => s.flicker);
+}
+
+// ========================================================
+// VISIBILIDADE NO BREU (BLOQUEIA CLIQUES CEGOS DO JOGADOR)
+// ========================================================
+function isPointInsideLightSource(wx, wy, src, cell) {
+  const dx = wx - src.x;
+  const dy = wy - src.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > src.totalPx) return false;
+  if (src.shape !== 'cone') return true;
+  if (dist <= cell * 0.5) return true;
+
+  const ang = Math.atan2(dy, dx);
+  let diff = ang - src.dirRad;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return Math.abs(diff) <= src.angleRad / 2 + 0.04;
+}
+
+export function isPointVisibleToPlayer(worldX, worldY, scene) {
+  if (state.role === 'gm') return true;
+  const lighting = normalizeSceneLighting(scene?.lighting);
+  if (lighting.mode !== 'pitch') return true;
+
+  if (lighting.scope === 'partial') {
+    if (!isPointInAnyLightingZone(worldX, worldY, lighting.zones)) return true;
+  }
+
+  const { cell } = getPxPerMeter(scene);
+  const lights = collectSceneLightSources(scene, 'player');
+  for (const src of lights) {
+    if (isPointInsideLightSource(worldX, worldY, src, cell)) return true;
+  }
+
+  const dvs = collectDarkvisionSources(scene, 'player');
+  for (const dv of dvs) {
+    if (Math.hypot(worldX - dv.x, worldY - dv.y) <= dv.radiusPx) return true;
+  }
+
+  return false;
+}
+
+// ========================================================
+// RENDERIZAÇÃO DA ESCURIDÃO, LUZES E OVERLAYS DO MESTRE
+// ========================================================
+function cutRadialLight(ctx, x, y, r, innerStop, innerAlpha, midAlpha) {
+  if (r <= 1) return;
+  const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+  grad.addColorStop(0, `rgba(0,0,0,${innerAlpha})`);
+  if (innerStop > 0.02 && innerStop < 0.96) {
+    grad.addColorStop(innerStop, `rgba(0,0,0,${innerAlpha})`);
+    grad.addColorStop(innerStop + (1 - innerStop) * 0.45, `rgba(0,0,0,${midAlpha})`);
+  } else {
+    grad.addColorStop(0.55, `rgba(0,0,0,${midAlpha})`);
+  }
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+}
+
+export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
+  if (!scene || !board) return;
+  const lighting = normalizeSceneLighting(scene.lighting);
+  const effectiveRole = getEffectiveRole();
+  const isGmView = effectiveRole === 'gm';
+  const { cell } = getPxPerMeter(scene);
+  const t = timeMs / 1000;
+
+  const hasDarkness =
+    lighting.mode !== 'normal' &&
+    (lighting.scope === 'full' || lighting.zones.length > 0);
+
+  const lights = hasDarkness ? collectSceneLightSources(scene, effectiveRole) : [];
+  const dvs = hasDarkness ? collectDarkvisionSources(scene, effectiveRole) : [];
+
+  // 1. Camada de Escuridão com recortes de luz (Offscreen Canvas)
+  if (hasDarkness) {
+    const { canvas: off, ctx: octx, w: ow, h: oh } = ensureOffscreen(board.viewW, board.viewH);
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    octx.globalCompositeOperation = 'source-over';
+    octx.clearRect(0, 0, ow, oh);
+
+    octx.save();
+    octx.setTransform(
+      OFFSCREEN_SCALE * board.camera.zoom,
+      0,
+      0,
+      OFFSCREEN_SCALE * board.camera.zoom,
+      OFFSCREEN_SCALE * board.camera.x,
+      OFFSCREEN_SCALE * board.camera.y
+    );
+
+    // Restringe a escuridão aos limites do mapa
+    octx.beginPath();
+    octx.rect(0, 0, scene.width, scene.height);
+    octx.clip();
+
+    // Se for Mapa Parcial, aplica a escuridão SOMENTE dentro das zonas desenhadas
+    if (lighting.scope === 'partial') {
+      octx.beginPath();
+      for (const z of lighting.zones) traceZonePath(octx, z);
+      octx.clip();
+    }
+
+    // Densidade da escuridão por modo e visão
+    let darkFill;
+    if (lighting.mode === 'pitch') {
+      darkFill = isGmView ? 'rgba(4, 7, 16, 0.52)' : 'rgba(2, 4, 10, 0.985)';
+    } else {
+      darkFill = isGmView ? 'rgba(6, 11, 24, 0.34)' : 'rgba(5, 9, 20, 0.80)';
+    }
+
+    octx.fillStyle = darkFill;
+    octx.fillRect(0, 0, scene.width, scene.height);
+
+    // Recortes de Visão no Escuro e Fontes de Luz
+    octx.globalCompositeOperation = 'destination-out';
+
+    // 1A. Visão no Escuro (revela o breu como penumbra acinzentada)
+    const dvCut = lighting.mode === 'pitch' ? (isGmView ? 0.65 : 0.75) : 0.68;
+    for (const dv of dvs) {
+      cutRadialLight(octx, dv.x, dv.y, dv.radiusPx, 0.76, dvCut, dvCut * 0.48);
+      octx.beginPath();
+      octx.arc(dv.x, dv.y, dv.radiusPx, 0, Math.PI * 2);
+      octx.fill();
+    }
+
+    // 1B. Micro-halo de segurança no próprio personagem no Breu (para nunca perder o token)
+    if (lighting.mode === 'pitch' && !isGmView) {
+      const selfViewers = getDarkvisionViewerPins(scene, effectiveRole);
+      const haloR = cell * 0.72;
+      for (const p of selfViewers) {
+        cutRadialLight(octx, p.x, p.y, haloR, 0.42, 0.58, 0.25);
+        octx.beginPath();
+        octx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
+        octx.fill();
+      }
+    }
+
+    // 1C. Fontes de Luz Física (Tocha, Lâmpada, Lanternas, Velas, Itens Criados)
+    for (const src of lights) {
+      const phase = (src.x * 0.017 + src.y * 0.013) % (Math.PI * 2);
+      const flick = src.flicker
+        ? 1 + Math.sin(t * 7.2 + phase) * 0.022 + Math.sin(t * 13.7 + phase * 1.6) * 0.012
+        : 1;
+      const totalR = src.totalPx * flick;
+      const brightR = Math.min(totalR, src.brightPx * flick);
+      const brightStop = totalR > 0 ? Math.min(0.94, (brightR / totalR) * 0.92) : 0;
+
+      if (src.shape === 'cone') {
+        // Pequeno halo aos pés do portador da lanterna
+        const selfR = cell * 0.55;
+        cutRadialLight(octx, src.x, src.y, selfR, 0.4, 0.9, 0.4);
+        octx.beginPath();
+        octx.arc(src.x, src.y, selfR, 0, Math.PI * 2);
+        octx.fill();
+
+        const half = src.angleRad / 2;
+        cutRadialLight(
+          octx,
+          src.x,
+          src.y,
+          totalR,
+          brightStop,
+          brightR > 0 ? 1.0 : 0.62,
+          0.56
+        );
+        octx.beginPath();
+        octx.moveTo(src.x, src.y);
+        octx.arc(src.x, src.y, totalR, src.dirRad - half, src.dirRad + half);
+        octx.closePath();
+        octx.fill();
+      } else {
+        cutRadialLight(
+          octx,
+          src.x,
+          src.y,
+          totalR,
+          brightStop,
+          brightR > 0 ? 1.0 : 0.62,
+          0.56
+        );
+        octx.beginPath();
+        octx.arc(src.x, src.y, totalR, 0, Math.PI * 2);
+        octx.fill();
+      }
+    }
+
+    octx.restore();
+
+    // Aplica a camada de escuridão recortada sobre o canvas principal
+    ctx.save();
+    ctx.drawImage(off, 0, 0, board.viewW, board.viewH);
+    ctx.restore();
+  }
+
+  // 2. Brilhos sutis, tom frio da Visão no Escuro e guias visuais do Mestre (em espaço de mundo)
+  const needsWorldOverlay =
+    hasDarkness ||
+    (isGmView && lighting.scope === 'partial' && lighting.zones.length > 0) ||
+    Boolean(drawSession);
+
+  if (!needsWorldOverlay) return;
+
+  ctx.save();
+  ctx.translate(board.camera.x, board.camera.y);
+  ctx.scale(board.camera.zoom, board.camera.zoom);
+
+  // Recorta os brilhos aos limites do mapa
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, scene.width, scene.height);
+  ctx.clip();
+
+  if (hasDarkness) {
+    // 2A. Tom levemente acinzentado/azulado da Visão no Escuro na visão do Jogador
+    if (!isGmView && dvs.length > 0) {
+      for (const dv of dvs) {
+        const g = ctx.createRadialGradient(dv.x, dv.y, 0, dv.x, dv.y, dv.radiusPx);
+        g.addColorStop(0, 'rgba(148, 178, 214, 0.09)');
+        g.addColorStop(0.8, 'rgba(120, 150, 190, 0.06)');
+        g.addColorStop(1, 'rgba(120, 150, 190, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(dv.x, dv.y, dv.radiusPx, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2B. Brilho quente/colorido sutil nas fontes de luz física
+    for (const src of lights) {
+      if (src.brightPx <= 0 && src.totalPx <= 0) continue;
+      const glowR = src.brightPx > 0 ? src.brightPx : src.totalPx * 0.7;
+      const g = ctx.createRadialGradient(src.x, src.y, 0, src.x, src.y, glowR);
+      g.addColorStop(0, hexToRgba(src.color, 0.16));
+      g.addColorStop(0.65, hexToRgba(src.color, 0.06));
+      g.addColorStop(1, hexToRgba(src.color, 0));
+      ctx.fillStyle = g;
+
+      ctx.beginPath();
+      if (src.shape === 'cone') {
+        const half = src.angleRad / 2;
+        ctx.moveTo(src.x, src.y);
+        ctx.arc(src.x, src.y, glowR, src.dirRad - half, src.dirRad + half);
+        ctx.closePath();
+      } else {
+        ctx.arc(src.x, src.y, glowR, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+
+    // 2C. Anéis discretos de alcance para o Mestre enxergar os limites de luz/visão
+    if (isGmView) {
+      const invZ = 1 / Math.max(0.25, board.camera.zoom);
+      for (const src of lights) {
+        ctx.save();
+        ctx.strokeStyle = hexToRgba(src.color, 0.35);
+        ctx.lineWidth = Math.max(1, 1.3 * invZ);
+        ctx.setLineDash([6 * invZ, 5 * invZ]);
+        ctx.beginPath();
+        if (src.shape === 'cone') {
+          const half = src.angleRad / 2;
+          ctx.moveTo(src.x, src.y);
+          ctx.arc(src.x, src.y, src.totalPx, src.dirRad - half, src.dirRad + half);
+          ctx.closePath();
+        } else {
+          ctx.arc(src.x, src.y, src.totalPx, 0, Math.PI * 2);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  // 2D. Contorno das Áreas Parciais (apenas para o Mestre)
+  if (isGmView && lighting.scope === 'partial' && lighting.zones.length > 0) {
+    const invZ = 1 / Math.max(0.25, board.camera.zoom);
+    lighting.zones.forEach((z, idx) => {
+      ctx.save();
+      ctx.beginPath();
+      traceZonePath(ctx, z);
+      if (lighting.mode === 'normal') {
+        ctx.fillStyle = 'rgba(99, 102, 241, 0.12)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = lighting.mode === 'pitch' ? '#a855f7' : '#818cf8';
+      ctx.lineWidth = Math.max(1.2, 1.8 * invZ);
+      ctx.setLineDash([7 * invZ, 5 * invZ]);
+      ctx.stroke();
+
+      const anchor = getZoneLabelAnchor(z);
+      ctx.setLineDash([]);
+      ctx.font = `700 ${Math.max(10, 11 * invZ)}px Inter, system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+      ctx.fillText(z.name || `Área ${idx + 1}`, anchor.x, anchor.y);
+      ctx.restore();
+    });
+  }
+
+  // 2E. Prévia ao vivo enquanto o Mestre desenha um Retângulo ou Polígono
+  if (drawSession && drawSession.sceneId === scene.id) {
+    const invZ = 1 / Math.max(0.25, board.camera.zoom);
+    ctx.save();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
+    ctx.lineWidth = Math.max(1.4, 2 * invZ);
+    ctx.setLineDash([6 * invZ, 4 * invZ]);
+
+    if (drawSession.tool === 'rect' && drawSession.startWorld && drawSession.curWorld) {
+      const rx = Math.min(drawSession.startWorld.x, drawSession.curWorld.x);
+      const ry = Math.min(drawSession.startWorld.y, drawSession.curWorld.y);
+      const rw = Math.abs(drawSession.curWorld.x - drawSession.startWorld.x);
+      const rh = Math.abs(drawSession.curWorld.y - drawSession.startWorld.y);
+      ctx.beginPath();
+      ctx.rect(rx, ry, rw, rh);
+      ctx.fill();
+      ctx.stroke();
+    } else if (drawSession.tool === 'poly' && drawSession.points.length > 0) {
+      ctx.beginPath();
+      ctx.moveTo(drawSession.points[0].x, drawSession.points[0].y);
+      for (let i = 1; i < drawSession.points.length; i++) {
+        ctx.lineTo(drawSession.points[i].x, drawSession.points[i].y);
+      }
+      if (drawSession.curWorld) {
+        ctx.lineTo(drawSession.curWorld.x, drawSession.curWorld.y);
+      }
+      if (drawSession.points.length >= 3) ctx.fill();
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      drawSession.points.forEach((pt, idx) => {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, Math.max(4, 5 * invZ), 0, Math.PI * 2);
+        ctx.fillStyle = idx === 0 ? '#10b981' : '#fbbf24';
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = Math.max(1, 1.4 * invZ);
+        ctx.stroke();
+      });
+    }
+    ctx.restore();
+  }
+
+  ctx.restore(); // fim clip scene
+  ctx.restore(); // fim transform câmera
+}
+
+// ========================================================
+// FERRAMENTAS DE DESENHO DE ÁREA PARCIAL (MESTRE)
+// ========================================================
+function getOrCreateDrawBanner() {
+  let el = document.getElementById('light-draw-banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'light-draw-banner';
+    el.className = 'pcat-place-banner light-draw-banner glass hidden';
+    const stage = document.querySelector('.board-stage') || document.body;
+    stage.appendChild(el);
+  }
+  return el;
+}
+
+function updateDrawBanner() {
+  const banner = getOrCreateDrawBanner();
+  if (!drawSession) {
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+    return;
+  }
+
+  if (drawSession.tool === 'rect') {
+    banner.innerHTML =
+      '<span class="pcat-place-dot" style="background:#a855f7"></span>' +
+      '<span class="pcat-place-text">Clique e arraste no mapa para marcar a <strong>Área Escura (Retângulo)</strong></span>' +
+      '<button type="button" class="btn btn-danger-ghost btn-sm" id="ld-cancel">Cancelar</button>';
+  } else {
+    const ptsCount = drawSession.points.length;
+    banner.innerHTML =
+      '<span class="pcat-place-dot" style="background:#a855f7"></span>' +
+      '<span class="pcat-place-text">Toque nos cantos do <strong>Polígono</strong> (' + ptsCount + ' ponto' + (ptsCount === 1 ? '' : 's') + ')</span>' +
+      (ptsCount > 0 ? '<button type="button" class="btn btn-secondary btn-sm" id="ld-undo">Desfazer</button>' : '') +
+      (ptsCount >= 3 ? '<button type="button" class="btn btn-primary btn-sm" id="ld-finish">Fechar Área</button>' : '') +
+      '<button type="button" class="btn btn-danger-ghost btn-sm" id="ld-cancel">Cancelar</button>';
+  }
+
+  banner.classList.remove('hidden');
+
+  const cancelBtn = banner.querySelector('#ld-cancel');
+  if (cancelBtn) {
+    cancelBtn.onclick = () => {
+      cancelLightingDrawing();
+      showToast('Desenho de área cancelado.');
+    };
+  }
+  const undoBtn = banner.querySelector('#ld-undo');
+  if (undoBtn) {
+    undoBtn.onclick = () => {
+      if (drawSession && drawSession.points.length > 0) {
+        drawSession.points.pop();
+        updateDrawBanner();
+        drawSession.board?.requestRender();
+      }
+    };
+  }
+  const finishBtn = banner.querySelector('#ld-finish');
+  if (finishBtn) {
+    finishBtn.onclick = () => finishPolygonZone();
+  }
+}
+
+export function cancelLightingDrawing() {
+  const b = drawSession?.board;
+  drawSession = null;
+  if (b?.canvas) b.canvas.classList.remove('placing-pin');
+  const banner = document.getElementById('light-draw-banner');
+  if (banner) {
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+  }
+  if (b) b.requestRender();
+}
+
+function finalizeNewZone(zonePayload, board) {
+  const scene = getActiveScene();
+  if (!scene) return;
+  const cur = normalizeSceneLighting(scene.lighting);
+  if (cur.scope !== 'partial') {
+    updateActiveLighting({ scope: 'partial' });
+  }
+  const autoDark = cur.mode === 'normal';
+  if (autoDark) {
+    updateActiveLighting({ mode: 'dark', scope: 'partial' });
+  }
+  addActiveLightingZone(zonePayload);
+  cancelLightingDrawing();
+  if (board) board.requestRender();
+  showToast(
+    autoDark
+      ? 'Área escura criada (modo Escuro Total ativado)!'
+      : 'Área escura adicionada ao mapa parcial!'
+  );
+}
+
+function finishPolygonZone() {
+  if (!drawSession || drawSession.tool !== 'poly') return;
+  if (drawSession.points.length < 3) {
+    showToast('Marque pelo menos 3 pontos para fechar a área.', 'error');
+    return;
+  }
+  const pts = drawSession.points.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+  const b = drawSession.board;
+  finalizeNewZone({ type: 'poly', points: pts }, b);
+}
+
+export function startLightingZoneDrawing(tool, board) {
+  const scene = getActiveScene();
+  if (!scene || !board || state.role !== 'gm') return;
+
+  if (drawSession && drawSession.tool === tool) {
+    cancelLightingDrawing();
+    return;
+  }
+
+  // Garante modo Mapa Parcial ativo ao começar a desenhar
+  if (normalizeSceneLighting(scene.lighting).scope !== 'partial') {
+    updateActiveLighting({ scope: 'partial' });
+  }
+
+  board.setPlacementMode(null);
+  drawSession = {
+    tool: tool === 'poly' ? 'poly' : 'rect',
+    sceneId: scene.id,
+    board,
+    pointerId: null,
+    startWorld: null,
+    curWorld: null,
+    points: []
+  };
+  board.canvas.classList.add('placing-pin');
+  updateDrawBanner();
+  board.requestRender();
+
+  if (!escBound) {
+    escBound = true;
+    window.addEventListener('keydown', (e) => {
+      if (!drawSession) return;
+      if (e.key === 'Escape') {
+        cancelLightingDrawing();
+        showToast('Desenho de área cancelado.');
+      } else if (e.key === 'Enter' && drawSession.tool === 'poly' && drawSession.points.length >= 3) {
+        finishPolygonZone();
+      }
+    });
+  }
+}
+
+export function handleLightingPointerDown(e, worldPos, board) {
+  if (!drawSession) return false;
+  const scene = getActiveScene();
+  if (!scene || drawSession.sceneId !== scene.id || state.role !== 'gm') {
+    cancelLightingDrawing();
+    return false;
+  }
+
+  const clamped = {
+    x: Math.max(0, Math.min(scene.width, worldPos.x)),
+    y: Math.max(0, Math.min(scene.height, worldPos.y))
+  };
+
+  if (drawSession.tool === 'rect') {
+    drawSession.pointerId = e.pointerId;
+    drawSession.startWorld = clamped;
+    drawSession.curWorld = clamped;
+    board.canvas.setPointerCapture?.(e.pointerId);
+    board.requestRender();
+    return true;
+  }
+
+  if (drawSession.tool === 'poly') {
+    // Se clicar perto do 1º ponto tendo 3+ pontos, fecha o polígono automaticamente
+    if (drawSession.points.length >= 3) {
+      const first = drawSession.points[0];
+      const screenDist =
+        Math.hypot(clamped.x - first.x, clamped.y - first.y) * board.camera.zoom;
+      if (screenDist <= 18) {
+        finishPolygonZone();
+        return true;
+      }
+    }
+    drawSession.points.push(clamped);
+    drawSession.curWorld = clamped;
+    updateDrawBanner();
+    board.requestRender();
+    return true;
+  }
+
+  return false;
+}
+
+export function handleLightingPointerMove(e, worldPos, board) {
+  if (!drawSession) return false;
+  const scene = getActiveScene();
+  if (!scene || drawSession.sceneId !== scene.id) return false;
+
+  const clamped = {
+    x: Math.max(0, Math.min(scene.width, worldPos.x)),
+    y: Math.max(0, Math.min(scene.height, worldPos.y))
+  };
+
+  if (drawSession.tool === 'rect') {
+    if (drawSession.pointerId === e.pointerId && drawSession.startWorld) {
+      drawSession.curWorld = clamped;
+      board.requestRender();
+    }
+    return true;
+  }
+
+  if (drawSession.tool === 'poly') {
+    drawSession.curWorld = clamped;
+    if (drawSession.points.length > 0) board.requestRender();
+    return false;
+  }
+
+  return false;
+}
+
+export function handleLightingPointerUp(e, worldPos, board) {
+  if (!drawSession) return false;
+  if (drawSession.tool !== 'rect' || drawSession.pointerId !== e.pointerId) return false;
+
+  const scene = getActiveScene();
+  const start = drawSession.startWorld;
+  const end = scene
+    ? {
+        x: Math.max(0, Math.min(scene.width, worldPos.x)),
+        y: Math.max(0, Math.min(scene.height, worldPos.y))
+      }
+    : drawSession.curWorld;
+
+  drawSession.pointerId = null;
+  if (!start || !end) return true;
+
+  const x = Math.round(Math.min(start.x, end.x));
+  const y = Math.round(Math.min(start.y, end.y));
+  const w = Math.round(Math.abs(end.x - start.x));
+  const h = Math.round(Math.abs(end.y - start.y));
+
+  if (w < 14 || h < 14) {
+    drawSession.startWorld = null;
+    drawSession.curWorld = null;
+    board.requestRender();
+    showToast('Arraste um pouco mais para criar a área escura.');
+    return true;
+  }
+
+  finalizeNewZone({ type: 'rect', x, y, w, h }, board);
+  return true;
+}
+
+// ========================================================
+// PAINEL DE ILUMINAÇÃO NA BARRA LATERAL DO MESTRE
+// ========================================================
+export function bindLightingSidebar(board) {
+  const sec = document.getElementById('sidebar-lighting-section');
+  if (!sec) return;
+
+  sec.querySelectorAll('[data-light-mode]').forEach((btn) => {
+    btn.onclick = () => {
+      updateActiveLighting({ mode: btn.dataset.lightMode });
+      board.requestRender();
+    };
+  });
+
+  sec.querySelectorAll('[data-light-scope]').forEach((btn) => {
+    btn.onclick = () => {
+      const nextScope = btn.dataset.lightScope;
+      if (nextScope !== 'partial') cancelLightingDrawing();
+      updateActiveLighting({ scope: nextScope });
+      board.requestRender();
+    };
+  });
+
+  const btnRect = document.getElementById('btn-light-draw-rect');
+  if (btnRect) btnRect.onclick = () => startLightingZoneDrawing('rect', board);
+
+  const btnPoly = document.getElementById('btn-light-draw-poly');
+  if (btnPoly) btnPoly.onclick = () => startLightingZoneDrawing('poly', board);
+
+  const btnClear = document.getElementById('btn-light-clear-zones');
+  if (btnClear) {
+    btnClear.onclick = () => {
+      cancelLightingDrawing();
+      clearActiveLightingZones();
+      board.requestRender();
+      showToast('Áreas parciais removidas.');
+    };
+  }
+
+  const chkPreview = document.getElementById('chk-light-gm-preview');
+  if (chkPreview) {
+    chkPreview.checked = gmPreviewAsPlayer;
+    chkPreview.onchange = () => {
+      setGmPreviewAsPlayer(chkPreview.checked, board);
+    };
+  }
+}
+
+export function syncLightingSidebar(board) {
+  const scene = getActiveScene();
+  if (!scene) return;
+
+  if (drawSession && (drawSession.sceneId !== scene.id || state.role !== 'gm')) {
+    cancelLightingDrawing();
+  }
+
+  const sec = document.getElementById('sidebar-lighting-section');
+  if (!sec) return;
+
+  const lighting = normalizeSceneLighting(scene.lighting);
+
+  sec.querySelectorAll('[data-light-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.lightMode === lighting.mode);
+  });
+
+  sec.querySelectorAll('[data-light-scope]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.lightScope === lighting.scope);
+  });
+
+  const partialBox = document.getElementById('light-partial-controls');
+  if (partialBox) {
+    partialBox.classList.toggle('hidden', lighting.scope !== 'partial');
+  }
+
+  const btnRect = document.getElementById('btn-light-draw-rect');
+  const btnPoly = document.getElementById('btn-light-draw-poly');
+  if (btnRect) btnRect.classList.toggle('is-drawing', drawSession?.tool === 'rect');
+  if (btnPoly) btnPoly.classList.toggle('is-drawing', drawSession?.tool === 'poly');
+
+  const zonesList = document.getElementById('light-zones-list');
+  const clearBtn = document.getElementById('btn-light-clear-zones');
+  if (clearBtn) clearBtn.classList.toggle('hidden', lighting.zones.length === 0);
+
+  if (zonesList) {
+    zonesList.innerHTML = '';
+    if (!lighting.zones.length) {
+      zonesList.innerHTML =
+        '<p class="hint-text" style="margin:0;">Nenhuma área marcada. Use Retângulo ou Polígono acima.</p>';
+    } else {
+      lighting.zones.forEach((z, idx) => {
+        const row = document.createElement('div');
+        row.className = 'light-zone-row';
+        const kindLbl = z.type === 'poly' ? 'Polígono' : 'Retângulo';
+        row.innerHTML =
+          '<span class="light-zone-name"></span>' +
+          '<span class="light-zone-kind">' + kindLbl + '</span>' +
+          '<button type="button" class="mini-btn" title="Remover área">✕</button>';
+        row.querySelector('.light-zone-name').textContent = z.name || `Área ${idx + 1}`;
+        row.querySelector('.mini-btn').onclick = () => {
+          removeActiveLightingZone(z.id);
+          board?.requestRender();
+        };
+        zonesList.appendChild(row);
+      });
+    }
+  }
+
+  const chkPreview = document.getElementById('chk-light-gm-preview');
+  if (chkPreview) chkPreview.checked = gmPreviewAsPlayer;
+
+  const statusEl = document.getElementById('light-active-sources-hint');
+  if (statusEl) {
+    const activeLights = collectSceneLightSources(scene, 'gm');
+    statusEl.textContent =
+      activeLights.length > 0
+        ? `${activeLights.length} fonte${activeLights.length === 1 ? '' : 's'} de luz acesa${activeLights.length === 1 ? '' : 's'} neste mapa.`
+        : 'Nenhuma tocha ou lanterna acesa neste mapa.';
+  }
+}
+// FIM DO LIGHTING.JS
