@@ -1,0 +1,582 @@
+/**
+ * Medidor e Rastro de Deslocamento em Tempo Real para Pins (Jogadores, NPCs e Inimigos).
+ * - Rastro Azul dentro do Deslocamento configurado na Ficha 5e (ex.: 9m, 7,5m, 10,5m).
+ * - Rastro Vermelho a partir do ponto exato em que ultrapassa o limite.
+ * - Suporta grade plana e isométrica + pontos de curva com a tecla Espaço durante o arraste.
+ */
+
+import { state, getActiveScene } from '../core/state.js';
+import { hitTestNpcPin } from './npcs.js';
+import { computeStrictDnd5eAc } from './dnd5e.js';
+
+let lastWorldMatrix = null;
+let pointerDown = false;
+let candidatePinId = null;
+let downWorld = null;
+let startSnapshots = new Map(); // pinId -> { x, y }
+let activeTrail = null;         // { sceneId, pinId, points: [{x, y}], pinRef }
+let fadeTrail = null;           // { sceneId, points, maxSpeed, speedNote, endedAt, duration }
+let fadeRafId = null;
+
+function isMovableCharPin(pin) {
+  return Boolean(pin && (pin.type === 'player' || pin.type === 'npc'));
+}
+
+function drawRoundRect(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, rad);
+  } else {
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+}
+
+/**
+ * Lê o deslocamento configurado na Ficha 5e do personagem/inimigo (em metros).
+ * Aceita formatos como "9m", "7,5m", "10.5m", "12" ou "30ft", e aplica −3m se houver penalidade de Armadura Pesada.
+ */
+export function getPinSpeedInfo(pin) {
+  const raw = String(pin?.sheet?.speed || '9m').trim();
+  const normalized = raw.replace(',', '.').toLowerCase();
+  const match = normalized.match(/(\d+(?:\.\d+)?)/);
+
+  let baseMeters = match ? parseFloat(match[1]) : 9;
+  if (!Number.isFinite(baseMeters) || baseMeters <= 0) baseMeters = 9;
+
+  if (normalized.includes('ft') || normalized.includes('pés') || normalized.includes('pes') || normalized.includes("'")) {
+    baseMeters = Math.round((baseMeters * 0.3) * 2) / 2;
+  }
+
+  let penalty = 0;
+  try {
+    const acData = computeStrictDnd5eAc(pin);
+    if (acData?.warnings?.some((w) => String(w).includes('−3m no deslocamento'))) {
+      penalty = 3;
+    }
+  } catch {
+    // ignora caso a ficha ainda não tenha sido inicializada
+  }
+
+  const effective = Math.max(1.5, baseMeters - penalty);
+  return {
+    base: baseMeters,
+    effective,
+    penalty
+  };
+}
+
+function formatMeters(m) {
+  const rounded = Math.round(m * 10) / 10;
+  const fixed = Math.abs(rounded - Math.round(rounded)) < 0.05
+    ? String(Math.round(rounded))
+    : rounded.toFixed(1).replace('.', ',');
+  return fixed + 'm';
+}
+
+function getSegmentMeters(a, b, cell, isIso) {
+  const dx = b.x - a.x;
+  const dy = (b.y - a.y) * (isIso ? 2 : 1);
+  return (Math.hypot(dx, dy) / cell) * 1.5;
+}
+
+/**
+ * Divide o trajeto em trecho Azul (<= maxSpeed) e trecho Vermelho (> maxSpeed),
+ * gerando também os pontos de marcação a cada 1,5m (1 quadrado).
+ */
+function computeTrailGeometry(points, maxSpeed, scene) {
+  const cell = Math.max(24, Number(scene?.grid?.size || scene?.grid?.cellSize || 70));
+  const gridType = scene?.grid?.type || 'square-flat';
+  const isIso = gridType === 'square-iso' || gridType === 'hex-iso';
+
+  const blueSegs = [];
+  const redSegs = [];
+  const ticks = [];
+  let splitPoint = null;
+  let totalMeters = 0;
+  let nextTick = 1.5;
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const segM = getSegmentMeters(a, b, cell, isIso);
+    if (segM < 0.001) continue;
+
+    const accBefore = totalMeters;
+    const accAfter = totalMeters + segM;
+
+    // Marcações a cada 1,5m (1 quadrado D&D)
+    while (nextTick <= accAfter - 0.05) {
+      const tTick = (nextTick - accBefore) / segM;
+      ticks.push({
+        x: a.x + (b.x - a.x) * tTick,
+        y: a.y + (b.y - a.y) * tTick,
+        over: nextTick > maxSpeed + 0.01
+      });
+      nextTick += 1.5;
+    }
+
+    if (accAfter <= maxSpeed) {
+      blueSegs.push([a, b]);
+    } else if (accBefore >= maxSpeed) {
+      redSegs.push([a, b]);
+    } else {
+      const t = (maxSpeed - accBefore) / segM;
+      const mid = {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t
+      };
+      splitPoint = mid;
+      blueSegs.push([a, mid]);
+      redSegs.push([mid, b]);
+    }
+
+    totalMeters = accAfter;
+  }
+
+  return {
+    blueSegs,
+    redSegs,
+    ticks,
+    splitPoint,
+    totalMeters,
+    squares: totalMeters / 1.5,
+    cell
+  };
+}
+
+function resolveActiveTrail(scene) {
+  if (!pointerDown || !scene || !Array.isArray(scene.pins)) return null;
+
+  // Se já estamos rastreando um pin, só atualiza a ponta atual dele
+  if (activeTrail && activeTrail.sceneId === scene.id) {
+    const livePin = scene.pins.find((p) => p.id === activeTrail.pinId);
+    if (!livePin) {
+      activeTrail = null;
+      return null;
+    }
+    activeTrail.pinRef = livePin;
+    return activeTrail;
+  }
+
+  // Descobre qual pin começou a ser arrastado (comparando posição atual com o snapshot do pointerdown)
+  const checkPin = (pin) => {
+    if (!isMovableCharPin(pin)) return false;
+    const snap = startSnapshots.get(pin.id);
+    if (!snap) return false;
+    return Math.hypot(pin.x - snap.x, pin.y - snap.y) >= 4;
+  };
+
+  let movedPin = null;
+  if (candidatePinId) {
+    const cand = scene.pins.find((p) => p.id === candidatePinId);
+    if (checkPin(cand)) movedPin = cand;
+  }
+
+  if (!movedPin) {
+    // Fallback caso o clique tenha sido na borda do token: prioriza selecionado e ignora aliados seguindo
+    const nonFollowers = scene.pins.filter((p) => isMovableCharPin(p) && !p.recruited && checkPin(p));
+    if (nonFollowers.length === 1) {
+      movedPin = nonFollowers[0];
+    } else if (nonFollowers.length > 1) {
+      movedPin =
+        nonFollowers.find((p) => p.id === state.selectedPinId || p.id === state.activePlayerPinId) ||
+        nonFollowers[0];
+    }
+  }
+
+  if (!movedPin) return null;
+
+  const snap = startSnapshots.get(movedPin.id);
+  activeTrail = {
+    sceneId: scene.id,
+    pinId: movedPin.id,
+    pinRef: movedPin,
+    points: [{ x: snap.x, y: snap.y }]
+  };
+  return activeTrail;
+}
+
+function getRenderPayload(scene) {
+  const active = resolveActiveTrail(scene);
+  if (active && active.pinRef) {
+    const pts = [...active.points, { x: active.pinRef.x, y: active.pinRef.y }];
+    const speedInfo = getPinSpeedInfo(active.pinRef);
+    const geom = computeTrailGeometry(pts, speedInfo.effective, scene);
+    if (geom.totalMeters < 0.15) return null;
+    return {
+      points: pts,
+      speedInfo,
+      geom,
+      alpha: 1,
+      pin: active.pinRef
+    };
+  }
+
+  if (fadeTrail && fadeTrail.sceneId === scene?.id) {
+    const elapsed = performance.now() - fadeTrail.endedAt;
+    if (elapsed >= fadeTrail.duration) {
+      fadeTrail = null;
+      return null;
+    }
+    const alpha = Math.max(0, 1 - elapsed / fadeTrail.duration);
+    const geom = computeTrailGeometry(fadeTrail.points, fadeTrail.speedInfo.effective, scene);
+    if (geom.totalMeters < 0.15) return null;
+    return {
+      points: fadeTrail.points,
+      speedInfo: fadeTrail.speedInfo,
+      geom,
+      alpha,
+      pin: null
+    };
+  }
+
+  return null;
+}
+
+function strokeSegments(ctx, segs, strokeColor, glowColor, lineW, dash) {
+  if (!segs.length) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Halo luminoso externo
+  ctx.beginPath();
+  segs.forEach(([a, b]) => {
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+  });
+  ctx.strokeStyle = glowColor;
+  ctx.lineWidth = lineW * 2.2;
+  ctx.stroke();
+
+  // Linha principal tracejada
+  ctx.beginPath();
+  segs.forEach(([a, b]) => {
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+  });
+  ctx.setLineDash(dash);
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = lineW;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Desenha o rastro de movimento no chão (chame ANTES de drawNpcPins para ficar sob o token).
+ */
+export function drawPinMovementTrail(ctx, scene, zoom) {
+  if (ctx?.getTransform) {
+    lastWorldMatrix = ctx.getTransform();
+  }
+  const data = getRenderPayload(scene);
+  if (!data) return;
+
+  const { points, speedInfo, geom, alpha } = data;
+  const safeZoom = Math.max(0.25, Number(zoom) || 1);
+  const lineW = Math.max(3, Math.min(7, 4.4 / safeZoom));
+  const dash = [Math.max(7, 10 / safeZoom), Math.max(5, 7 / safeZoom)];
+  const startPt = points[0];
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // 1. Círculo de origem (onde o personagem começou a andar)
+  const originR = Math.max(7, Math.min(16, geom.cell * 0.17));
+  ctx.beginPath();
+  ctx.arc(startPt.x, startPt.y, originR, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+  ctx.fill();
+  ctx.lineWidth = Math.max(1.6, 2.2 / safeZoom);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(startPt.x, startPt.y, Math.max(2.5, originR * 0.34), 0, Math.PI * 2);
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fill();
+
+  // 2. Trecho Azul (dentro do deslocamento padrão configurado)
+  strokeSegments(
+    ctx,
+    geom.blueSegs,
+    '#38bdf8',
+    'rgba(37, 99, 235, 0.36)',
+    lineW,
+    dash
+  );
+
+  // 3. Trecho Vermelho (acima do limite de deslocamento)
+  strokeSegments(
+    ctx,
+    geom.redSegs,
+    '#ef4444',
+    'rgba(220, 38, 38, 0.42)',
+    lineW,
+    dash
+  );
+
+  // 4. Pontos de marcação a cada 1,5m (1 quadrado)
+  const tickR = Math.max(2.2, 3.2 / safeZoom);
+  geom.ticks.forEach((tk) => {
+    ctx.beginPath();
+    ctx.arc(tk.x, tk.y, tickR, 0, Math.PI * 2);
+    ctx.fillStyle = tk.over ? '#fecaca' : '#e0f2fe';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, 1.3 / safeZoom);
+    ctx.strokeStyle = tk.over ? '#dc2626' : '#0284c7';
+    ctx.stroke();
+  });
+
+  // 5. Pontos de curva fixados com Espaço (se houver)
+  for (let i = 1; i < points.length - 1; i++) {
+    ctx.beginPath();
+    ctx.arc(points[i].x, points[i].y, Math.max(4, 5 / safeZoom), 0, Math.PI * 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.4, 2 / safeZoom);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.stroke();
+  }
+
+  // 6. Marcador visual exato onde o rastro azul termina e começa o vermelho
+  if (geom.splitPoint) {
+    const sp = geom.splitPoint;
+    const splitR = Math.max(5.5, 7 / safeZoom);
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, splitR, 0, Math.PI * 2);
+    ctx.fillStyle = '#ef4444';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.6, 2.2 / safeZoom);
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+
+    // Etiqueta discreta com o limite (ex.: "9m")
+    const limFs = Math.max(8.5, 10 / safeZoom);
+    ctx.font = '800 ' + limFs + 'px Inter, system-ui, sans-serif';
+    const limTxt = formatMeters(speedInfo.effective);
+    const limW = ctx.measureText(limTxt).width + 10 / safeZoom;
+    const limH = limFs + 6 / safeZoom;
+    const lx = sp.x - limW / 2;
+    const ly = sp.y - splitR - limH - 4 / safeZoom;
+
+    drawRoundRect(ctx, lx, ly, limW, limH, limH / 2);
+    ctx.fillStyle = 'rgba(12, 16, 24, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+    ctx.lineWidth = Math.max(1, 1.2 / safeZoom);
+    ctx.stroke();
+
+    ctx.fillStyle = '#fca5a5';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(limTxt, sp.x, ly + limH / 2 + 0.5 / safeZoom);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Desenha a etiqueta flutuante com a distância percorrida ACIMA dos tokens para leitura limpa.
+ */
+export function drawPinMovementBadge(ctx, scene, zoom) {
+  const data = getRenderPayload(scene);
+  if (!data) return;
+
+  const { points, speedInfo, geom, alpha } = data;
+  const safeZoom = Math.max(0.25, Number(zoom) || 1);
+  const endPt = points[points.length - 1];
+  const isOver = geom.totalMeters > speedInfo.effective + 0.05;
+  const overMeters = Math.max(0, geom.totalMeters - speedInfo.effective);
+  const quadCount = Math.round(geom.squares * 10) / 10;
+  const quadTxt =
+    Math.abs(quadCount - Math.round(quadCount)) < 0.05
+      ? String(Math.round(quadCount))
+      : quadCount.toFixed(1).replace('.', ',');
+
+  const mainText = isOver
+    ? formatMeters(geom.totalMeters) + ' / ' + formatMeters(speedInfo.effective) + ' (+' + formatMeters(overMeters) + ')'
+    : formatMeters(geom.totalMeters) + ' / ' + formatMeters(speedInfo.effective);
+
+  const subText =
+    quadTxt + ' quad.' + (speedInfo.penalty > 0 ? ' • −' + speedInfo.penalty + 'm FOR' : '');
+
+  const fsMain = Math.max(10.5, 13 / safeZoom);
+  const fsSub = Math.max(8.5, 10 / safeZoom);
+  const padX = 11 / safeZoom;
+  const padY = 6 / safeZoom;
+  const gap = 2 / safeZoom;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  ctx.font = '800 ' + fsMain + 'px Inter, system-ui, sans-serif';
+  const wMain = ctx.measureText(mainText).width;
+  ctx.font = '600 ' + fsSub + 'px Inter, system-ui, sans-serif';
+  const wSub = ctx.measureText(subText).width;
+
+  const boxW = Math.max(wMain, wSub) + padX * 2;
+  const boxH = fsMain + fsSub + gap + padY * 2;
+
+  // Posiciona logo abaixo da base do token (ou ao lado) sem cobrir o personagem
+  const bx = endPt.x - boxW / 2;
+  const by = endPt.y + geom.cell * 0.62;
+
+  ctx.shadowColor = isOver ? 'rgba(220, 38, 38, 0.45)' : 'rgba(37, 99, 235, 0.42)';
+  ctx.shadowBlur = 10 / safeZoom;
+  drawRoundRect(ctx, bx, by, boxW, boxH, 9 / safeZoom);
+  ctx.fillStyle = isOver ? 'rgba(38, 12, 16, 0.94)' : 'rgba(11, 20, 36, 0.94)';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  ctx.lineWidth = Math.max(1.3, 1.8 / safeZoom);
+  ctx.strokeStyle = isOver ? '#ef4444' : '#38bdf8';
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  ctx.font = '800 ' + fsMain + 'px Inter, system-ui, sans-serif';
+  ctx.fillStyle = isOver ? '#fca5a5' : '#bae6fd';
+  ctx.fillText(mainText, endPt.x, by + padY + fsMain / 2);
+
+  ctx.font = '600 ' + fsSub + 'px Inter, system-ui, sans-serif';
+  ctx.fillStyle = isOver ? '#fecaca' : '#cbd5e1';
+  ctx.fillText(subText, endPt.x, by + padY + fsMain + gap + fsSub / 2);
+
+  ctx.restore();
+}
+
+function clientToWorld(canvas, clientX, clientY) {
+  if (!canvas || !lastWorldMatrix) return null;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const px = (clientX - rect.left) * (canvas.width / rect.width);
+  const py = (clientY - rect.top) * (canvas.height / rect.height);
+  try {
+    const inv = lastWorldMatrix.inverse();
+    return {
+      x: inv.a * px + inv.c * py + inv.e,
+      y: inv.b * px + inv.d * py + inv.f
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Conecta o rastreador de deslocamento ao canvas do tabuleiro sem interferir no arraste original.
+ */
+export function bindPinMovementRuler(canvas, requestRender) {
+  if (!canvas || canvas.dataset.moveRulerBound === '1') return;
+  canvas.dataset.moveRulerBound = '1';
+
+  const stopFadeLoop = () => {
+    if (fadeRafId) {
+      cancelAnimationFrame(fadeRafId);
+      fadeRafId = null;
+    }
+    fadeTrail = null;
+  };
+
+  const startFadeLoop = () => {
+    if (fadeRafId) cancelAnimationFrame(fadeRafId);
+    const tick = () => {
+      if (!fadeTrail) {
+        fadeRafId = null;
+        return;
+      }
+      if (typeof requestRender === 'function') requestRender();
+      if (performance.now() - fadeTrail.endedAt < fadeTrail.duration) {
+        fadeRafId = requestAnimationFrame(tick);
+      } else {
+        fadeTrail = null;
+        fadeRafId = null;
+        if (typeof requestRender === 'function') requestRender();
+      }
+    };
+    fadeRafId = requestAnimationFrame(tick);
+  };
+
+  canvas.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const scene = getActiveScene();
+      if (!scene || !Array.isArray(scene.pins)) return;
+
+      stopFadeLoop();
+      pointerDown = true;
+      activeTrail = null;
+      startSnapshots.clear();
+
+      for (const p of scene.pins) {
+        if (isMovableCharPin(p)) {
+          startSnapshots.set(p.id, { x: p.x, y: p.y });
+        }
+      }
+
+      downWorld = clientToWorld(canvas, e.clientX, e.clientY);
+      if (downWorld) {
+        const hit = hitTestNpcPin(downWorld.x, downWorld.y, scene);
+        candidatePinId = hit ? hit.id : null;
+      } else {
+        candidatePinId = null;
+      }
+    },
+    { capture: true }
+  );
+
+  const finishDrag = () => {
+    if (!pointerDown) return;
+    pointerDown = false;
+
+    const scene = getActiveScene();
+    if (activeTrail && activeTrail.pinRef && scene && activeTrail.sceneId === scene.id) {
+      const pts = [...activeTrail.points, { x: activeTrail.pinRef.x, y: activeTrail.pinRef.y }];
+      const speedInfo = getPinSpeedInfo(activeTrail.pinRef);
+      const geom = computeTrailGeometry(pts, speedInfo.effective, scene);
+      if (geom.totalMeters >= 0.3) {
+        fadeTrail = {
+          sceneId: scene.id,
+          points: pts,
+          speedInfo,
+          endedAt: performance.now(),
+          duration: 700
+        };
+        startFadeLoop();
+      }
+    }
+
+    activeTrail = null;
+    candidatePinId = null;
+    downWorld = null;
+    startSnapshots.clear();
+    if (typeof requestRender === 'function') requestRender();
+  };
+
+  window.addEventListener('pointerup', finishDrag, { capture: true });
+  window.addEventListener('pointercancel', finishDrag, { capture: true });
+
+  // Tecla Espaço durante o arraste fixa um ponto de curva para contornar paredes/obstáculos
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || !pointerDown || !activeTrail || !activeTrail.pinRef) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    e.preventDefault();
+    const lastPt = activeTrail.points[activeTrail.points.length - 1];
+    const curX = activeTrail.pinRef.x;
+    const curY = activeTrail.pinRef.y;
+    if (Math.hypot(curX - lastPt.x, curY - lastPt.y) >= 8) {
+      activeTrail.points.push({ x: curX, y: curY });
+      if (typeof requestRender === 'function') requestRender();
+    }
+  });
+}
+// FIM DO MOVEMENT.JS
