@@ -4995,5 +4995,44 @@ body[data-role="gm"] .topbar .player-only {
     flex: 1 0 auto;
   }
 }
-/* FIM DO MODALS.CSS */
+/* =========================================================
+   GRUPO UNIFICADO INVENTÁRIO + DIÁRIO DE CAMPANHA (JOGADOR)
+   ========================================================= */
+.topbar-player-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
 
+.topbar-player-group .btn {
+  border: none;
+  background: transparent;
+  padding: 4px 8px;
+  font-size: 12px;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.topbar-player-group .btn:hover {
+  background: var(--accent-soft);
+}
+
+.topbar-group-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-subtle);
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+
+@media (max-width: 1120px) {
+  #btn-open-journal .tb-label {
+    display: none;
+  }
+}
+/* FIM DO MODALS.CSS */
