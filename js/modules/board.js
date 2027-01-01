@@ -17,6 +17,11 @@ import {
     syncGmPinFloatBar
 } from './npcs.js';
 import { drawEquippedWeaponOrbs, bindWeaponOrbInteractions } from './catalog.js';
+import {
+  drawPinMovementTrail,
+  drawPinMovementBadge,
+  bindPinMovementRuler
+} from './movement.js';
 
 export class BoardEngine {
   constructor(canvas, { onCameraChange, onCellHover, onPinClick, onPinMoved, onPlacePin } = {}) {
@@ -47,7 +52,8 @@ export class BoardEngine {
     this._bindEvents();
     this._setupResize();
     window.addEventListener('vtt:catalog-image-updated', () => this.requestRender());
-    bindWeaponOrbInteractions(this.canvas, () => this.requestRender());
+        bindWeaponOrbInteractions(this.canvas, () => this.requestRender());
+    bindPinMovementRuler(this.canvas, () => this.requestRender());
   }
 
   _setupResize() {
@@ -436,11 +442,17 @@ export class BoardEngine {
     // 6.5. Camada de PINs Documento
     drawDocumentPins(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
 
-        // 7. Camada de PINs Personagens / NPCs / Inimigos
+            // 6.9. Rastro de deslocamento (azul no limite, vermelho ao ultrapassar)
+    drawPinMovementTrail(ctx, scene, this.camera.zoom);
+
+    // 7. Camada de PINs Personagens / NPCs / Inimigos
     drawNpcPins(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
 
     // 7.5. Esferas de armas equipadas ao redor do token (.png transparente)
     drawEquippedWeaponOrbs(ctx, scene, this.camera.zoom, state.role, () => this.requestRender());
+
+    // 7.6. Etiqueta flutuante da distância percorrida
+    drawPinMovementBadge(ctx, scene, this.camera.zoom);
     ctx.restore();
 
     // Sincroniza barra flutuante do Mestre acima do pin selecionado
