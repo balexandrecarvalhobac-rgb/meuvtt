@@ -4820,4 +4820,180 @@ body[data-net-role="guest"] .role-switch {
     padding: 16px;
   }
 }
+/* =========================================================
+   REORGANIZAÇÃO RESPONSIVA DA BARRA SUPERIOR (SEM CORTES)
+   ========================================================= */
+.topbar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 0 12px !important;
+  height: 54px;
+  min-height: 54px;
+  overflow: hidden;
+}
+
+.topbar-left,
+.topbar-center,
+.topbar-right {
+  position: static !important;
+  left: auto !important;
+  right: auto !important;
+  top: auto !important;
+  transform: none !important;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Esquerda ocupa o espaço livre e encolhe o breadcrumb sem invadir o centro */
+.topbar-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.topbar-center,
+.topbar-right {
+  flex: 0 0 auto;
+}
+
+.topbar-cluster {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.topbar-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border-subtle);
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.topbar-home-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.topbar-home-btn .brand-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+}
+
+/* Breadcrumb do mapa com rolagem discreta se houver muitos submapas */
+.topbar .breadcrumb-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.topbar .breadcrumb-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.topbar .breadcrumb-trail {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Seletor Mestre | Jogador mais compacto e nítido */
+.topbar .role-switch {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.topbar .role-btn {
+  padding: 5px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Grupo compacto Exportar / Importar .json */
+.topbar-json-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.topbar-json-group .btn {
+  border: none;
+  background: transparent;
+  padding: 4px 8px;
+  font-size: 12px;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.topbar-json-group .btn:hover {
+  background: var(--accent-soft);
+}
+
+.topbar .btn,
+.topbar .icon-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.topbar .hidden {
+  display: none !important;
+}
+
+body[data-role="player"] .topbar .gm-only,
+body[data-role="gm"] .topbar .player-only {
+  display: none !important;
+}
+
+/* Tablet / janelas médias: oculta apenas os rótulos longos mantendo ícones e badges */
+@media (max-width: 1120px) {
+  .topbar {
+    gap: 6px !important;
+    padding: 0 8px !important;
+  }
+  .topbar-json-group .tb-label,
+  #btn-open-inventory .tb-label {
+    display: none;
+  }
+}
+
+/* Tablet retrato / telas estreitas */
+@media (max-width: 860px) {
+  .topbar-home-btn .tb-label,
+  .topbar-divider {
+    display: none;
+  }
+  .topbar {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .topbar::-webkit-scrollbar {
+    display: none;
+  }
+  .topbar-left {
+    flex: 1 0 auto;
+  }
+}
 /* FIM DO MODALS.CSS */
+
