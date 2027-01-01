@@ -5869,4 +5869,294 @@ body[data-role="gm"] .topbar .player-only {
     grid-template-columns: 1fr !important;
   }
 }
+/* =========================================================
+   ENXUGAMENTO FINAL: SIDEBAR, DASHBOARD E CARDS FLUTUANTES
+   ========================================================= */
+
+/* 1. Barra Lateral do Mestre mais estreita e densa */
+#sidebar.sidebar {
+  width: 254px;
+  min-width: 254px;
+  padding: 6px !important;
+  gap: 6px !important;
+}
+
+#sidebar.sidebar.collapsed {
+  width: 0 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+}
+
+#sidebar .panel-accordion {
+  padding: 0 !important;
+  border-radius: 10px !important;
+}
+
+#sidebar .accordion-trigger {
+  padding: 7px 9px !important;
+  font-size: 12px !important;
+  min-height: 32px;
+}
+
+#sidebar .accordion-badge {
+  font-size: 10px !important;
+  padding: 1px 6px !important;
+}
+
+#sidebar .accordion-body {
+  padding: 6px 8px 8px !important;
+  gap: 6px !important;
+}
+
+#sidebar .pin-add-grid {
+  gap: 4px !important;
+}
+
+#sidebar .pin-add-grid .btn {
+  padding: 5px 6px !important;
+  font-size: 11px !important;
+  justify-content: center;
+}
+
+#sidebar .scene-list {
+  gap: 4px !important;
+}
+
+#sidebar .scene-item {
+  padding: 4px 6px !important;
+  gap: 6px !important;
+  border-radius: 7px !important;
+  min-height: 28px;
+}
+
+#sidebar .scene-item-name {
+  font-size: 11.5px !important;
+}
+
+#sidebar .scene-item-actions {
+  gap: 3px !important;
+}
+
+#sidebar .scene-item .mini-btn {
+  width: 22px !important;
+  height: 22px !important;
+  padding: 0 !important;
+  font-size: 11px !important;
+}
+
+#sidebar .field {
+  gap: 3px !important;
+}
+
+#sidebar .field > span,
+#sidebar .field-label-row {
+  font-size: 10.5px !important;
+}
+
+#sidebar .text-input,
+#sidebar input[type="number"],
+#sidebar select {
+  height: 28px !important;
+  padding: 3px 7px !important;
+  font-size: 11.5px !important;
+}
+
+#sidebar .step-btn {
+  width: 22px !important;
+  height: 22px !important;
+  font-size: 12px !important;
+  padding: 0 !important;
+}
+
+#sidebar .hint-text,
+#sidebar .checkbox-row,
+#sidebar .place-hint {
+  font-size: 10.5px !important;
+  line-height: 1.3 !important;
+}
+
+#sidebar .btn-row {
+  gap: 5px !important;
+}
+
+#sidebar .btn-row .btn {
+  padding: 5px 8px !important;
+  font-size: 11px !important;
+}
+
+/* 2. Dashboard Inicial compacta (cabe sem scroll em PC/tablet horizontal) */
+.vtt-dashboard {
+  padding: 14px 14px 20px !important;
+}
+
+.dash-shell {
+  max-width: 830px !important;
+  gap: 14px !important;
+}
+
+.dash-brand strong {
+  font-size: 14.5px !important;
+}
+
+.dash-subtitle {
+  font-size: 10.5px !important;
+}
+
+.dash-hero h1 {
+  font-size: clamp(19px, 2.8vw, 24px) !important;
+  margin-bottom: 4px !important;
+}
+
+.dash-hero p {
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
+
+.dash-grid {
+  gap: 12px !important;
+}
+
+.dash-card {
+  padding: 14px 15px !important;
+  gap: 10px !important;
+  border-radius: 14px !important;
+}
+
+.dash-card-badge {
+  font-size: 9.5px !important;
+  padding: 2px 8px !important;
+}
+
+.dash-card-head {
+  gap: 10px !important;
+}
+
+.dash-card-icon {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 10px !important;
+}
+
+.dash-card-head h2 {
+  font-size: 15.5px !important;
+  margin-bottom: 2px !important;
+}
+
+.dash-card-head p {
+  font-size: 11.5px !important;
+  line-height: 1.35 !important;
+}
+
+.dash-meta-box {
+  padding: 8px 10px !important;
+  border-radius: 10px !important;
+}
+
+.dash-meta-label {
+  font-size: 9.5px !important;
+}
+
+.dash-meta-box strong {
+  font-size: 13px !important;
+}
+
+.dash-form {
+  gap: 7px !important;
+}
+
+.dash-form .field > span {
+  font-size: 10.5px !important;
+}
+
+.dash-form .modal-input {
+  height: 32px !important;
+  padding: 4px 9px !important;
+  font-size: 12px !important;
+}
+
+.dash-cta-btn {
+  padding: 8px 12px !important;
+  font-size: 12.5px !important;
+}
+
+.dash-card .hint-text {
+  font-size: 10.5px !important;
+  line-height: 1.3 !important;
+}
+
+/* 3. Cards flutuantes de Aprovação de Dano, Chat e HUDs do mapa */
+.gm-dmg-card {
+  max-width: 300px !important;
+  padding: 8px 10px !important;
+  gap: 4px !important;
+  border-radius: 11px !important;
+}
+
+.gm-dmg-head {
+  font-size: 11.5px !important;
+}
+
+.gm-dmg-summary {
+  font-size: 11.5px !important;
+  line-height: 1.3 !important;
+}
+
+.gm-dmg-meta {
+  font-size: 10.5px !important;
+}
+
+.gm-dmg-actions {
+  gap: 4px !important;
+  margin-top: 2px !important;
+}
+
+.gm-dmg-actions .btn {
+  padding: 4px 7px !important;
+  font-size: 10.5px !important;
+}
+
+.chat-gm-approve-bar {
+  gap: 4px !important;
+}
+
+.chat-ap-btn {
+  padding: 3px 6px !important;
+  font-size: 10.5px !important;
+}
+
+.camera-controls {
+  padding: 3px 6px !important;
+  gap: 4px !important;
+  border-radius: 10px !important;
+}
+
+.camera-controls .icon-btn {
+  width: 26px !important;
+  height: 26px !important;
+  font-size: 13px !important;
+}
+
+.camera-controls #hud-zoom {
+  font-size: 11px !important;
+  min-width: 36px;
+}
+
+.coords-hud {
+  padding: 4px 9px !important;
+  font-size: 11px !important;
+  border-radius: 9px !important;
+}
+
+.gm-pin-float {
+  padding: 4px 6px !important;
+  gap: 4px !important;
+  border-radius: 10px !important;
+}
+
+@media (max-width: 780px) {
+  #sidebar.sidebar {
+    width: 236px;
+    min-width: 236px;
+  }
+}
 /* FIM DO MODALS.CSS */
