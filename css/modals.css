@@ -4499,4 +4499,60 @@ body[data-net-role="guest"] .role-switch {
 [data-theme="light"] .gm-dmg-auto-pill.aff-tag-resist { color: #0369a1; }
 [data-theme="light"] .gm-dmg-auto-pill.aff-tag-weak { color: #b91c1c; }
 [data-theme="light"] .gm-dmg-auto-pill.aff-tag-immune { color: #7e22ce; }
+/* =========================================================
+   PÍLULA DE DESLOCAMENTO ACUMULADO NO TURNO (COMBAT HUD)
+   ========================================================= */
+.combat-arrow-wrap {
+  gap: 6px;
+  align-items: center;
+}
+
+.combat-move-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #bae6fd;
+  border-color: rgba(56, 189, 248, 0.55);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
+}
+
+.combat-move-pill.is-orange {
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.65);
+}
+
+.combat-move-pill.is-red {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.7);
+}
+
+[data-theme="light"] .combat-move-pill.is-blue { color: #0369a1; }
+[data-theme="light"] .combat-move-pill.is-orange { color: #b45309; }
+[data-theme="light"] .combat-move-pill.is-red { color: #b91c1c; }
+
+.combat-move-reset {
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.combat-move-reset:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
 /* FIM DO MODALS.CSS */
+
