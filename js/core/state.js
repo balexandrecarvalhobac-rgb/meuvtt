@@ -6,6 +6,23 @@
 
 const listeners = new Set();
 
+export function createDefaultLighting() {
+  return {
+    mode: 'normal', // 'normal' | 'dark' | 'pitch'
+    scope: 'full',  // 'full' | 'partial'
+    zones: []       // [{ id, name, type: 'rect' | 'poly', x, y, w, h, points }]
+  };
+}
+
+export function normalizeSceneLighting(raw) {
+  const base = createDefaultLighting();
+  if (!raw || typeof raw !== 'object') return base;
+  const mode = raw.mode === 'dark' || raw.mode === 'pitch' ? raw.mode : 'normal';
+  const scope = raw.scope === 'partial' ? 'partial' : 'full';
+  const zones = Array.isArray(raw.zones) ? raw.zones : [];
+  return { mode, scope, zones };
+}
+
 export function createDefaultScene(name = 'Mapa Principal', parentId = null, parentPinId = null) {
   return {
     id: `scene_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -27,6 +44,7 @@ export function createDefaultScene(name = 'Mapa Principal', parentId = null, par
       opacity: 0.4,
       showHover: true
     },
+    lighting: createDefaultLighting(),
     pins: [],
     tokens: [], // Reservado para a próxima etapa
     fog: null   // Reservado para a próxima etapa
@@ -78,7 +96,8 @@ export function hydrateProject(data) {
       parentPinId: null,
       pins: [],
       ...s,
-      grid: { cellMeters: 1.5, ...(s.grid || {}) }
+      grid: { cellMeters: 1.5, ...(s.grid || {}) },
+      lighting: normalizeSceneLighting(s.lighting)
     }));
 
     for (const sc of state.scenes) {
@@ -184,6 +203,43 @@ export function updateActiveGrid(patch) {
   if (!scene) return;
   Object.assign(scene.grid, patch);
   notify('gridUpdate');
+}
+
+export function updateActiveLighting(patch) {
+  const scene = getActiveScene();
+  if (!scene) return;
+  scene.lighting = normalizeSceneLighting({ ...scene.lighting, ...patch });
+  notify('lightingUpdate');
+}
+
+export function addActiveLightingZone(zone) {
+  const scene = getActiveScene();
+  if (!scene || !zone) return null;
+  scene.lighting = normalizeSceneLighting(scene.lighting);
+  const entry = {
+    id: zone.id || `lz_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: zone.name || `Área ${scene.lighting.zones.length + 1}`,
+    ...zone
+  };
+  scene.lighting.zones.push(entry);
+  notify('lightingUpdate');
+  return entry;
+}
+
+export function removeActiveLightingZone(zoneId) {
+  const scene = getActiveScene();
+  if (!scene) return;
+  scene.lighting = normalizeSceneLighting(scene.lighting);
+  scene.lighting.zones = scene.lighting.zones.filter((z) => z.id !== zoneId);
+  notify('lightingUpdate');
+}
+
+export function clearActiveLightingZones() {
+  const scene = getActiveScene();
+  if (!scene) return;
+  scene.lighting = normalizeSceneLighting(scene.lighting);
+  scene.lighting.zones = [];
+  notify('lightingUpdate');
 }
 
 export function getSerializableProject() {
