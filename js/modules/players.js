@@ -1,12 +1,10 @@
 /**
  * Módulo Unificado de Personagens (Jogadores) e Ficha D&D 5e (2014) para Jogadores & NPCs.
  * - Criação Rápida (1 tela) para Jogadores.
- * - Pop-up Flutuante Unificado (arrastável e recolhível, sem tapar o mapa):
- *   1. Ficha 5e (Classes, Subclasses, Raças oficiais + CA Automática estrita + Chat & Dados 3D)
- *   2. Inventário & Corpo Humano (9 slots coerentes, bloqueio de 2 Mãos, Catálogo D&D 5e, moedas e documentos)
- *   3. Diário de Campanha
- *   4. Pin & Perfil (edição ao vivo)
- * - Pop-up de Ficha D&D 5e dedicada para Pins NPC / Inimigo (com rolagem secreta do Mestre).
+ * - Pop-up Flutuante Unificado para Jogadores:
+ *   1. Ficha 5e | 2. Inventário & Corpo Humano | 3. Diário | 4. Pin & Perfil
+ * - Pop-up Flutuante para NPCs / Inimigos com a MESMA Ficha 5e + Inventário & Corpo Humano
+ *   (incluindo Classes/Subclasses/Raças, CA Automática/Manual, DESV automático, Catálogo e rolagem oculta do Mestre).
  */
 
 import {
@@ -235,8 +233,8 @@ function getOrCreatePlayerPopupRoot() {
 }
 
 /**
- * Monta a Ficha Automática D&D 5e (2014) dentro de um container — reutilizada por Jogadores e NPCs.
- * Todas as rolagens vão direto para o Chat & Bandeja 3D.
+ * Monta a Ficha Automática D&D 5e (2014) completa — idêntica para Jogadores e NPCs.
+ * Todas as rolagens vão direto para o Chat & Dados 3D com rastreamento estrito de regras.
  */
 function mountDnd5eSheet({
   container,
@@ -247,7 +245,7 @@ function mountDnd5eSheet({
   onPersist,
   onHeaderRefresh
 }) {
-  ensureDndSheetData(pin);
+  ensurePlayerData(pin);
 
   const classOptionsHtml =
     '<option value="">— Selecione a Classe —</option>' +
@@ -257,24 +255,13 @@ function mountDnd5eSheet({
     '<option value="">— Selecione a Raça —</option>' +
     DND_RACES.map((r) => '<option value="' + r.id + '">' + r.name + '</option>').join('');
 
-  const headerFieldsHtml = isNpc
-    ? '<label class="field">' +
-        '<span>Tipo / Papel</span>' +
-        '<input class="modal-input" id="sh-class" type="text" placeholder="Ex.: Chefe / Bandido" />' +
-      '</label>' +
+  const featuresLabel = isNpc
+    ? 'Características, Ações & Traços'
+    : 'Características, Talentos & Traços';
+
+  container.innerHTML =
+    '<div class="dnd-header-grid">' +
       '<label class="field">' +
-        '<span>Nível / ND</span>' +
-        '<input class="modal-input" id="sh-level" type="number" min="1" max="20" />' +
-      '</label>' +
-      '<label class="field">' +
-        '<span>Criatura / Raça</span>' +
-        '<input class="modal-input" id="sh-race" type="text" placeholder="Ex.: Humanoide / Morto-Vivo" />' +
-      '</label>' +
-      '<label class="field">' +
-        '<span>Facção / Origem</span>' +
-        '<input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Culto / Guarda" />' +
-      '</label>'
-    : '<label class="field">' +
         '<span>Classe (D&D 5e 2014)</span>' +
         '<select class="modal-select" id="sh-class-select">' + classOptionsHtml + '</select>' +
         '<input class="modal-input dnd-custom-inline hidden" id="sh-class-custom" type="text" placeholder="Nome da classe personalizada" />' +
@@ -290,42 +277,13 @@ function mountDnd5eSheet({
         '<input class="modal-input dnd-custom-inline hidden" id="sh-race-custom" type="text" placeholder="Nome da raça personalizada" />' +
       '</label>' +
       '<label class="field">' +
-        '<span>Nível</span>' +
+        '<span>' + (isNpc ? 'Nível / ND' : 'Nível') + '</span>' +
         '<input class="modal-input" id="sh-level" type="number" min="1" max="20" />' +
       '</label>' +
       '<label class="field">' +
         '<span>Antecedente</span>' +
         '<input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Soldado, Acólito, Criminoso" />' +
-      '</label>';
-
-  const autoAcBtnHtml = !isNpc
-    ? '<button type="button" class="dnd-auto-ac-pill" id="sh-ac-auto-toggle" title="Alternar CA Automática (rastreia armadura, classe e raça) / Manual">Auto</button>'
-    : '';
-
-  const acRuleBoxHtml = !isNpc
-    ? '<div class="dnd-ac-rule-box" id="sh-ac-rule-box">' +
-        '<div class="dnd-ac-rule-top">' +
-          '<div class="dnd-ac-rule-info">' +
-            '<strong id="sh-ac-formula-lbl">CA Automática</strong>' +
-            '<span class="hint-text" id="sh-ac-prof-lbl"></span>' +
-          '</div>' +
-          '<label class="dnd-ac-misc-wrap" title="Bônus extra de CA (ex.: Estilo Defesa +1, Escudo da Fé +2)">' +
-            '<span>+Extra</span>' +
-            '<input type="number" id="sh-ac-misc" min="-10" max="20" value="0" />' +
-          '</label>' +
-        '</div>' +
-        '<div id="sh-ac-alerts" class="dnd-ac-alerts"></div>' +
-        '<div id="sh-race-trait-line" class="dnd-race-trait-line"></div>' +
-      '</div>'
-    : '';
-
-  const featuresLabel = isNpc
-    ? 'Ações, Traços & Habilidades Especiais'
-    : 'Características, Talentos & Traços';
-
-  container.innerHTML =
-    '<div class="dnd-header-grid">' +
-      headerFieldsHtml +
+      '</label>' +
       '<label class="field">' +
         '<span>Tendência</span>' +
         '<input class="modal-input" id="sh-align" type="text" placeholder="Ex.: Neutro e Bom" />' +
@@ -344,7 +302,7 @@ function mountDnd5eSheet({
       '<div class="dnd-stat-box dnd-ac-box">' +
         '<div class="dnd-ac-head-row">' +
           '<span class="dnd-stat-label">CA</span>' +
-          autoAcBtnHtml +
+          '<button type="button" class="dnd-auto-ac-pill" id="sh-ac-auto-toggle" title="Alternar CA Automática (rastreia armadura, classe e raça) / Manual">Auto</button>' +
         '</div>' +
         '<input class="dnd-stat-input" id="sh-ac" type="number" min="0" max="99" />' +
       '</div>' +
@@ -366,7 +324,20 @@ function mountDnd5eSheet({
       '</label>' +
     '</div>' +
 
-    acRuleBoxHtml +
+    '<div class="dnd-ac-rule-box" id="sh-ac-rule-box">' +
+      '<div class="dnd-ac-rule-top">' +
+        '<div class="dnd-ac-rule-info">' +
+          '<strong id="sh-ac-formula-lbl">CA Automática</strong>' +
+          '<span class="hint-text" id="sh-ac-prof-lbl"></span>' +
+        '</div>' +
+        '<label class="dnd-ac-misc-wrap" title="Bônus extra de CA (ex.: Estilo Defesa +1, Escudo da Fé +2)">' +
+          '<span>+Extra</span>' +
+          '<input type="number" id="sh-ac-misc" min="-10" max="20" value="0" />' +
+        '</label>' +
+      '</div>' +
+      '<div id="sh-ac-alerts" class="dnd-ac-alerts"></div>' +
+      '<div id="sh-race-trait-line" class="dnd-race-trait-line"></div>' +
+    '</div>' +
 
     '<div class="dnd-hp-panel">' +
       '<div class="dnd-hp-inputs">' +
@@ -405,7 +376,7 @@ function mountDnd5eSheet({
       '</div>' +
     '</div>' +
 
-        '<div class="dnd-roll-mode-bar">' +
+    '<div class="dnd-roll-mode-bar">' +
       '<span class="dnd-roll-mode-lbl">Modo do Teste:</span>' +
       '<div class="dnd-roll-mode-group">' +
         '<button type="button" class="dnd-roll-mode-btn active" data-rmode="normal">Normal</button>' +
@@ -413,6 +384,7 @@ function mountDnd5eSheet({
         '<button type="button" class="dnd-roll-mode-btn" data-rmode="dis">Desvantagem</button>' +
       '</div>' +
     '</div>' +
+
     '<div class="dnd-abilities-grid" id="sh-abilities-grid"></div>' +
 
     '<div class="dnd-columns-2">' +
@@ -447,6 +419,16 @@ function mountDnd5eSheet({
     '</div>';
 
   const q = (sel) => container.querySelector(sel);
+  const clsSel = q('#sh-class-select');
+  const clsCust = q('#sh-class-custom');
+  const subSel = q('#sh-subclass-select');
+  const subCust = q('#sh-subclass-custom');
+  const subLbl = q('#sh-subclass-label');
+  const raceSel = q('#sh-race-select');
+  const raceCust = q('#sh-race-custom');
+  const acMiscInp = q('#sh-ac-misc');
+  const acAutoBtn = q('#sh-ac-auto-toggle');
+
   const shLevel = q('#sh-level');
   const shBg = q('#sh-bg');
   const shAlign = q('#sh-align');
@@ -475,6 +457,14 @@ function mountDnd5eSheet({
   shProfText.value = pin.sheet.proficiencies || '';
   shFeatures.value = pin.sheet.features || '';
 
+  let sheetRollMode = 'normal';
+  container.querySelectorAll('.dnd-roll-mode-btn').forEach((btn) => {
+    btn.onclick = () => {
+      sheetRollMode = btn.dataset.rmode || 'normal';
+      container.querySelectorAll('.dnd-roll-mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    };
+  });
+
   const emitSheetStats = () => {
     window.dispatchEvent(
       new CustomEvent('vtt:pin-stats-changed', {
@@ -489,16 +479,52 @@ function mountDnd5eSheet({
     );
   };
 
-  // Rastreamento Automático Estrito da CA (apenas para Jogadores)
-  const syncAutoAc = (shouldPersist = false) => {
-    if (isNpc) return;
+  // Marca visualmente todos os testes sob Desvantagem automática (FOR/DES, Furtividade, Iniciativa)
+  function syncRollRuleBadges() {
+    const applyBadge = (el, ruleCtx, defaultTitle) => {
+      if (!el) return;
+      const mods = getRollRuleModifiers(pin, { ...ruleCtx, manualMode: 'normal' });
+      el.classList.toggle('dnd-has-auto-dis', mods.hasAutoDis);
+      const oldTag = el.querySelector('.dnd-auto-dis-tag');
+      if (oldTag) oldTag.remove();
+
+      if (mods.hasAutoDis) {
+        const tag = document.createElement('span');
+        tag.className = 'dnd-auto-dis-tag';
+        tag.textContent = 'DESV';
+        el.appendChild(tag);
+        el.title = 'Desvantagem automática: ' + mods.autoDisReasons.join(' + ');
+      } else if (mods.situationalHints.length > 0) {
+        el.title = defaultTitle + ' • ' + mods.situationalHints[0];
+      } else {
+        el.title = defaultTitle;
+      }
+    };
+
+    applyBadge(q('#sh-init-roll'), { kind: 'initiative', ability: 'dex' }, 'Rolar Iniciativa no Chat');
+
+    DND_ABILITIES.forEach((ab) => {
+      applyBadge(q('#sh-mod-' + ab.key), { kind: 'ability', ability: ab.key }, 'Rolar teste de ' + ab.label);
+      applyBadge(q('#sh-save-roll-' + ab.key), { kind: 'save', ability: ab.key }, 'Rolar resistência de ' + ab.label);
+    });
+
+    DND_SKILLS.forEach((sk) => {
+      applyBadge(
+        q('#sh-sk-roll-' + sk.key),
+        { kind: 'skill', ability: sk.ab, skillKey: sk.key },
+        'Rolar ' + sk.label
+      );
+    });
+  }
+
+  // Rastreamento Automático Estrito da CA (para Jogadores e NPCs)
+  function syncAutoAc(shouldPersist = false) {
     const acData = computeStrictDnd5eAc(pin);
     const isAuto = pin.sheet.autoAc !== false;
 
-    const autoBtn = q('#sh-ac-auto-toggle');
-    if (autoBtn) {
-      autoBtn.textContent = isAuto ? 'Auto' : 'Manual';
-      autoBtn.classList.toggle('is-auto', isAuto);
+    if (acAutoBtn) {
+      acAutoBtn.textContent = isAuto ? 'Auto' : 'Manual';
+      acAutoBtn.classList.toggle('is-auto', isAuto);
     }
     shAc.readOnly = isAuto;
     shAc.classList.toggle('is-auto-locked', isAuto);
@@ -551,194 +577,166 @@ function mountDnd5eSheet({
     } else if (isAuto) {
       shAc.value = acData.total;
     }
-  };
 
-  if (isNpc) {
-    const shClass = q('#sh-class');
-    const shRace = q('#sh-race');
-    shClass.value = pin.sheet.className || '';
-    shRace.value = pin.sheet.race || '';
-    shClass.oninput = () => { pin.sheet.className = shClass.value; onHeaderRefresh?.(); onPersist(); };
-    shRace.oninput = () => { pin.sheet.race = shRace.value; onPersist(); };
-  } else {
-    const clsSel = q('#sh-class-select');
-    const clsCust = q('#sh-class-custom');
-    const subSel = q('#sh-subclass-select');
-    const subCust = q('#sh-subclass-custom');
-    const subLbl = q('#sh-subclass-label');
-    const raceSel = q('#sh-race-select');
-    const raceCust = q('#sh-race-custom');
-    const acMiscInp = q('#sh-ac-misc');
-    const acAutoBtn = q('#sh-ac-auto-toggle');
-
-    const populateSubclasses = () => {
-      const clsObj = getClassById(pin.sheet.classId);
-      if (subLbl) {
-        subLbl.textContent =
-          clsObj && !clsObj.isCustom
-            ? clsObj.subclassTitle + ' (Nv ' + clsObj.subclassLevel + ')'
-            : 'Subclasse';
-      }
-
-      if (!clsObj) {
-        subSel.innerHTML = '<option value="">— Escolha uma Classe primeiro —</option>';
-        subSel.disabled = true;
-        subCust.classList.add('hidden');
-        return;
-      }
-
-      subSel.disabled = false;
-      if (clsObj.isCustom) {
-        subSel.innerHTML =
-          '<option value="">— Sem subclasse —</option>' +
-          '<option value="custom">Personalizada...</option>';
-      } else {
-        subSel.innerHTML =
-          '<option value="">— Selecione (' + clsObj.subclassTitle + ') —</option>' +
-          clsObj.subclasses.map((s) => '<option value="' + s.id + '">' + s.name + '</option>').join('') +
-          '<option value="custom">Personalizada...</option>';
-      }
-
-      const valid =
-        pin.sheet.subclassId === 'custom' ||
-        (clsObj.subclasses || []).some((s) => s.id === pin.sheet.subclassId);
-      subSel.value = valid ? pin.sheet.subclassId : '';
-      subCust.classList.toggle('hidden', subSel.value !== 'custom');
-      subCust.value = pin.sheet.subclassName || '';
-    };
-
-    clsSel.value = pin.sheet.classId || '';
-    clsCust.value = pin.sheet.className || '';
-    clsCust.classList.toggle('hidden', clsSel.value !== 'custom');
-
-    raceSel.value = pin.sheet.raceId || '';
-    raceCust.value = pin.sheet.race || '';
-    raceCust.classList.toggle('hidden', raceSel.value !== 'custom');
-
-    acMiscInp.value = pin.sheet.acMiscBonus || 0;
-    populateSubclasses();
-
-    clsSel.onchange = () => {
-      const nextId = clsSel.value;
-      pin.sheet.classId = nextId;
-      pin.sheet.subclassId = '';
-      pin.sheet.subclassName = '';
-
-      const clsObj = getClassById(nextId);
-      clsCust.classList.toggle('hidden', nextId !== 'custom');
-
-      if (clsObj && !clsObj.isCustom) {
-        pin.sheet.className = clsObj.name;
-        const lv = Math.max(1, Number(pin.sheet.level) || 1);
-        pin.sheet.hitDice = lv + 'd' + clsObj.hitDie;
-        shHitDice.value = pin.sheet.hitDice;
-
-        DND_ABILITIES.forEach((ab) => {
-          pin.sheet.saves[ab.key] = clsObj.saves.includes(ab.key);
-        });
-        recalcSheetDom();
-      } else if (!nextId) {
-        pin.sheet.className = '';
-      } else {
-        pin.sheet.className = clsCust.value.trim() || 'Personalizada';
-      }
-
-      populateSubclasses();
-      onHeaderRefresh?.();
-      syncAutoAc(true);
-      onPersist({ ac: pin.ac });
-    };
-
-    clsCust.oninput = () => {
-      pin.sheet.className = clsCust.value;
-      onHeaderRefresh?.();
-      onPersist();
-    };
-
-    subSel.onchange = () => {
-      const sid = subSel.value;
-      pin.sheet.subclassId = sid;
-      subCust.classList.toggle('hidden', sid !== 'custom');
-      const subObj = getSubclassById(pin.sheet.classId, sid);
-      if (subObj) {
-        pin.sheet.subclassName = subObj.name;
-      } else if (sid === 'custom') {
-        pin.sheet.subclassName = subCust.value.trim();
-      } else {
-        pin.sheet.subclassName = '';
-      }
-      onHeaderRefresh?.();
-      syncAutoAc(true);
-      onPersist({ ac: pin.ac });
-    };
-
-    subCust.oninput = () => {
-      pin.sheet.subclassName = subCust.value;
-      onHeaderRefresh?.();
-      onPersist();
-    };
-
-    raceSel.onchange = () => {
-      const rid = raceSel.value;
-      pin.sheet.raceId = rid;
-      raceCust.classList.toggle('hidden', rid !== 'custom');
-      const rObj = getRaceById(rid);
-      if (rObj && rid !== 'custom') {
-        pin.sheet.race = rObj.name;
-        pin.sheet.speed = rObj.speed;
-        shSpeed.value = rObj.speed;
-      } else if (!rid) {
-        pin.sheet.race = '';
-      } else {
-        pin.sheet.race = raceCust.value.trim();
-      }
-      syncAutoAc(true);
-      onPersist({ ac: pin.ac });
-    };
-
-    raceCust.oninput = () => {
-      pin.sheet.race = raceCust.value;
-      onPersist();
-    };
-
-    acMiscInp.oninput = () => {
-      pin.sheet.acMiscBonus = Math.trunc(Number(acMiscInp.value) || 0);
-      syncAutoAc(true);
-      onPersist({ ac: pin.ac });
-    };
-
-    acAutoBtn.onclick = () => {
-      pin.sheet.autoAc = !(pin.sheet.autoAc !== false);
-      syncAutoAc(true);
-      onPersist({ ac: pin.ac });
-    };
+    syncRollRuleBadges();
+    renderEquippedAttacks();
   }
 
-    let sheetRollMode = 'normal';
-  container.querySelectorAll('.dnd-roll-mode-btn').forEach((btn) => {
-    btn.onclick = () => {
-      sheetRollMode = btn.dataset.rmode || 'normal';
-      container.querySelectorAll('.dnd-roll-mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
-    };
-  });
+  const populateSubclasses = () => {
+    const clsObj = getClassById(pin.sheet.classId);
+    if (subLbl) {
+      subLbl.textContent =
+        clsObj && !clsObj.isCustom
+          ? clsObj.subclassTitle + ' (Nv ' + clsObj.subclassLevel + ')'
+          : 'Subclasse';
+    }
+
+    if (!clsObj) {
+      subSel.innerHTML = '<option value="">— Escolha uma Classe primeiro —</option>';
+      subSel.disabled = true;
+      subCust.classList.add('hidden');
+      return;
+    }
+
+    subSel.disabled = false;
+    if (clsObj.isCustom) {
+      subSel.innerHTML =
+        '<option value="">— Sem subclasse —</option>' +
+        '<option value="custom">Personalizada...</option>';
+    } else {
+      subSel.innerHTML =
+        '<option value="">— Selecione (' + clsObj.subclassTitle + ') —</option>' +
+        clsObj.subclasses.map((s) => '<option value="' + s.id + '">' + s.name + '</option>').join('') +
+        '<option value="custom">Personalizada...</option>';
+    }
+
+    const valid =
+      pin.sheet.subclassId === 'custom' ||
+      (clsObj.subclasses || []).some((s) => s.id === pin.sheet.subclassId);
+    subSel.value = valid ? pin.sheet.subclassId : '';
+    subCust.classList.toggle('hidden', subSel.value !== 'custom');
+    subCust.value = pin.sheet.subclassName || '';
+  };
+
+  clsSel.value = pin.sheet.classId || '';
+  clsCust.value = pin.sheet.className || '';
+  clsCust.classList.toggle('hidden', clsSel.value !== 'custom');
+
+  raceSel.value = pin.sheet.raceId || '';
+  raceCust.value = pin.sheet.race || '';
+  raceCust.classList.toggle('hidden', raceSel.value !== 'custom');
+
+  acMiscInp.value = pin.sheet.acMiscBonus || 0;
+  populateSubclasses();
+
+  clsSel.onchange = () => {
+    const nextId = clsSel.value;
+    pin.sheet.classId = nextId;
+    pin.sheet.subclassId = '';
+    pin.sheet.subclassName = '';
+
+    const clsObj = getClassById(nextId);
+    clsCust.classList.toggle('hidden', nextId !== 'custom');
+
+    if (clsObj && !clsObj.isCustom) {
+      pin.sheet.className = clsObj.name;
+      const lv = Math.max(1, Number(pin.sheet.level) || 1);
+      pin.sheet.hitDice = lv + 'd' + clsObj.hitDie;
+      shHitDice.value = pin.sheet.hitDice;
+
+      DND_ABILITIES.forEach((ab) => {
+        pin.sheet.saves[ab.key] = clsObj.saves.includes(ab.key);
+      });
+      recalcSheetDom();
+    } else if (!nextId) {
+      pin.sheet.className = '';
+    } else {
+      pin.sheet.className = clsCust.value.trim() || 'Personalizada';
+    }
+
+    populateSubclasses();
+    onHeaderRefresh?.();
+    syncAutoAc(true);
+    onPersist({ ac: pin.ac });
+  };
+
+  clsCust.oninput = () => {
+    pin.sheet.className = clsCust.value;
+    onHeaderRefresh?.();
+    onPersist();
+  };
+
+  subSel.onchange = () => {
+    const sid = subSel.value;
+    pin.sheet.subclassId = sid;
+    subCust.classList.toggle('hidden', sid !== 'custom');
+    const subObj = getSubclassById(pin.sheet.classId, sid);
+    if (subObj) {
+      pin.sheet.subclassName = subObj.name;
+    } else if (sid === 'custom') {
+      pin.sheet.subclassName = subCust.value.trim();
+    } else {
+      pin.sheet.subclassName = '';
+    }
+    onHeaderRefresh?.();
+    syncAutoAc(true);
+    onPersist({ ac: pin.ac });
+  };
+
+  subCust.oninput = () => {
+    pin.sheet.subclassName = subCust.value;
+    onHeaderRefresh?.();
+    onPersist();
+  };
+
+  raceSel.onchange = () => {
+    const rid = raceSel.value;
+    pin.sheet.raceId = rid;
+    raceCust.classList.toggle('hidden', rid !== 'custom');
+    const rObj = getRaceById(rid);
+    if (rObj && rid !== 'custom') {
+      pin.sheet.race = rObj.name;
+      pin.sheet.speed = rObj.speed;
+      shSpeed.value = rObj.speed;
+    } else if (!rid) {
+      pin.sheet.race = '';
+    } else {
+      pin.sheet.race = raceCust.value.trim();
+    }
+    syncAutoAc(true);
+    onPersist({ ac: pin.ac });
+  };
+
+  raceCust.oninput = () => {
+    pin.sheet.race = raceCust.value;
+    onPersist();
+  };
+
+  acMiscInp.oninput = () => {
+    pin.sheet.acMiscBonus = Math.trunc(Number(acMiscInp.value) || 0);
+    syncAutoAc(true);
+    onPersist({ ac: pin.ac });
+  };
+
+  acAutoBtn.onclick = () => {
+    pin.sheet.autoAc = !(pin.sheet.autoAc !== false);
+    syncAutoAc(true);
+    onPersist({ ac: pin.ac });
+  };
 
   const rollWithPin = (label, bonus, ruleCtx = {}) => {
-    let advMode = sheetRollMode;
+    const mods = getRollRuleModifiers(pin, { ...ruleCtx, manualMode: sheetRollMode });
+    const advMode = mods.effectiveMode;
     let finalLabel = label;
 
-    if (!isNpc) {
-      const mods = getRollRuleModifiers(pin, { ...ruleCtx, manualMode: sheetRollMode });
-      advMode = mods.effectiveMode;
-
-      if (mods.cancelled) {
-        finalLabel += ' (Normal: Vantagem anulou Desvantagem)';
-        showToast('Vantagem e Desvantagem se anularam (' + mods.disReasons.join(' + ') + ') → Rolagem Normal.');
-      } else if (mods.hasAutoDis && advMode === 'dis') {
-        finalLabel += ' — ' + mods.autoDisReasons.join(' + ');
-        showToast('Desvantagem aplicada automaticamente: ' + mods.autoDisReasons.join(' + '));
-      } else if (mods.situationalHints.length > 0 && advMode === 'normal') {
-        showToast(mods.situationalHints[0]);
-      }
+    if (mods.cancelled) {
+      finalLabel += ' (Normal: Vantagem anulou Desvantagem)';
+      showToast('Vantagem e Desvantagem se anularam (' + mods.disReasons.join(' + ') + ') → Rolagem Normal.');
+    } else if (mods.hasAutoDis && advMode === 'dis') {
+      finalLabel += ' — ' + mods.autoDisReasons.join(' + ');
+      showToast('Desvantagem aplicada automaticamente: ' + mods.autoDisReasons.join(' + '));
+    } else if (mods.situationalHints.length > 0 && advMode === 'normal') {
+      showToast(mods.situationalHints[0]);
     }
 
     rollD20ToChat({
@@ -750,46 +748,6 @@ function mountDnd5eSheet({
       secret: getSecret()
     });
   };
-
-  // Marca visualmente na Ficha todos os testes que estão sob Desvantagem automática
-  function syncRollRuleBadges() {
-    if (isNpc) return;
-
-    const applyBadge = (el, ruleCtx, defaultTitle) => {
-      if (!el) return;
-      const mods = getRollRuleModifiers(pin, { ...ruleCtx, manualMode: 'normal' });
-      el.classList.toggle('dnd-has-auto-dis', mods.hasAutoDis);
-      const oldTag = el.querySelector('.dnd-auto-dis-tag');
-      if (oldTag) oldTag.remove();
-
-      if (mods.hasAutoDis) {
-        const tag = document.createElement('span');
-        tag.className = 'dnd-auto-dis-tag';
-        tag.textContent = 'DESV';
-        el.appendChild(tag);
-        el.title = 'Desvantagem automática: ' + mods.autoDisReasons.join(' + ');
-      } else if (mods.situationalHints.length > 0) {
-        el.title = defaultTitle + ' • ' + mods.situationalHints[0];
-      } else {
-        el.title = defaultTitle;
-      }
-    };
-
-    applyBadge(q('#sh-init-roll'), { kind: 'initiative', ability: 'dex' }, 'Rolar Iniciativa no Chat');
-
-    DND_ABILITIES.forEach((ab) => {
-      applyBadge(q('#sh-mod-' + ab.key), { kind: 'ability', ability: ab.key }, 'Rolar teste de ' + ab.label);
-      applyBadge(q('#sh-save-roll-' + ab.key), { kind: 'save', ability: ab.key }, 'Rolar resistência de ' + ab.label);
-    });
-
-    DND_SKILLS.forEach((sk) => {
-      applyBadge(
-        q('#sh-sk-roll-' + sk.key),
-        { kind: 'skill', ability: sk.ab, skillKey: sk.key },
-        'Rolar ' + sk.label
-      );
-    });
-  }
 
   // 6 Atributos
   const abGrid = q('#sh-abilities-grid');
@@ -806,7 +764,6 @@ function mountDnd5eSheet({
     input.oninput = () => {
       pin.sheet.abilities[ab.key] = Math.max(1, Math.min(30, Number(input.value) || 10));
       recalcSheetDom();
-      renderEquippedAttacks();
       syncAutoAc(true);
       onPersist();
     };
@@ -875,6 +832,7 @@ function mountDnd5eSheet({
       });
     };
   });
+
   // Testes contra a morte
   const renderDeathSaves = () => {
     for (const kind of ['success', 'fail']) {
@@ -962,23 +920,20 @@ function mountDnd5eSheet({
   }
   recalcSheetDom();
 
-    q('#sh-init-roll').onclick = () => {
+  q('#sh-init-roll').onclick = () => {
     const initTotal = calcMod(pin.sheet.abilities.dex) + (Number(pin.sheet.initMisc) || 0);
     rollWithPin('Iniciativa', initTotal, { kind: 'initiative', ability: 'dex' });
   };
 
   shLevel.oninput = () => {
     pin.sheet.level = Math.max(1, Math.min(20, Number(shLevel.value) || 1));
-    if (!isNpc) {
-      const clsObj = getClassById(pin.sheet.classId);
-      if (clsObj && !clsObj.isCustom) {
-        pin.sheet.hitDice = pin.sheet.level + 'd' + clsObj.hitDie;
-        shHitDice.value = pin.sheet.hitDice;
-      }
+    const clsObj = getClassById(pin.sheet.classId);
+    if (clsObj && !clsObj.isCustom) {
+      pin.sheet.hitDice = pin.sheet.level + 'd' + clsObj.hitDie;
+      shHitDice.value = pin.sheet.hitDice;
     }
     onHeaderRefresh?.();
     recalcSheetDom();
-    renderEquippedAttacks();
     syncAutoAc(true);
     onPersist();
   };
@@ -993,12 +948,12 @@ function mountDnd5eSheet({
   shFeatures.oninput = () => { pin.sheet.features = shFeatures.value; onPersist(); };
 
   shAc.oninput = () => {
-    if (!isNpc && pin.sheet.autoAc !== false) return;
+    if (pin.sheet.autoAc !== false) return;
     const ac = Math.max(0, Number(shAc.value) || 10);
     pin.ac = ac;
     onPersist({ ac });
     emitSheetStats();
-    if (!isNpc) syncAutoAc(false);
+    syncAutoAc(false);
   };
   shHp.oninput = () => {
     const maxHp = Math.max(1, Number(pin.maxHp) || 1);
@@ -1023,13 +978,12 @@ function mountDnd5eSheet({
     const eqBox = q('#sh-equipped-attacks');
     if (!eqBox) return;
     eqBox.innerHTML = '';
-    if (isNpc) return;
 
     const bagItems = Array.isArray(pin.bag?.items) ? pin.bag.items : [];
     const equippedWeapons = bagItems.filter((it) => isItemEquipped(pin, it) && canItemAttack(it));
     if (!equippedWeapons.length) return;
 
-        equippedWeapons.forEach((it) => {
+    equippedWeapons.forEach((it) => {
       const stats = computeItemAttackStats(it, pin);
       const locLabel = getItemEquippedLocationLabel(pin, it.id);
       const atkMods = stats.isPureEffect
@@ -1054,11 +1008,14 @@ function mountDnd5eSheet({
       btn.querySelector('strong span').textContent = it.name;
       row.querySelector('.eq-origin-pill').textContent = locLabel || 'Mochila';
       row.querySelector('.macro-formula-lbl').textContent = stats.summary || 'Atacar';
-      btn.onclick = () => triggerEquippedItemAttack(pin, it, { manualMode: sheetRollMode });
+      btn.onclick = () =>
+        triggerEquippedItemAttack(pin, it, {
+          manualMode: sheetRollMode,
+          secret: getSecret()
+        });
       eqBox.appendChild(row);
     });
   }
-  renderEquippedAttacks();
 
   // Ataques & Macros manuais
   const renderAttackMacros = () => {
@@ -1094,7 +1051,6 @@ function mountDnd5eSheet({
       box.appendChild(row);
     });
   };
-  renderAttackMacros();
 
   q('#sh-atk-add').onclick = () => {
     const name = q('#sh-atk-name').value.trim();
@@ -1112,38 +1068,16 @@ function mountDnd5eSheet({
     onPersist();
   };
 
-    const origSyncAutoAc = syncAutoAc;
-  const syncAcAndRules = (shouldPersist = false) => {
-    origSyncAutoAc(shouldPersist);
-    syncRollRuleBadges();
-    renderEquippedAttacks();
-  };
-
-  if (!isNpc) {
-    const clsSel2 = q('#sh-class-select');
-    const subSel2 = q('#sh-subclass-select');
-    const raceSel2 = q('#sh-race-select');
-    [clsSel2, subSel2, raceSel2].forEach((el) => {
-      if (!el) return;
-      const prev = el.onchange;
-      el.onchange = () => {
-        prev?.();
-        syncRollRuleBadges();
-        renderEquippedAttacks();
-      };
-    });
-  }
-
-  syncAcAndRules(true);
+  syncAutoAc(true);
+  renderAttackMacros();
 
   return {
     getRollMode() {
       return sheetRollMode;
     },
     refreshEquippedAttacks() {
-      renderEquippedAttacks();
+      syncAutoAc(true);
       renderAttackMacros();
-      syncAcAndRules(true);
     },
     syncExternalStats() {
       const live = getSceneById(sceneId)?.pins?.find((p) => p.id === pin.id);
@@ -1157,6 +1091,551 @@ function mountDnd5eSheet({
       syncAutoAc(false);
     }
   };
+}
+
+/**
+ * Monta a subaba Inventário & Corpo Humano (compartilhada entre Jogadores e NPCs).
+ */
+function mountInventoryAndBody({
+  container,
+  pin,
+  sceneId,
+  board,
+  showDocs = false,
+  docThumbs = new Map(),
+  getRollMode = () => 'normal',
+  getSecret = () => false,
+  onPersist,
+  onAfterChange
+}) {
+  ensurePlayerData(pin);
+
+  const coinsHtml = [
+    ['cp', 'PC (Cobre)'],
+    ['sp', 'PP (Prata)'],
+    ['ep', 'PE (Electro)'],
+    ['gp', 'PO (Ouro)'],
+    ['pp', 'PL (Platina)']
+  ]
+    .map(
+      ([k, lbl]) =>
+        '<label class="field"><span>' +
+        lbl +
+        '</span><input class="modal-input bag-coin-input" data-coin="' +
+        k +
+        '" type="number" min="0" /></label>'
+    )
+    .join('');
+
+  container.innerHTML =
+    '<div class="dnd-card body-equip-card">' +
+      '<div class="dnd-card-title dnd-title-spread">' +
+        '<span>' + getUiIcon('user', 14) + ' Equipamentos no Corpo Humano</span>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="btn-open-catalog">' + getUiIcon('swords', 13) + '<span>Catálogo D&D 5e</span></button>' +
+      '</div>' +
+      '<div class="body-doll-stage" id="body-doll-stage">' +
+        '<svg class="body-silhouette-svg" viewBox="0 0 180 260" aria-hidden="true">' +
+          '<circle cx="90" cy="34" r="21" />' +
+          '<path d="M56 64 C56 56 124 56 124 64 L144 128 C146 135 136 139 132 132 L118 88 L114 148 L124 236 C125 245 112 247 110 238 L94 166 L86 166 L70 238 C68 247 55 245 56 236 L66 148 L62 88 L48 132 C44 139 34 135 36 128 Z" />' +
+        '</svg>' +
+        '<div id="body-main-slots" class="body-main-slots"></div>' +
+      '</div>' +
+      '<div class="body-acc-section">' +
+        '<span class="body-acc-title">Acessórios (3 espaços)</span>' +
+        '<div id="body-acc-slots" class="body-acc-slots"></div>' +
+      '</div>' +
+      '<div id="body-slot-picker" class="body-slot-picker hidden"></div>' +
+      '<div id="body-ac-bar" class="body-ac-bar"></div>' +
+    '</div>' +
+
+    '<div class="dnd-card">' +
+      '<div class="dnd-card-title">' + getUiIcon('coins', 14) + '<span>Moedas</span></div>' +
+      '<div class="bag-coins-grid">' + coinsHtml + '</div>' +
+    '</div>' +
+
+    '<div class="dnd-card">' +
+      '<div class="dnd-card-title dnd-title-spread">' +
+        '<span>Mochila (Equipamentos & Itens)</span>' +
+        '<span class="mini-badge" id="bag-total-weight">0 kg</span>' +
+      '</div>' +
+      '<div class="bag-add-row">' +
+        '<input class="modal-input" id="bag-item-name" type="text" placeholder="Item rápido (ou use o Catálogo acima)" />' +
+        '<input class="modal-input" id="bag-item-qty" type="number" min="1" value="1" placeholder="Qtd" />' +
+        '<input class="modal-input" id="bag-item-weight" type="number" min="0" step="0.1" placeholder="kg" />' +
+        '<button type="button" class="btn btn-primary btn-sm" id="bag-item-add">' + getUiIcon('plus', 13) + '<span>Adicionar</span></button>' +
+      '</div>' +
+      '<div id="bag-items-list" class="bag-items-list"></div>' +
+    '</div>' +
+
+    (showDocs
+      ? '<div class="dnd-card">' +
+          '<div class="dnd-card-title"><span>Documentos Guardados do Mapa</span></div>' +
+          '<div id="bag-docs-grid" class="inventory-grid"></div>' +
+        '</div>'
+      : '');
+
+  const q = (sel) => container.querySelector(sel);
+
+  container.querySelectorAll('.bag-coin-input').forEach((inp) => {
+    const k = inp.dataset.coin;
+    inp.value = pin.bag.coins[k] ?? 0;
+    inp.oninput = () => {
+      pin.bag.coins[k] = Math.max(0, Number(inp.value) || 0);
+      onPersist();
+    };
+  });
+
+  const bodyMainEl = q('#body-main-slots');
+  const bodyAccEl = q('#body-acc-slots');
+  const slotPickerEl = q('#body-slot-picker');
+  const bodyAcBarEl = q('#body-ac-bar');
+  const bagListEl = q('#bag-items-list');
+  const bagWeightEl = q('#bag-total-weight');
+  let activeSlotPickKey = null;
+  let activeBagEquipItemId = null;
+
+  const openSlotPicker = (slotDef) => {
+    if (activeSlotPickKey === slotDef.key) {
+      activeSlotPickKey = null;
+      slotPickerEl.classList.add('hidden');
+      slotPickerEl.innerHTML = '';
+      return;
+    }
+    activeSlotPickKey = slotDef.key;
+    slotPickerEl.classList.remove('hidden');
+
+    const candidates = pin.bag.items.filter((it) => {
+      if (!canEquipItemInSlot(it, slotDef.key)) return false;
+      const currentSlot = getItemBodySlot(pin, it.id);
+      if (currentSlot === slotDef.key) return false;
+      return true;
+    });
+
+    slotPickerEl.innerHTML =
+      '<div class="slot-picker-head">' +
+        '<strong>Equipar em: ' + slotDef.label + '</strong>' +
+        '<button type="button" class="mini-btn" id="slot-picker-close">' + getUiIcon('close', 12) + '</button>' +
+      '</div>' +
+      '<div class="slot-picker-list" id="slot-picker-list"></div>';
+
+    slotPickerEl.querySelector('#slot-picker-close').onclick = () => {
+      activeSlotPickKey = null;
+      slotPickerEl.classList.add('hidden');
+      slotPickerEl.innerHTML = '';
+    };
+
+    const listBox = slotPickerEl.querySelector('#slot-picker-list');
+    if (!candidates.length) {
+      listBox.innerHTML =
+        '<span class="hint-text">Nenhum item compatível com <strong>' +
+        slotDef.label +
+        '</strong> na mochila. Abra o Catálogo D&D 5e para adicionar.</span>';
+    } else {
+      candidates.forEach((it) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'slot-picker-item';
+        const handTag = it.slotType === 'hand' ? (getItemHands(it) === 2 ? '2 Mãos' : '1 Mão') : '';
+        const meta = [
+          handTag,
+          it.damage ? it.damage + (it.damageType ? ' ' + it.damageType : '') : '',
+          it.acBase ? 'CA ' + it.acBase : '',
+          it.acBonus ? '+' + it.acBonus + ' CA' : ''
+        ]
+          .filter(Boolean)
+          .join(' • ');
+        btn.innerHTML = '<strong></strong><span></span>';
+        btn.querySelector('strong').textContent = it.name;
+        btn.querySelector('span').textContent = meta || it.subcat || 'Equipar';
+        btn.onclick = () => {
+          const res = equipItemToBodySlot(pin, it.id, slotDef.key);
+          if (!res.ok) {
+            showToast(res.reason || 'Não é possível equipar aqui.', 'error');
+            return;
+          }
+          activeSlotPickKey = null;
+          slotPickerEl.classList.add('hidden');
+          slotPickerEl.innerHTML = '';
+          renderInventoryAndBody();
+          onPersist();
+        };
+        listBox.appendChild(btn);
+      });
+    }
+  };
+
+  const renderBodyDoll = () => {
+    const eq = ensureEquipmentMap(pin);
+    bodyMainEl.innerHTML = '';
+    bodyAccEl.innerHTML = '';
+
+    const twoHandId = eq.rightHand && eq.rightHand === eq.leftHand ? eq.rightHand : null;
+
+    BODY_SLOTS.forEach((slotDef) => {
+      const itemId = eq[slotDef.key];
+      const item = itemId ? pin.bag.items.find((it) => it.id === itemId) : null;
+      if (itemId && !item) {
+        unequipItemFromBody(pin, itemId);
+      }
+
+      const isLockedSecondHand = slotDef.key === 'leftHand' && twoHandId && item && item.id === twoHandId;
+      const isPrimaryTwoHand = slotDef.key === 'rightHand' && twoHandId && item && item.id === twoHandId;
+
+      const card = document.createElement('div');
+      card.className =
+        'body-slot-card ' +
+        (slotDef.compact ? 'body-slot-acc ' : 'body-slot-main ') +
+        'area-' +
+        slotDef.area +
+        (isLockedSecondHand ? ' locked-2h' : item ? ' filled' : ' empty');
+
+      if (isLockedSecondHand) {
+        card.innerHTML =
+          '<div class="bs-top-row">' +
+            '<span class="bs-label">' + slotDef.label + '</span>' +
+            '<span class="bs-2h-lock-pill">2 Mãos</span>' +
+          '</div>' +
+          '<strong class="bs-item-name" title=""></strong>' +
+          '<span class="bs-item-meta">Bloqueada pela arma de 2 mãos</span>' +
+          '<div class="bs-btn-row">' +
+            '<button type="button" class="bs-swap-btn" title="Trocar por item de 1 mão ou escudo">Trocar</button>' +
+            '<button type="button" class="bs-swap-btn bs-free-2h" title="Desequipar arma de 2 mãos">Liberar</button>' +
+          '</div>';
+        const nameEl = card.querySelector('.bs-item-name');
+        nameEl.textContent = item.name;
+        nameEl.title = item.name;
+        card.querySelector('.bs-swap-btn:not(.bs-free-2h)').onclick = (e) => {
+          e.stopPropagation();
+          openSlotPicker(slotDef);
+        };
+        card.querySelector('.bs-free-2h').onclick = (e) => {
+          e.stopPropagation();
+          unequipBodySlot(pin, slotDef.key);
+          renderInventoryAndBody();
+          onPersist();
+        };
+      } else if (!item) {
+        card.innerHTML =
+          '<span class="bs-label">' + slotDef.label + '</span>' +
+          '<button type="button" class="bs-empty-pick" title="Escolher item compatível para ' + slotDef.label + '">' +
+            getUiIcon('plus', 11) + '<span>Vazio</span>' +
+          '</button>';
+        card.querySelector('.bs-empty-pick').onclick = () => openSlotPicker(slotDef);
+      } else {
+        const attackable = canItemAttack(item);
+        const atkStats = attackable ? computeItemAttackStats(item, pin) : null;
+        const badgeTxt = atkStats
+          ? atkStats.summary
+          : item.acBase
+          ? 'CA ' + item.acBase
+          : item.acBonus
+          ? '+' + item.acBonus + ' CA'
+          : 'Equipado';
+
+        card.innerHTML =
+          '<div class="bs-top-row">' +
+            '<span class="bs-label">' + slotDef.label + (isPrimaryTwoHand ? ' (2M)' : '') + '</span>' +
+            '<button type="button" class="bs-unequip-btn" title="Desequipar (volta para a mochila)">' + getUiIcon('close', 10) + '</button>' +
+          '</div>' +
+          '<strong class="bs-item-name" title=""></strong>' +
+          '<span class="bs-item-meta"></span>' +
+          '<div class="bs-btn-row">' +
+            (attackable
+              ? '<button type="button" class="bs-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 11) + '<span>Atacar</span></button>'
+              : '') +
+            '<button type="button" class="bs-swap-btn" title="Trocar item deste espaço">Trocar</button>' +
+          '</div>';
+        const nameEl = card.querySelector('.bs-item-name');
+        nameEl.textContent = item.name;
+        nameEl.title = item.name;
+        card.querySelector('.bs-item-meta').textContent = badgeTxt;
+
+        card.querySelector('.bs-unequip-btn').onclick = (e) => {
+          e.stopPropagation();
+          unequipBodySlot(pin, slotDef.key);
+          renderInventoryAndBody();
+          onPersist();
+        };
+        card.querySelector('.bs-swap-btn').onclick = (e) => {
+          e.stopPropagation();
+          openSlotPicker(slotDef);
+        };
+        const atkBtn = card.querySelector('.bs-atk-btn');
+        if (atkBtn) {
+          atkBtn.onclick = (e) => {
+            e.stopPropagation();
+            triggerEquippedItemAttack(pin, item, {
+              manualMode: getRollMode(),
+              secret: getSecret()
+            });
+          };
+        }
+      }
+
+      if (slotDef.compact) bodyAccEl.appendChild(card);
+      else bodyMainEl.appendChild(card);
+    });
+
+    const acInfo = computeEquippedAc(pin);
+    const isAutoAc = pin.sheet?.autoAc !== false;
+    const warnHtml = acInfo.warnings?.length
+      ? '<div class="dnd-ac-alerts">' +
+        acInfo.warnings.map((w) => '<div class="dnd-rule-alert is-warn">⚠ ' + w + '</div>').join('') +
+        '</div>'
+      : '';
+
+    bodyAcBarEl.innerHTML =
+      '<div class="body-ac-summary-row">' +
+        '<span class="hint-text">' +
+          getUiIcon('shield', 13) +
+          ' <strong>CA ' + acInfo.total + '</strong> (' + acInfo.formulaText + ')' +
+        '</span>' +
+        (isAutoAc
+          ? '<span class="dnd-auto-ac-pill is-auto">Rastreio Auto</span>'
+          : '<button type="button" class="btn btn-secondary btn-sm" id="btn-apply-eq-ac">Aplicar CA ' + acInfo.total + '</button>') +
+      '</div>' +
+      '<span class="hint-text">Proficiências da classe/raça: <strong>' + acInfo.proficiencies.label + '</strong></span>' +
+      warnHtml;
+
+    const applyBtn = bodyAcBarEl.querySelector('#btn-apply-eq-ac');
+    if (applyBtn) {
+      applyBtn.onclick = () => {
+        pin.ac = acInfo.total;
+        onPersist({ ac: acInfo.total });
+        window.dispatchEvent(
+          new CustomEvent('vtt:pin-stats-changed', {
+            detail: { sceneId, pinId: pin.id, hp: pin.hp, maxHp: pin.maxHp, ac: pin.ac }
+          })
+        );
+        showToast('CA atualizada para ' + acInfo.total + '.');
+      };
+    }
+  };
+
+  const renderBagItems = () => {
+    bagListEl.innerHTML = '';
+    let totalWeight = 0;
+    if (!pin.bag.items.length) {
+      bagListEl.innerHTML = '<p class="hint-text">Mochila vazia. Use o botão <strong>Catálogo D&D 5e</strong> acima ou adicione um item rápido.</p>';
+    } else {
+      pin.bag.items.forEach((it, idx) => {
+        const qty = Math.max(1, Number(it.qty) || 1);
+        const w = Math.max(0, Number(it.weight) || 0);
+        totalWeight += qty * w;
+
+        const bodyLocLabel = getItemEquippedLocationLabel(pin, it.id);
+        const equipped = isItemEquipped(pin, it);
+        const attackable = canItemAttack(it);
+        const atkStats = attackable ? computeItemAttackStats(it, pin) : null;
+        const compatSlots = getCompatibleSlotsForItem(it);
+        const isTwoHand = it.slotType === 'hand' && getItemHands(it) === 2;
+        const handOrSlotBadge = it.slotType && it.slotType !== 'bag' ? getItemSlotLabel(it) : '';
+
+        const metaBits = [];
+        if (atkStats && atkStats.summary) metaBits.push(atkStats.summary);
+        else if (it.acBase) metaBits.push('CA ' + it.acBase);
+        else if (it.acBonus) metaBits.push('+' + it.acBonus + ' CA');
+        if (w > 0) metaBits.push((qty * w).toFixed(1).replace('.', ',') + ' kg');
+        if (bodyLocLabel) metaBits.push('No corpo: ' + bodyLocLabel);
+
+        const eqTitle = bodyLocLabel
+          ? 'Equipado no corpo (clique para desequipar)'
+          : equipped
+          ? 'Desmarcar como equipado'
+          : 'Marcar como equipado na mochila (habilita ataque)';
+
+        const bodyBtnHtml = compatSlots.length > 0
+          ? '<button type="button" class="mini-btn bag-send-body" title="Equipar no espaço coerente do Corpo Humano (' +
+              (isTwoHand ? 'Ambas as Mãos' : compatSlots.map((s) => s.label).join(' / ')) +
+            ')">' + getUiIcon('user', 12) + '</button>'
+          : '';
+
+        const row = document.createElement('div');
+        row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '');
+        row.innerHTML =
+          '<div class="macro-row-info">' +
+            '<div class="bag-item-title-line">' +
+              '<strong></strong>' +
+              (handOrSlotBadge ? '<span class="bag-slot-tag' + (isTwoHand ? ' is-2h' : '') + '">' + handOrSlotBadge + '</span>' : '') +
+              (equipped ? '<span class="bag-eq-badge">' + (bodyLocLabel || 'Equipado') + '</span>' : '') +
+            '</div>' +
+            '<span class="hint-text"></span>' +
+          '</div>' +
+          '<div class="bag-row-controls">' +
+            (equipped && attackable
+              ? '<button type="button" class="btn btn-primary btn-sm bag-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 12) + '<span>Atacar</span></button>'
+              : '') +
+            '<button type="button" class="mini-btn bag-toggle-eq ' + (equipped ? 'active' : '') + '" title="' + eqTitle + '">' +
+              getUiIcon('shield', 12) +
+            '</button>' +
+            bodyBtnHtml +
+            '<button type="button" class="mini-btn bag-dec" title="Diminuir">' + getUiIcon('minus', 12) + '</button>' +
+            '<span class="bag-qty-pill">' + qty + '</span>' +
+            '<button type="button" class="mini-btn bag-inc" title="Aumentar">' + getUiIcon('plus', 12) + '</button>' +
+            '<button type="button" class="mini-btn bag-del" title="Remover">' + getUiIcon('trash', 12) + '</button>' +
+          '</div>';
+
+        row.querySelector('strong').textContent = it.name;
+        row.querySelector('.hint-text').textContent = metaBits.join(' • ') || (it.props || 'Item na mochila');
+
+        const bagAtkBtn = row.querySelector('.bag-atk-btn');
+        if (bagAtkBtn) {
+          bagAtkBtn.onclick = () =>
+            triggerEquippedItemAttack(pin, it, {
+              manualMode: getRollMode(),
+              secret: getSecret()
+            });
+        }
+
+        row.querySelector('.bag-toggle-eq').onclick = () => {
+          if (bodyLocLabel) {
+            unequipItemFromBody(pin, it.id);
+          } else {
+            it.equipped = !it.equipped;
+          }
+          renderInventoryAndBody();
+          onPersist();
+        };
+
+        const sendBodyBtn = row.querySelector('.bag-send-body');
+        if (sendBodyBtn) {
+          sendBodyBtn.onclick = () => {
+            if (isTwoHand || compatSlots.length === 1) {
+              const res = equipItemToBodySlot(pin, it.id, compatSlots[0].key);
+              if (!res.ok) {
+                showToast(res.reason || 'Não foi possível equipar.', 'error');
+                return;
+              }
+              activeBagEquipItemId = null;
+              showToast('"' + it.name + '" equipado em ' + res.label + '.');
+              renderInventoryAndBody();
+              onPersist();
+              return;
+            }
+            activeBagEquipItemId = activeBagEquipItemId === it.id ? null : it.id;
+            renderBagItems();
+          };
+        }
+
+        row.querySelector('.bag-dec').onclick = () => {
+          it.qty = Math.max(1, qty - 1);
+          renderInventoryAndBody();
+          onPersist();
+        };
+        row.querySelector('.bag-inc').onclick = () => {
+          it.qty = qty + 1;
+          renderInventoryAndBody();
+          onPersist();
+        };
+        row.querySelector('.bag-del').onclick = () => {
+          if (bodyLocLabel) unequipItemFromBody(pin, it.id);
+          if (activeBagEquipItemId === it.id) activeBagEquipItemId = null;
+          pin.bag.items.splice(idx, 1);
+          renderInventoryAndBody();
+          onPersist();
+        };
+
+        if (activeBagEquipItemId === it.id && compatSlots.length > 1) {
+          const chooser = document.createElement('div');
+          chooser.className = 'bag-inline-slot-chooser';
+          chooser.innerHTML = '<span class="hint-text">Equipar em:</span>';
+          compatSlots.forEach((slotDef) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'btn btn-secondary btn-sm';
+            b.textContent = slotDef.label;
+            b.onclick = () => {
+              const res = equipItemToBodySlot(pin, it.id, slotDef.key);
+              if (!res.ok) {
+                showToast(res.reason || 'Espaço incompatível.', 'error');
+                return;
+              }
+              activeBagEquipItemId = null;
+              showToast('"' + it.name + '" equipado em ' + res.label + '.');
+              renderInventoryAndBody();
+              onPersist();
+            };
+            chooser.appendChild(b);
+          });
+          row.appendChild(chooser);
+        }
+
+        bagListEl.appendChild(row);
+      });
+    }
+    bagWeightEl.textContent = totalWeight.toFixed(1).replace('.', ',') + ' kg';
+  };
+
+  const renderInventoryAndBody = () => {
+    renderBodyDoll();
+    renderBagItems();
+    onAfterChange?.();
+  };
+  renderInventoryAndBody();
+
+  q('#btn-open-catalog').onclick = () => {
+    openCatalogModal({
+      pin,
+      board,
+      onAddToBag: (bagItem) => {
+        pin.bag.items.push(bagItem);
+        renderInventoryAndBody();
+        onPersist();
+      }
+    });
+  };
+
+  q('#bag-item-add').onclick = () => {
+    const name = q('#bag-item-name').value.trim();
+    const qty = Math.max(1, Number(q('#bag-item-qty').value) || 1);
+    const weight = Math.max(0, Number(q('#bag-item-weight').value) || 0);
+    if (!name) {
+      showToast('Digite o nome do item.', 'error');
+      return;
+    }
+    pin.bag.items.push({
+      id: 'item_' + Date.now(),
+      name,
+      category: 'gear',
+      slotType: 'bag',
+      qty,
+      weight,
+      equipped: false
+    });
+    q('#bag-item-name').value = '';
+    q('#bag-item-qty').value = '1';
+    q('#bag-item-weight').value = '';
+    renderInventoryAndBody();
+    onPersist();
+  };
+
+  if (showDocs) {
+    const bagDocsGrid = q('#bag-docs-grid');
+    const savedDocs = Array.isArray(state.inventory) ? state.inventory : [];
+    if (!savedDocs.length) {
+      bagDocsGrid.innerHTML = '<p class="hint-text">Nenhum documento guardado no mapa ainda.</p>';
+    } else {
+      savedDocs.forEach((doc) => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'inventory-card';
+        const thumb = docThumbs.get(doc.id);
+        const docColor = doc.color || '#d4a64f';
+        card.innerHTML =
+          '<div class="inventory-thumb doc-thumb-checkered" style="border-color:' + docColor + '">' +
+            (thumb ? '<img src="' + thumb + '" alt="" />' : '<span class="pin-avatar-svg" style="color:' + docColor + '">' + getIconMarkup(doc.iconId || 'scroll', 26) + '</span>') +
+          '</div>' +
+          '<div class="inventory-info"><strong></strong><span class="hint-text"></span></div>';
+        card.querySelector('strong').textContent = doc.name || 'Documento';
+        const snippet = (doc.description || '').trim();
+        card.querySelector('.hint-text').textContent = snippet ? snippet.slice(0, 64) + (snippet.length > 64 ? '…' : '') : 'Abrir documento';
+        card.onclick = () => openDocumentViewer({ pin: doc, board, fromInventory: true });
+        bagDocsGrid.appendChild(card);
+      });
+    }
+  }
+
+  return { renderInventoryAndBody, renderBodyDoll };
 }
 
 /**
@@ -1297,23 +1776,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     }
   }
 
-  const coinsHtml = [
-    ['cp', 'PC (Cobre)'],
-    ['sp', 'PP (Prata)'],
-    ['ep', 'PE (Electro)'],
-    ['gp', 'PO (Ouro)'],
-    ['pp', 'PL (Platina)']
-  ]
-    .map(
-      ([k, lbl]) =>
-        '<label class="field"><span>' +
-        lbl +
-        '</span><input class="modal-input bag-coin-input" data-coin="' +
-        k +
-        '" type="number" min="0" /></label>'
-    )
-    .join('');
-
   const spritesHtml = [
     ['front', 'Frente'],
     ['back', 'Costas'],
@@ -1373,55 +1835,8 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
       '<div class="modal-scroll-body">' +
         '<div class="tab-pane ' + (initialTab === 'sheet' ? 'active' : '') + '" data-pane="sheet" id="pl-sheet-mount"></div>' +
+        '<div class="tab-pane ' + (initialTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="pl-inv-mount"></div>' +
 
-        '<!-- SUBABA 2: INVENTÁRIO & CORPO HUMANO -->' +
-        '<div class="tab-pane ' + (initialTab === 'inventory' ? 'active' : '') + '" data-pane="inventory">' +
-          '<div class="dnd-card body-equip-card">' +
-            '<div class="dnd-card-title dnd-title-spread">' +
-              '<span>' + getUiIcon('user', 14) + ' Equipamentos no Corpo Humano</span>' +
-              '<button type="button" class="btn btn-primary btn-sm" id="btn-open-catalog">' + getUiIcon('swords', 13) + '<span>Catálogo D&D 5e</span></button>' +
-            '</div>' +
-            '<div class="body-doll-stage" id="body-doll-stage">' +
-              '<svg class="body-silhouette-svg" viewBox="0 0 180 260" aria-hidden="true">' +
-                '<circle cx="90" cy="34" r="21" />' +
-                '<path d="M56 64 C56 56 124 56 124 64 L144 128 C146 135 136 139 132 132 L118 88 L114 148 L124 236 C125 245 112 247 110 238 L94 166 L86 166 L70 238 C68 247 55 245 56 236 L66 148 L62 88 L48 132 C44 139 34 135 36 128 Z" />' +
-              '</svg>' +
-              '<div id="body-main-slots" class="body-main-slots"></div>' +
-            '</div>' +
-            '<div class="body-acc-section">' +
-              '<span class="body-acc-title">Acessórios (3 espaços)</span>' +
-              '<div id="body-acc-slots" class="body-acc-slots"></div>' +
-            '</div>' +
-            '<div id="body-slot-picker" class="body-slot-picker hidden"></div>' +
-            '<div id="body-ac-bar" class="body-ac-bar"></div>' +
-          '</div>' +
-
-          '<div class="dnd-card">' +
-            '<div class="dnd-card-title">' + getUiIcon('coins', 14) + '<span>Moedas</span></div>' +
-            '<div class="bag-coins-grid">' + coinsHtml + '</div>' +
-          '</div>' +
-
-          '<div class="dnd-card">' +
-            '<div class="dnd-card-title dnd-title-spread">' +
-              '<span>Mochila (Equipamentos & Itens)</span>' +
-              '<span class="mini-badge" id="bag-total-weight">0 kg</span>' +
-            '</div>' +
-            '<div class="bag-add-row">' +
-              '<input class="modal-input" id="bag-item-name" type="text" placeholder="Item rápido (ou use o Catálogo acima)" />' +
-              '<input class="modal-input" id="bag-item-qty" type="number" min="1" value="1" placeholder="Qtd" />' +
-              '<input class="modal-input" id="bag-item-weight" type="number" min="0" step="0.1" placeholder="kg" />' +
-              '<button type="button" class="btn btn-primary btn-sm" id="bag-item-add">' + getUiIcon('plus', 13) + '<span>Adicionar</span></button>' +
-            '</div>' +
-            '<div id="bag-items-list" class="bag-items-list"></div>' +
-          '</div>' +
-
-          '<div class="dnd-card">' +
-            '<div class="dnd-card-title"><span>Documentos Guardados do Mapa</span></div>' +
-            '<div id="bag-docs-grid" class="inventory-grid"></div>' +
-          '</div>' +
-        '</div>' +
-
-        '<!-- SUBABA 3: DIÁRIO DE CAMPANHA -->' +
         '<div class="tab-pane ' + (initialTab === 'journal' ? 'active' : '') + '" data-pane="journal">' +
           '<div class="macro-add-box">' +
             '<div class="field-grid-2">' +
@@ -1443,7 +1858,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           '<div id="jr-list" class="journal-list"></div>' +
         '</div>' +
 
-        '<!-- SUBABA 4: PIN & PERFIL (EDIÇÃO AO VIVO) -->' +
         '<div class="tab-pane ' + (initialTab === 'profile' ? 'active' : '') + '" data-pane="profile">' +
           '<div class="dnd-card">' +
             '<div class="dnd-card-title">' + getUiIcon('user', 14) + '<span>Identidade & Pin no Mapa</span></div>' +
@@ -1556,7 +1970,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   };
   syncHeaderVisuals();
 
-  // 1. Monta Ficha 5e integrada ao Chat e CA Automática
+  // 1. Subaba Ficha 5e
   const sheetHandle = mountDnd5eSheet({
     container: document.getElementById('pl-sheet-mount'),
     pin,
@@ -1566,459 +1980,21 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     onHeaderRefresh: syncHeaderVisuals
   });
 
-  // 2. Inventário, Corpo Humano & Catálogo D&D 5e
-  root.querySelectorAll('.bag-coin-input').forEach((inp) => {
-    const k = inp.dataset.coin;
-    inp.value = pin.bag.coins[k] ?? 0;
-    inp.oninput = () => {
-      pin.bag.coins[k] = Math.max(0, Number(inp.value) || 0);
-      persistPlayer();
-    };
+  // 2. Subaba Inventário & Corpo Humano
+  const invHandle = mountInventoryAndBody({
+    container: document.getElementById('pl-inv-mount'),
+    pin,
+    sceneId,
+    board,
+    showDocs: true,
+    docThumbs,
+    getRollMode: () => sheetHandle.getRollMode?.() || 'normal',
+    getSecret: () => false,
+    onPersist: (extra) => persistPlayer(extra),
+    onAfterChange: () => sheetHandle.refreshEquippedAttacks?.()
   });
 
-  const bodyMainEl = document.getElementById('body-main-slots');
-  const bodyAccEl = document.getElementById('body-acc-slots');
-  const slotPickerEl = document.getElementById('body-slot-picker');
-  const bodyAcBarEl = document.getElementById('body-ac-bar');
-  const bagListEl = document.getElementById('bag-items-list');
-  const bagWeightEl = document.getElementById('bag-total-weight');
-  let activeSlotPickKey = null;
-  let activeBagEquipItemId = null;
-
-  const openSlotPicker = (slotDef) => {
-    if (activeSlotPickKey === slotDef.key) {
-      activeSlotPickKey = null;
-      slotPickerEl.classList.add('hidden');
-      slotPickerEl.innerHTML = '';
-      return;
-    }
-    activeSlotPickKey = slotDef.key;
-    slotPickerEl.classList.remove('hidden');
-
-    // SOMENTE itens coerentes com este espaço do corpo
-    const candidates = pin.bag.items.filter((it) => {
-      if (!canEquipItemInSlot(it, slotDef.key)) return false;
-      const currentSlot = getItemBodySlot(pin, it.id);
-      if (currentSlot === slotDef.key) return false;
-      return true;
-    });
-
-    slotPickerEl.innerHTML =
-      '<div class="slot-picker-head">' +
-        '<strong>Equipar em: ' + slotDef.label + '</strong>' +
-        '<button type="button" class="mini-btn" id="slot-picker-close">' + getUiIcon('close', 12) + '</button>' +
-      '</div>' +
-      '<div class="slot-picker-list" id="slot-picker-list"></div>';
-
-    slotPickerEl.querySelector('#slot-picker-close').onclick = () => {
-      activeSlotPickKey = null;
-      slotPickerEl.classList.add('hidden');
-      slotPickerEl.innerHTML = '';
-    };
-
-    const listBox = slotPickerEl.querySelector('#slot-picker-list');
-    if (!candidates.length) {
-      listBox.innerHTML =
-        '<span class="hint-text">Nenhum item compatível com <strong>' +
-        slotDef.label +
-        '</strong> na mochila. Abra o Catálogo D&D 5e para adicionar.</span>';
-    } else {
-      candidates.forEach((it) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'slot-picker-item';
-        const handTag = it.slotType === 'hand' ? (getItemHands(it) === 2 ? '2 Mãos' : '1 Mão') : '';
-        const meta = [
-          handTag,
-          it.damage ? it.damage + (it.damageType ? ' ' + it.damageType : '') : '',
-          it.acBase ? 'CA ' + it.acBase : '',
-          it.acBonus ? '+' + it.acBonus + ' CA' : ''
-        ]
-          .filter(Boolean)
-          .join(' • ');
-        btn.innerHTML = '<strong></strong><span></span>';
-        btn.querySelector('strong').textContent = it.name;
-        btn.querySelector('span').textContent = meta || it.subcat || 'Equipar';
-        btn.onclick = () => {
-          const res = equipItemToBodySlot(pin, it.id, slotDef.key);
-          if (!res.ok) {
-            showToast(res.reason || 'Não é possível equipar aqui.', 'error');
-            return;
-          }
-          activeSlotPickKey = null;
-          slotPickerEl.classList.add('hidden');
-          slotPickerEl.innerHTML = '';
-          renderInventoryAndBody();
-          persistPlayer();
-        };
-        listBox.appendChild(btn);
-      });
-    }
-  };
-
-  const renderBodyDoll = () => {
-    const eq = ensureEquipmentMap(pin);
-    bodyMainEl.innerHTML = '';
-    bodyAccEl.innerHTML = '';
-
-    const twoHandId = eq.rightHand && eq.rightHand === eq.leftHand ? eq.rightHand : null;
-
-    BODY_SLOTS.forEach((slotDef) => {
-      const itemId = eq[slotDef.key];
-      const item = itemId ? pin.bag.items.find((it) => it.id === itemId) : null;
-      if (itemId && !item) {
-        unequipItemFromBody(pin, itemId);
-      }
-
-      const isLockedSecondHand = slotDef.key === 'leftHand' && twoHandId && item && item.id === twoHandId;
-      const isPrimaryTwoHand = slotDef.key === 'rightHand' && twoHandId && item && item.id === twoHandId;
-
-      const card = document.createElement('div');
-      card.className =
-        'body-slot-card ' +
-        (slotDef.compact ? 'body-slot-acc ' : 'body-slot-main ') +
-        'area-' +
-        slotDef.area +
-        (isLockedSecondHand ? ' locked-2h' : item ? ' filled' : ' empty');
-
-      if (isLockedSecondHand) {
-        card.innerHTML =
-          '<div class="bs-top-row">' +
-            '<span class="bs-label">' + slotDef.label + '</span>' +
-            '<span class="bs-2h-lock-pill">2 Mãos</span>' +
-          '</div>' +
-          '<strong class="bs-item-name" title=""></strong>' +
-          '<span class="bs-item-meta">Bloqueada pela arma de 2 mãos</span>' +
-          '<div class="bs-btn-row">' +
-            '<button type="button" class="bs-swap-btn" title="Trocar por item de 1 mão ou escudo">Trocar</button>' +
-            '<button type="button" class="bs-swap-btn bs-free-2h" title="Desequipar arma de 2 mãos">Liberar</button>' +
-          '</div>';
-        const nameEl = card.querySelector('.bs-item-name');
-        nameEl.textContent = item.name;
-        nameEl.title = item.name;
-        card.querySelector('.bs-swap-btn:not(.bs-free-2h)').onclick = (e) => {
-          e.stopPropagation();
-          openSlotPicker(slotDef);
-        };
-        card.querySelector('.bs-free-2h').onclick = (e) => {
-          e.stopPropagation();
-          unequipBodySlot(pin, slotDef.key);
-          renderInventoryAndBody();
-          persistPlayer();
-        };
-      } else if (!item) {
-        card.innerHTML =
-          '<span class="bs-label">' + slotDef.label + '</span>' +
-          '<button type="button" class="bs-empty-pick" title="Escolher item compatível para ' + slotDef.label + '">' +
-            getUiIcon('plus', 11) + '<span>Vazio</span>' +
-          '</button>';
-        card.querySelector('.bs-empty-pick').onclick = () => openSlotPicker(slotDef);
-      } else {
-        const attackable = canItemAttack(item);
-        const atkStats = attackable ? computeItemAttackStats(item, pin) : null;
-        const badgeTxt = atkStats
-          ? atkStats.summary
-          : item.acBase
-          ? 'CA ' + item.acBase
-          : item.acBonus
-          ? '+' + item.acBonus + ' CA'
-          : 'Equipado';
-
-        card.innerHTML =
-          '<div class="bs-top-row">' +
-            '<span class="bs-label">' + slotDef.label + (isPrimaryTwoHand ? ' (2M)' : '') + '</span>' +
-            '<button type="button" class="bs-unequip-btn" title="Desequipar (volta para a mochila)">' + getUiIcon('close', 10) + '</button>' +
-          '</div>' +
-          '<strong class="bs-item-name" title=""></strong>' +
-          '<span class="bs-item-meta"></span>' +
-          '<div class="bs-btn-row">' +
-            (attackable
-              ? '<button type="button" class="bs-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 11) + '<span>Atacar</span></button>'
-              : '') +
-            '<button type="button" class="bs-swap-btn" title="Trocar item deste espaço">Trocar</button>' +
-          '</div>';
-        const nameEl = card.querySelector('.bs-item-name');
-        nameEl.textContent = item.name;
-        nameEl.title = item.name;
-        card.querySelector('.bs-item-meta').textContent = badgeTxt;
-
-        card.querySelector('.bs-unequip-btn').onclick = (e) => {
-          e.stopPropagation();
-          unequipBodySlot(pin, slotDef.key);
-          renderInventoryAndBody();
-          persistPlayer();
-        };
-        card.querySelector('.bs-swap-btn').onclick = (e) => {
-          e.stopPropagation();
-          openSlotPicker(slotDef);
-        };
-        const atkBtn = card.querySelector('.bs-atk-btn');
-        if (atkBtn) {
-          atkBtn.onclick = (e) => {
-            e.stopPropagation();
-            triggerEquippedItemAttack(pin, item, { manualMode: sheetHandle.getRollMode?.() || 'normal' });
-          };
-        }
-      }
-
-      if (slotDef.compact) bodyAccEl.appendChild(card);
-      else bodyMainEl.appendChild(card);
-    });
-
-    const acInfo = computeEquippedAc(pin);
-    const isAutoAc = pin.sheet?.autoAc !== false;
-    const warnHtml = acInfo.warnings?.length
-      ? '<div class="dnd-ac-alerts">' +
-        acInfo.warnings.map((w) => '<div class="dnd-rule-alert is-warn">⚠ ' + w + '</div>').join('') +
-        '</div>'
-      : '';
-
-    bodyAcBarEl.innerHTML =
-      '<div class="body-ac-summary-row">' +
-        '<span class="hint-text">' +
-          getUiIcon('shield', 13) +
-          ' <strong>CA ' + acInfo.total + '</strong> (' + acInfo.formulaText + ')' +
-        '</span>' +
-        (isAutoAc
-          ? '<span class="dnd-auto-ac-pill is-auto">Rastreio Auto</span>'
-          : '<button type="button" class="btn btn-secondary btn-sm" id="btn-apply-eq-ac">Aplicar CA ' + acInfo.total + '</button>') +
-      '</div>' +
-      '<span class="hint-text">Proficiências da classe/raça: <strong>' + acInfo.proficiencies.label + '</strong></span>' +
-      warnHtml;
-
-    const applyBtn = bodyAcBarEl.querySelector('#btn-apply-eq-ac');
-    if (applyBtn) {
-      applyBtn.onclick = () => {
-        pin.ac = acInfo.total;
-        persistPlayer({ ac: acInfo.total });
-        window.dispatchEvent(
-          new CustomEvent('vtt:pin-stats-changed', {
-            detail: { sceneId, pinId: pin.id, hp: pin.hp, maxHp: pin.maxHp, ac: pin.ac }
-          })
-        );
-        showToast('CA atualizada para ' + acInfo.total + '.');
-      };
-    }
-  };
-
-  const renderBagItems = () => {
-    bagListEl.innerHTML = '';
-    let totalWeight = 0;
-    if (!pin.bag.items.length) {
-      bagListEl.innerHTML = '<p class="hint-text">Mochila vazia. Use o botão <strong>Catálogo D&D 5e</strong> acima ou adicione um item rápido.</p>';
-    } else {
-      pin.bag.items.forEach((it, idx) => {
-        const qty = Math.max(1, Number(it.qty) || 1);
-        const w = Math.max(0, Number(it.weight) || 0);
-        totalWeight += qty * w;
-
-        const bodyLocLabel = getItemEquippedLocationLabel(pin, it.id);
-        const equipped = isItemEquipped(pin, it);
-        const attackable = canItemAttack(it);
-        const atkStats = attackable ? computeItemAttackStats(it, pin) : null;
-        const compatSlots = getCompatibleSlotsForItem(it);
-        const isTwoHand = it.slotType === 'hand' && getItemHands(it) === 2;
-        const handOrSlotBadge = it.slotType && it.slotType !== 'bag' ? getItemSlotLabel(it) : '';
-
-        const metaBits = [];
-        if (atkStats && atkStats.summary) metaBits.push(atkStats.summary);
-        else if (it.acBase) metaBits.push('CA ' + it.acBase);
-        else if (it.acBonus) metaBits.push('+' + it.acBonus + ' CA');
-        if (w > 0) metaBits.push((qty * w).toFixed(1).replace('.', ',') + ' kg');
-        if (bodyLocLabel) metaBits.push('No corpo: ' + bodyLocLabel);
-
-        const eqTitle = bodyLocLabel
-          ? 'Equipado no corpo (clique para desequipar)'
-          : equipped
-          ? 'Desmarcar como equipado'
-          : 'Marcar como equipado na mochila (habilita ataque)';
-
-        const bodyBtnHtml = compatSlots.length > 0
-          ? '<button type="button" class="mini-btn bag-send-body" title="Equipar no espaço coerente do Corpo Humano (' +
-              (isTwoHand ? 'Ambas as Mãos' : compatSlots.map((s) => s.label).join(' / ')) +
-            ')">' + getUiIcon('user', 12) + '</button>'
-          : '';
-
-        const row = document.createElement('div');
-        row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '');
-        row.innerHTML =
-          '<div class="macro-row-info">' +
-            '<div class="bag-item-title-line">' +
-              '<strong></strong>' +
-              (handOrSlotBadge ? '<span class="bag-slot-tag' + (isTwoHand ? ' is-2h' : '') + '">' + handOrSlotBadge + '</span>' : '') +
-              (equipped ? '<span class="bag-eq-badge">' + (bodyLocLabel || 'Equipado') + '</span>' : '') +
-            '</div>' +
-            '<span class="hint-text"></span>' +
-          '</div>' +
-          '<div class="bag-row-controls">' +
-            (equipped && attackable
-              ? '<button type="button" class="btn btn-primary btn-sm bag-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 12) + '<span>Atacar</span></button>'
-              : '') +
-            '<button type="button" class="mini-btn bag-toggle-eq ' + (equipped ? 'active' : '') + '" title="' + eqTitle + '">' +
-              getUiIcon('shield', 12) +
-            '</button>' +
-            bodyBtnHtml +
-            '<button type="button" class="mini-btn bag-dec" title="Diminuir">' + getUiIcon('minus', 12) + '</button>' +
-            '<span class="bag-qty-pill">' + qty + '</span>' +
-            '<button type="button" class="mini-btn bag-inc" title="Aumentar">' + getUiIcon('plus', 12) + '</button>' +
-            '<button type="button" class="mini-btn bag-del" title="Remover">' + getUiIcon('trash', 12) + '</button>' +
-          '</div>';
-
-        row.querySelector('strong').textContent = it.name;
-        row.querySelector('.hint-text').textContent = metaBits.join(' • ') || (it.props || 'Item na mochila');
-
-        const bagAtkBtn = row.querySelector('.bag-atk-btn');
-        if (bagAtkBtn) {
-          bagAtkBtn.onclick = () => triggerEquippedItemAttack(pin, it);
-        }
-
-        row.querySelector('.bag-toggle-eq').onclick = () => {
-          if (bodyLocLabel) {
-            unequipItemFromBody(pin, it.id);
-          } else {
-            it.equipped = !it.equipped;
-          }
-          renderInventoryAndBody();
-          persistPlayer();
-        };
-
-        const sendBodyBtn = row.querySelector('.bag-send-body');
-        if (sendBodyBtn) {
-          sendBodyBtn.onclick = () => {
-            if (isTwoHand || compatSlots.length === 1) {
-              const res = equipItemToBodySlot(pin, it.id, compatSlots[0].key);
-              if (!res.ok) {
-                showToast(res.reason || 'Não foi possível equipar.', 'error');
-                return;
-              }
-              activeBagEquipItemId = null;
-              showToast('"' + it.name + '" equipado em ' + res.label + '.');
-              renderInventoryAndBody();
-              persistPlayer();
-              return;
-            }
-            activeBagEquipItemId = activeBagEquipItemId === it.id ? null : it.id;
-            renderBagItems();
-          };
-        }
-
-        row.querySelector('.bag-dec').onclick = () => {
-          it.qty = Math.max(1, qty - 1);
-          renderInventoryAndBody();
-          persistPlayer();
-        };
-        row.querySelector('.bag-inc').onclick = () => {
-          it.qty = qty + 1;
-          renderInventoryAndBody();
-          persistPlayer();
-        };
-        row.querySelector('.bag-del').onclick = () => {
-          if (bodyLocLabel) unequipItemFromBody(pin, it.id);
-          if (activeBagEquipItemId === it.id) activeBagEquipItemId = null;
-          pin.bag.items.splice(idx, 1);
-          renderInventoryAndBody();
-          persistPlayer();
-        };
-
-        if (activeBagEquipItemId === it.id && compatSlots.length > 1) {
-          const chooser = document.createElement('div');
-          chooser.className = 'bag-inline-slot-chooser';
-          chooser.innerHTML = '<span class="hint-text">Equipar em:</span>';
-          compatSlots.forEach((slotDef) => {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'btn btn-secondary btn-sm';
-            b.textContent = slotDef.label;
-            b.onclick = () => {
-              const res = equipItemToBodySlot(pin, it.id, slotDef.key);
-              if (!res.ok) {
-                showToast(res.reason || 'Espaço incompatível.', 'error');
-                return;
-              }
-              activeBagEquipItemId = null;
-              showToast('"' + it.name + '" equipado em ' + res.label + '.');
-              renderInventoryAndBody();
-              persistPlayer();
-            };
-            chooser.appendChild(b);
-          });
-          row.appendChild(chooser);
-        }
-
-        bagListEl.appendChild(row);
-      });
-    }
-    bagWeightEl.textContent = totalWeight.toFixed(1).replace('.', ',') + ' kg';
-  };
-
-  const renderInventoryAndBody = () => {
-    renderBodyDoll();
-    renderBagItems();
-    sheetHandle.refreshEquippedAttacks?.();
-  };
-  renderInventoryAndBody();
-
-  document.getElementById('btn-open-catalog').onclick = () => {
-    openCatalogModal({
-      pin,
-      board,
-      onAddToBag: (bagItem) => {
-        pin.bag.items.push(bagItem);
-        renderInventoryAndBody();
-        persistPlayer();
-      }
-    });
-  };
-
-  document.getElementById('bag-item-add').onclick = () => {
-    const name = document.getElementById('bag-item-name').value.trim();
-    const qty = Math.max(1, Number(document.getElementById('bag-item-qty').value) || 1);
-    const weight = Math.max(0, Number(document.getElementById('bag-item-weight').value) || 0);
-    if (!name) {
-      showToast('Digite o nome do item.', 'error');
-      return;
-    }
-    pin.bag.items.push({
-      id: 'item_' + Date.now(),
-      name,
-      category: 'gear',
-      slotType: 'bag',
-      qty,
-      weight,
-      equipped: false
-    });
-    document.getElementById('bag-item-name').value = '';
-    document.getElementById('bag-item-qty').value = '1';
-    document.getElementById('bag-item-weight').value = '';
-    renderInventoryAndBody();
-    persistPlayer();
-  };
-
-  const bagDocsGrid = document.getElementById('bag-docs-grid');
-  const savedDocs = Array.isArray(state.inventory) ? state.inventory : [];
-  if (!savedDocs.length) {
-    bagDocsGrid.innerHTML = '<p class="hint-text">Nenhum documento guardado no mapa ainda.</p>';
-  } else {
-    savedDocs.forEach((doc) => {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'inventory-card';
-      const thumb = docThumbs.get(doc.id);
-      const docColor = doc.color || '#d4a64f';
-      card.innerHTML =
-        '<div class="inventory-thumb doc-thumb-checkered" style="border-color:' + docColor + '">' +
-          (thumb ? '<img src="' + thumb + '" alt="" />' : '<span class="pin-avatar-svg" style="color:' + docColor + '">' + getIconMarkup(doc.iconId || 'scroll', 26) + '</span>') +
-        '</div>' +
-        '<div class="inventory-info"><strong></strong><span class="hint-text"></span></div>';
-      card.querySelector('strong').textContent = doc.name || 'Documento';
-      const snippet = (doc.description || '').trim();
-      card.querySelector('.hint-text').textContent = snippet ? snippet.slice(0, 64) + (snippet.length > 64 ? '…' : '') : 'Abrir documento';
-      card.onclick = () => openDocumentViewer({ pin: doc, board, fromInventory: true });
-      bagDocsGrid.appendChild(card);
-    });
-  }
-
-  // 3. Diário
+  // 3. Subaba Diário
   const jrListEl = document.getElementById('jr-list');
   const renderJournal = () => {
     jrListEl.innerHTML = '';
@@ -2069,7 +2045,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     showToast('Anotação salva no diário.');
   };
 
-  // 4. Pin & Perfil ao vivo
+  // 4. Subaba Pin & Perfil ao vivo
   const pfName = document.getElementById('pf-name');
   const pfSize = document.getElementById('pf-size');
   const pfColor = document.getElementById('pf-color');
@@ -2201,11 +2177,11 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
   const onStatsEvent = () => {
     sheetHandle.syncExternalStats();
-    renderBodyDoll();
+    invHandle.renderBodyDoll();
   };
   const onBagUpdated = (ev) => {
     if (ev.detail?.pinId === pin.id) {
-      renderInventoryAndBody();
+      invHandle.renderInventoryAndBody();
       persistPlayer();
     }
   };
@@ -2254,16 +2230,16 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 }
 
 /**
- * Pop-up Flutuante de Ficha Automática D&D 5e (2014) para Pins de NPC / Inimigo.
+ * Pop-up Flutuante para Pins NPC / Inimigo com a MESMA Ficha 5e e Inventário (Corpo Humano) dos Jogadores.
  */
-export async function openNpcSheetPopup({ pin, sceneId, board }) {
+export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'sheet' }) {
   if (activePlayerHubCleanup) activePlayerHubCleanup();
-  ensureDndSheetData(pin);
+  ensurePlayerData(pin);
 
   const root = getOrCreatePlayerPopupRoot();
   const isGM = state.role === 'gm';
   const tempUrls = [];
-  const mainSpriteId = pin.sprites?.front || pin.sprites?.right || pin.sprites?.left || pin.sprites?.back;
+  const mainSpriteId = pin.dialogueImageId || pin.sprites?.front || pin.sprites?.right || pin.sprites?.left || pin.sprites?.back;
   const spriteUrl = await getMediaPreviewUrl(mainSpriteId);
   if (spriteUrl) tempUrls.push(spriteUrl);
 
@@ -2303,7 +2279,15 @@ export async function openNpcSheetPopup({ pin, sceneId, board }) {
           '</label>'
         : '') +
 
-      '<div class="modal-scroll-body"><div id="npc-sheet-mount"></div></div>' +
+      '<div class="modal-tabs" role="tablist" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));">' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'inventory' ? 'active' : '') + '" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
+      '</div>' +
+
+      '<div class="modal-scroll-body">' +
+        '<div class="tab-pane ' + (initialTab === 'sheet' ? 'active' : '') + '" data-pane="sheet" id="npc-sheet-mount"></div>' +
+        '<div class="tab-pane ' + (initialTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="npc-inv-mount"></div>' +
+      '</div>' +
 
       '<div class="modal-actions modal-actions-spread">' +
         '<button type="button" class="btn btn-secondary btn-sm" id="npc-sh-open-profile">' + getUiIcon('settings', 13) + '<span>Perfil / Sprites</span></button>' +
@@ -2314,10 +2298,20 @@ export async function openNpcSheetPopup({ pin, sceneId, board }) {
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
 
+  root.querySelectorAll('.modal-tab').forEach((btn) => {
+    btn.onclick = () => {
+      const target = btn.dataset.tab;
+      root.querySelectorAll('.modal-tab').forEach((b) => b.classList.toggle('active', b === btn));
+      root.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === target));
+    };
+  });
+
   document.getElementById('npc-sh-name').textContent = pin.name || 'NPC';
   const syncNpcHeader = () => {
-    const cls = pin.sheet.className?.trim() || 'Ficha 5e';
-    document.getElementById('npc-sh-class-badge').textContent = cls + ' • ND/Nv ' + (pin.sheet.level || 1);
+    const cls = pin.sheet.className?.trim() || 'Sem classe';
+    const sub = pin.sheet.subclassName?.trim();
+    document.getElementById('npc-sh-class-badge').textContent =
+      cls + (sub ? ' (' + sub + ')' : '') + ' • Nv ' + (pin.sheet.level || 1);
   };
   syncNpcHeader();
 
@@ -2328,26 +2322,54 @@ export async function openNpcSheetPopup({ pin, sceneId, board }) {
     };
   }
 
+  const persistNpc = (extra = {}) => {
+    updatePin(sceneId, pin.id, {
+      sheet: pin.sheet,
+      bag: pin.bag,
+      equipment: pin.equipment,
+      macros: pin.macros,
+      ...extra
+    });
+    if (board) board.requestRender();
+  };
+
+  // 1. Subaba Ficha 5e (idêntica aos jogadores)
   const sheetHandle = mountDnd5eSheet({
     container: document.getElementById('npc-sheet-mount'),
     pin,
     sceneId,
     isNpc: true,
     getSecret: () => npcSecretRoll && state.role === 'gm',
-    onPersist: (extra = {}) => {
-      updatePin(sceneId, pin.id, {
-        sheet: pin.sheet,
-        macros: pin.macros,
-        ...extra
-      });
-      if (board) board.requestRender();
-    },
+    onPersist: (extra) => persistNpc(extra),
     onHeaderRefresh: syncNpcHeader
   });
 
-  const onStatsEvent = () => sheetHandle.syncExternalStats();
+  // 2. Subaba Inventário & Corpo Humano (idêntica aos jogadores)
+  const invHandle = mountInventoryAndBody({
+    container: document.getElementById('npc-inv-mount'),
+    pin,
+    sceneId,
+    board,
+    showDocs: false,
+    getRollMode: () => sheetHandle.getRollMode?.() || 'normal',
+    getSecret: () => npcSecretRoll && state.role === 'gm',
+    onPersist: (extra) => persistNpc(extra),
+    onAfterChange: () => sheetHandle.refreshEquippedAttacks?.()
+  });
+
+  const onStatsEvent = () => {
+    sheetHandle.syncExternalStats();
+    invHandle.renderBodyDoll();
+  };
+  const onBagUpdated = (ev) => {
+    if (ev.detail?.pinId === pin.id) {
+      invHandle.renderInventoryAndBody();
+      persistNpc();
+    }
+  };
   window.addEventListener('vtt:remote-sync', onStatsEvent);
   window.addEventListener('vtt:pin-stats-changed', onStatsEvent);
+  window.addEventListener('vtt:bag-updated', onBagUpdated);
 
   const close = setupPopupWindowBehavior({
     root,
@@ -2357,6 +2379,7 @@ export async function openNpcSheetPopup({ pin, sceneId, board }) {
     onExtraCleanup: () => {
       window.removeEventListener('vtt:remote-sync', onStatsEvent);
       window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
+      window.removeEventListener('vtt:bag-updated', onBagUpdated);
       tempUrls.forEach((u) => URL.revokeObjectURL(u));
     }
   });
