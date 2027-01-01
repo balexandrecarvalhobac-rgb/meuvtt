@@ -457,7 +457,13 @@ function handleHostIncoming(conn, msg) {
     return;
   }
 
-    if (msg.type === 'CHAT_MSG' || msg.type === 'CHAT_ROLL') {
+      if (msg.type === 'CHAT_RESOLVE' && msg.entryId) {
+    window.dispatchEvent(new CustomEvent('vtt:chat-resolve-incoming', { detail: msg }));
+    broadcastFromHost(msg, senderId);
+    return;
+  }
+
+  if (msg.type === 'CHAT_MSG' || msg.type === 'CHAT_ROLL') {
     if (msg.entry) {
       window.dispatchEvent(new CustomEvent('vtt:chat-incoming', { detail: { entry: msg.entry } }));
       broadcastFromHost(msg, senderId);
@@ -1188,16 +1194,30 @@ export function initMultiplayer(board) {
     }
   });
 
-    window.addEventListener('vtt:chat-resolve', (ev) => {
-    if (net.status !== 'online' || net.mode !== 'host') return;
+      window.addEventListener('vtt:chat-resolve', (ev) => {
+    if (net.status !== 'online') return;
     const d = ev.detail || {};
     if (!d.entryId) return;
-    // Anti-spoiler: envia aos jogadores apenas se foi aceito ou recusado
-    broadcastFromHost({
-      type: 'CHAT_RESOLVE',
-      entryId: d.entryId,
-      status: d.status
-    });
+
+    if (net.mode === 'host') {
+      // Anti-spoiler para NPCs: envia aos jogadores apenas se foi aceito ou recusado
+      broadcastFromHost({
+        type: 'CHAT_RESOLVE',
+        entryId: d.entryId,
+        status: d.status
+      });
+    } else if (net.mode === 'guest' && d.targetIsPlayer) {
+      // Jogador confirmando ou recusando dano no próprio personagem
+      safeSend(net.hostConn, {
+        type: 'CHAT_RESOLVE',
+        entryId: d.entryId,
+        status: d.status,
+        appliedDamage: d.appliedDamage,
+        appliedMode: d.appliedMode,
+        tempAbsorbed: d.tempAbsorbed || 0,
+        targetIsPlayer: true
+      });
+    }
   });
 
   window.addEventListener('vtt:chat-send', (ev) => {
