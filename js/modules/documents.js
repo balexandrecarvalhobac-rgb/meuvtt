@@ -317,13 +317,13 @@ export async function openDocumentViewer({ pin, sceneId = null, board = null, fr
               : ''
           }
         </div>
-        <div class="modal-actions-group">
+                <div class="modal-actions-group">
           <button class="btn btn-secondary" id="doc-v-close">${fromInventory ? 'Voltar' : 'Fechar'}</button>
           ${
             !fromInventory
               ? alreadySaved
-                ? `<button class="btn btn-primary" id="doc-v-open-inv">🎒 Abrir Inventário</button>`
-                : `<button class="btn btn-primary" id="doc-v-store">📥 Guardar</button>`
+                ? `<button class="btn btn-primary" id="doc-v-open-inv"><svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/></svg><span>Abrir Inventário</span></button>`
+                : `<button class="btn btn-primary" id="doc-v-store">Guardar</button>`
               : ''
           }
         </div>
@@ -368,7 +368,7 @@ export async function openDocumentViewer({ pin, sceneId = null, board = null, fr
     };
   }
 
-  const storeBtn = document.getElementById('doc-v-store');
+    const storeBtn = document.getElementById('doc-v-store');
   if (storeBtn) {
     storeBtn.onclick = () => {
       const added = addToInventory({
@@ -377,6 +377,7 @@ export async function openDocumentViewer({ pin, sceneId = null, board = null, fr
         type: 'document',
         name: pin.name || 'Documento',
         description: pin.description || '',
+        iconId: pin.iconId || getDefaultIconForPin(pin),
         imageId: pin.imageId || null,
         color: pin.color || '#d4a64f'
       });
@@ -387,7 +388,7 @@ export async function openDocumentViewer({ pin, sceneId = null, board = null, fr
       if (board) board.requestRender();
 
       if (added) {
-        showToast(`📄 "${pin.name}" guardado no inventário!`);
+        showToast(`"${pin.name}" guardado no inventário!`);
       } else {
         showToast(`"${pin.name}" já está no inventário.`);
       }
@@ -621,16 +622,19 @@ export async function openInventoryModal({ board = null } = {}) {
     }
   }
 
+  const scrollSvg =
+    '<svg class="ui-svg-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/></svg>';
+
   root.innerHTML = `
     <div class="modal-card modal-card-wide">
       <div class="pin-viewer-header">
-        <div class="pin-avatar doc-avatar">
-          <span class="doc-avatar-icon">🎒</span>
+        <div class="pin-avatar doc-avatar" style="border-color:var(--accent-bright); background:var(--accent-soft);">
+          <span class="pin-avatar-svg" style="color:var(--accent-bright)">${scrollSvg}</span>
         </div>
         <div class="pin-viewer-title">
-          <h3>Inventário do Jogador</h3>
+          <h3>Documentos &amp; Pistas Guardadas</h3>
           <div class="pin-badges">
-            <span class="mini-badge">${items.length} ${items.length === 1 ? 'documento guardado' : 'documentos guardados'}</span>
+            <span class="mini-badge">${items.length} ${items.length === 1 ? 'documento' : 'documentos'}</span>
           </div>
         </div>
       </div>
@@ -640,7 +644,7 @@ export async function openInventoryModal({ board = null } = {}) {
       </div>
 
       <div class="modal-actions">
-        <button class="btn btn-secondary" id="inv-close-btn">Fechar</button>
+        <button class="btn btn-secondary btn-sm" id="inv-close-btn">Fechar</button>
       </div>
     </div>
   `;
@@ -661,9 +665,14 @@ export async function openInventoryModal({ board = null } = {}) {
       card.type = 'button';
       card.className = 'inventory-card';
       const thumbUrl = thumbs.get(item.id);
+      const itemColor = item.color || '#d4a64f';
       card.innerHTML = `
-        <div class="inventory-thumb doc-thumb-checkered" style="border-color:${item.color || '#d4a64f'}">
-          ${thumbUrl ? `<img src="${thumbUrl}" alt="" />` : `<span class="inv-doc-fallback">📄</span>`}
+        <div class="inventory-thumb doc-thumb-checkered" style="border-color:${itemColor}">
+          ${
+            thumbUrl
+              ? `<img src="${thumbUrl}" alt="" />`
+              : `<span class="pin-avatar-svg" style="color:${itemColor}">${getIconMarkup(item.iconId || 'scroll', 22)}</span>`
+          }
         </div>
         <div class="inventory-info">
           <strong></strong>
