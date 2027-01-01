@@ -34,7 +34,9 @@ import {
   handleLightingPointerDown,
   handleLightingPointerMove,
   handleLightingPointerUp,
-  constrainMovementByWalls
+  constrainMovementByWalls,
+  hitTestLightingOpening,
+  handleLightingOpeningClick
 } from './lighting.js';
 export class BoardEngine {
   constructor(canvas, { onCameraChange, onCellHover, onPinClick, onPinMoved, onPlacePin } = {}) {
@@ -136,6 +138,24 @@ export class BoardEngine {
         this.setPlacementMode(null);
         this.onPlacePin(mode, clamped);
         return;
+      }
+
+      // Interação com Portas e Janelas (abrir/fechar para passagem de feixes de luz)
+      if (scene && this.activePointers.size === 0) {
+        const worldOpen = this.screenToWorld(pos.x, pos.y);
+        const hitOpening = hitTestLightingOpening(
+          worldOpen.x,
+          worldOpen.y,
+          scene,
+          this.camera.zoom
+        );
+        if (hitOpening) {
+          const hitNpcCheck = hitTestNpcPin(worldOpen.x, worldOpen.y, scene);
+          if (!hitNpcCheck || !hitOpening.open) {
+            handleLightingOpeningClick(hitOpening, scene, this, e.shiftKey);
+            return;
+          }
+        }
       }
 
       el.setPointerCapture(e.pointerId);
