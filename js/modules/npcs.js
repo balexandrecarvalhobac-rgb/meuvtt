@@ -64,11 +64,23 @@ import {
   formatLightLabel,
   isItemEquipped,
   equipItemToBodySlot,
-  getPreferredSlotForItem
+  getPreferredSlotForItem,
+  canItemAttack,
+  computeItemAttackStats,
+  triggerEquippedItemAttack,
+  isHealingConsumableItem,
+  useHealingConsumableItem
 } from './catalog.js';
 
 import { dropLightItemToScene } from './lighting.js';
-import { mountGrimoireTab, isPinSpellcaster, ensureSpellbookData } from './spells.js';
+import {
+  mountGrimoireTab,
+  isPinSpellcaster,
+  ensureSpellbookData,
+  getSpellById,
+  castSpellFromData,
+  getPinCircleSlotStatus
+} from './spells.js';
 
 const FLOAT_FLAME_SVG =
   '<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -569,6 +581,7 @@ export function triggerMacroRoll(pinName, macro) {
  * Posiciona e atualiza a barra flutuante do Mestre em cima do pin selecionado.
  */
 export function syncGmPinFloatBar(board) {
+  ensureQuickMenuBound(board);
   const bar = document.getElementById('gm-pin-float-bar');
   if (!bar) return;
 
@@ -1684,5 +1697,339 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
 
   nameInput.focus();
   nameInput.select();
+}
+// ========================================================
+// POP-CARD FLUTUANTE DE 5 ATALHOS RÁPIDOS (BOTÃO DIREITO NO TOKEN)
+// ========================================================
+let activeQuickMenuClose = null;
+
+function getOrCreateQuickMenuPopover() {
+  let el = document.getElementById('token-quick-card');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'token-quick-card';
+    el.className = 'token-quick-card glass hidden';
+    el.setAttribute('aria-hidden', 'true');
+    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+function collectAvailableQuickActions(pin) {
+  const list = [];
+  if (!pin) return list;
+
+  // 1. Armas / Itens de ataque equipados
+  const bagItems = Array.isArray(pin.bag?.items) ? pin.bag.items : [];
+  bagItems.forEach((it) => {
+    if (!it || isHealingConsumableItem(it)) return;
+    if (isItemEquipped(pin, it) && canItemAttack(it)) {
+      const st = computeItemAttackStats(it, pin);
+      list.push({
+        key: 'weapon:' + it.id,
+        kind: 'weapon',
+        refId: it.id,
+        name: it.name || 'Ataque',
+        meta: st.summary || 'Ataque',
+        tag: 'Ataque'
+      });
+    }
+  });
+
+  // 2. Macros manuais da ficha
+  (Array.isArray(pin.macros) ? pin.macros : []).forEach((m, idx) => {
+    const mid = m.id || 'idx_' + idx;
+    list.push({
+      key: 'macro:' + mid,
+      kind: 'macro',
+      refId: mid,
+      name: m.name || 'Macro',
+      meta: [m.formula, m.damage].filter(Boolean).join(' • ') || 'Macro',
+      tag: 'Macro'
+    });
+  });
+
+  // 3. Magias do Grimório
+  (Array.isArray(pin.spells) ? pin.spells : []).forEach((sid) => {
+    const sp = getSpellById(sid);
+    if (!sp) return;
+    const slotSt = sp.level > 0 ? getPinCircleSlotStatus(pin, sp.level) : null;
+    const locked = Boolean(slotSt && slotSt.tracked && slotSt.remaining <= 0);
+    const slotTxt =
+      sp.level === 0
+        ? 'Truque ∞'
+        : slotSt?.tracked
+        ? sp.level + 'º (' + slotSt.remaining + '/' + slotSt.max + ')'
+        : sp.level + 'º Círculo';
+    list.push({
+      key: 'spell:' + sp.id,
+      kind: 'spell',
+      refId: sp.id,
+      name: sp.name,
+      meta: slotTxt + (sp.formula ? ' • ' + sp.formula : ''),
+      tag: 'Magia',
+      disabled: locked
+    });
+  });
+
+  // 4. Poções de Cura disponíveis na mochila
+  bagItems.forEach((it) => {
+    if (!it || !isHealingConsumableItem(it)) return;
+    const qty = Math.max(1, Number(it.qty) || 1);
+    list.push({
+      key: 'potion:' + it.id,
+      kind: 'potion',
+      refId: it.id,
+      name: it.name || 'Poção',
+      meta: (it.damage || 'Cura') + ' • ×' + qty,
+      tag: 'Poção'
+    });
+  });
+
+  return list;
+}
+
+function openTokenQuickMenu({ pin, sceneId, board, clientX, clientY }) {
+  if (typeof activeQuickMenuClose === 'function') activeQuickMenuClose();
+  const pop = getOrCreateQuickMenuPopover();
+  if (!pin || !pop) return;
+
+  let editMode = false;
+
+  const onOutsideDown = (e) => {
+    if (!pop.contains(e.target)) close();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') close();
+  };
+
+  const close = () => {
+    window.removeEventListener('pointerdown', onOutsideDown);
+    window.removeEventListener('keydown', onKeyDown);
+    pop.classList.add('hidden');
+    pop.setAttribute('aria-hidden', 'true');
+    pop.innerHTML = '';
+    if (activeQuickMenuClose === close) activeQuickMenuClose = null;
+  };
+  activeQuickMenuClose = close;
+
+  const positionCard = () => {
+    const w = pop.offsetWidth || 268;
+    const h = pop.offsetHeight || 220;
+    let left = Math.round(clientX + 10);
+    let top = Math.round(clientY - 14);
+    if (left + w > window.innerWidth - 8) left = Math.max(8, Math.round(clientX - w - 10));
+    if (top + h > window.innerHeight - 8) top = Math.max(62, window.innerHeight - h - 8);
+    if (top < 62) top = 62;
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+  };
+
+  const executeQuickAction = (act) => {
+    const livePin = getSceneById(sceneId)?.pins?.find((p) => p.id === pin.id) || pin;
+    if (act.kind === 'weapon') {
+      const item = (livePin.bag?.items || []).find((it) => it.id === act.refId);
+      if (item) {
+        triggerEquippedItemAttack(livePin, item, { sceneId });
+      }
+      close();
+      return;
+    }
+    if (act.kind === 'macro') {
+      const mac = (livePin.macros || []).find((m, i) => (m.id || 'idx_' + i) === act.refId);
+      if (mac) {
+        rollMacroToChat(livePin.name, mac, { color: livePin.color, attackerPinId: livePin.id });
+      }
+      close();
+      return;
+    }
+    if (act.kind === 'spell') {
+      const sp = getSpellById(act.refId);
+      if (sp) {
+        castSpellFromData(sp, {
+          pin: livePin,
+          sceneId,
+          castLevel: sp.level,
+          spendSlot: true
+        });
+      }
+      close();
+      return;
+    }
+    if (act.kind === 'potion') {
+      const item = (livePin.bag?.items || []).find((it) => it.id === act.refId);
+      if (item) {
+        useHealingConsumableItem(livePin, item, { sceneId });
+        if (board) board.requestRender();
+      }
+      close();
+    }
+  };
+
+  const render = () => {
+    const livePin = getSceneById(sceneId)?.pins?.find((p) => p.id === pin.id) || pin;
+    const available = collectAvailableQuickActions(livePin);
+    const availMap = new Map(available.map((a) => [a.key, a]));
+
+    let savedKeys = Array.isArray(livePin.quickSlots)
+      ? livePin.quickSlots.filter((k) => availMap.has(k)).slice(0, 5)
+      : null;
+
+    // Se o jogador ainda não personalizou, mostra automaticamente os 5 primeiros disponíveis
+    const activeActions =
+      savedKeys !== null
+        ? savedKeys.map((k) => availMap.get(k)).filter(Boolean)
+        : available.slice(0, 5);
+
+    const selectedSet = new Set(activeActions.map((a) => a.key));
+
+    let bodyHtml = '';
+    if (!available.length) {
+      bodyHtml =
+        '<p class="hint-text" style="margin:4px 2px;">Nenhum ataque equipado, magia no grimório ou poção na mochila ainda.</p>';
+    } else if (!editMode) {
+      if (!activeActions.length) {
+        bodyHtml =
+          '<p class="hint-text" style="margin:4px 2px;">Nenhum atalho fixado. Clique em <strong>Editar</strong> acima para escolher até 5.</p>';
+      } else {
+        bodyHtml =
+          '<div class="tqc-list">' +
+            activeActions
+              .map(
+                (a) =>
+                  '<button type="button" class="tqc-item is-' + a.kind + (a.disabled ? ' is-disabled' : '') + '" data-qkey="' + a.key + '"' +
+                    (a.disabled ? ' disabled' : '') + '>' +
+                    '<div class="tqc-item-main">' +
+                      '<strong class="tqc-item-name"></strong>' +
+                      '<span class="tqc-item-meta"></span>' +
+                    '</div>' +
+                    '<span class="tqc-kind-pill is-' + a.kind + '">' + a.tag + '</span>' +
+                  '</button>'
+              )
+              .join('') +
+          '</div>';
+      }
+    } else {
+      bodyHtml =
+        '<div class="tqc-edit-hint">Escolha até <strong>5 atalhos</strong> (' + selectedSet.size + '/5):</div>' +
+        '<div class="tqc-edit-list">' +
+          available
+            .map((a) => {
+              const checked = selectedSet.has(a.key);
+              return (
+                '<label class="tqc-edit-row' + (checked ? ' is-checked' : '') + '">' +
+                  '<input type="checkbox" data-eqkey="' + a.key + '"' + (checked ? ' checked' : '') + ' />' +
+                  '<span class="tqc-edit-name"></span>' +
+                  '<span class="tqc-kind-pill is-' + a.kind + '">' + a.tag + '</span>' +
+                '</label>'
+              );
+            })
+            .join('') +
+        '</div>';
+    }
+
+    pop.innerHTML =
+      '<div class="tqc-head">' +
+        '<strong class="tqc-title"></strong>' +
+        '<div class="tqc-head-btns">' +
+          (available.length
+            ? '<button type="button" class="mini-btn" id="tqc-edit-btn">' + (editMode ? 'Pronto' : 'Editar') + '</button>'
+            : '') +
+          '<button type="button" class="mini-btn" id="tqc-close-btn" title="Fechar">✕</button>' +
+        '</div>' +
+      '</div>' +
+      bodyHtml;
+
+    pop.querySelector('.tqc-title').textContent = (livePin.name || 'Personagem') + ' • Atalhos';
+
+    if (!editMode) {
+      activeActions.forEach((a) => {
+        const btn = pop.querySelector('[data-qkey="' + a.key + '"]');
+        if (!btn) return;
+        btn.querySelector('.tqc-item-name').textContent = a.name;
+        btn.querySelector('.tqc-item-meta').textContent = a.meta;
+        btn.onclick = () => executeQuickAction(a);
+      });
+    } else {
+      available.forEach((a) => {
+        const chk = pop.querySelector('[data-eqkey="' + a.key + '"]');
+        if (!chk) return;
+        chk.closest('label').querySelector('.tqc-edit-name').textContent = a.name;
+        chk.onchange = () => {
+          const next = new Set(selectedSet);
+          if (chk.checked) {
+            if (next.size >= 5) {
+              chk.checked = false;
+              showToast('Limite máximo de 5 atalhos rápidos.', 'error');
+              return;
+            }
+            next.add(a.key);
+          } else {
+            next.delete(a.key);
+          }
+          const arr = Array.from(next);
+          livePin.quickSlots = arr;
+          updatePin(sceneId, livePin.id, { quickSlots: arr });
+          render();
+        };
+      });
+    }
+
+    const editBtn = pop.querySelector('#tqc-edit-btn');
+    if (editBtn) {
+      editBtn.onclick = () => {
+        editMode = !editMode;
+        render();
+      };
+    }
+    pop.querySelector('#tqc-close-btn').onclick = close;
+
+    pop.classList.remove('hidden');
+    pop.setAttribute('aria-hidden', 'false');
+    positionCard();
+  };
+
+  render();
+
+  setTimeout(() => {
+    if (activeQuickMenuClose === close) {
+      window.addEventListener('pointerdown', onOutsideDown);
+      window.addEventListener('keydown', onKeyDown);
+    }
+  }, 0);
+}
+
+function ensureQuickMenuBound(board) {
+  const canvas = board?.canvas;
+  if (!canvas || canvas.dataset.quickMenuBound === '1') return;
+  canvas.dataset.quickMenuBound = '1';
+
+  canvas.addEventListener('contextmenu', (e) => {
+    const scene = getActiveScene();
+    if (!scene || !board?.camera) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const wx = (sx - board.camera.x) / board.camera.zoom;
+    const wy = (sy - board.camera.y) / board.camera.zoom;
+
+    const hitPin = hitTestNpcPin(wx, wy, scene);
+    if (!hitPin) return;
+
+    // Mestre abre em qualquer token; Jogador abre apenas no próprio personagem
+    if (state.role !== 'gm' && !isOwnPlayerPin(hitPin)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    openTokenQuickMenu({
+      pin: hitPin,
+      sceneId: scene.id,
+      board,
+      clientX: e.clientX,
+      clientY: e.clientY
+    });
+  });
 }
 // FIM DO NPCS.JS
