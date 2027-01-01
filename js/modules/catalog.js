@@ -13,6 +13,7 @@ import {
 import { getUiIcon } from './icons.js';
 import { showToast, showModalConfirm } from './ui.js';
 import { rollMacroToChat, rollFormulaToChat } from './chat.js';
+import { computeStrictDnd5eAc } from './dnd5e.js';
 
 export const BODY_SLOTS = [
   { key: 'head',      label: 'Cabeça',       area: 'head',      accepts: ['head'] },
@@ -614,45 +615,7 @@ export function computeItemAttackStats(item, pin) {
  * Calcula a CA sugerida somando Armadura + até 1 Escudo (regra D&D 5e) + bônus de acessórios/mágicos.
  */
 export function computeEquippedAc(pin) {
-  const items = (pin.bag?.items || []).filter((it) => isItemEquipped(pin, it));
-  const dexMod = calcMod(pin.sheet?.abilities?.dex ?? 10);
-
-  let armorItem = null;
-  let bestShieldBonus = 0;
-  let otherBonusAc = 0;
-
-  items.forEach((it) => {
-    if (it.acBase > 0 && (!armorItem || it.acBase > armorItem.acBase)) {
-      armorItem = it;
-    }
-    if (it.acBonus) {
-      const val = Number(it.acBonus) || 0;
-      if (it.armorType === 'shield') {
-        if (val > bestShieldBonus) bestShieldBonus = val;
-      } else {
-        otherBonusAc += val;
-      }
-    }
-  });
-
-  let baseAc = 10 + dexMod;
-  if (armorItem) {
-    if (armorItem.armorType === 'heavy') {
-      baseAc = armorItem.acBase;
-    } else if (armorItem.armorType === 'medium') {
-      baseAc = armorItem.acBase + Math.min(2, dexMod);
-    } else {
-      baseAc = armorItem.acBase + dexMod;
-    }
-  }
-
-  const totalBonus = bestShieldBonus + otherBonusAc;
-  return {
-    total: baseAc + totalBonus,
-    hasArmorOrBonus: Boolean(armorItem || totalBonus !== 0),
-    armorName: armorItem ? armorItem.name : 'Sem armadura',
-    bonusAc: totalBonus
-  };
+  return computeStrictDnd5eAc(pin);
 }
 
 /**
