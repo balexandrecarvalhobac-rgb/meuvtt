@@ -59,6 +59,7 @@ export class BoardEngine {
     this.placementMode = null;
     this.pointerPinState = null;
     this.pointerDropState = null;
+    this.lastPinTap = { id: null, time: 0 };
 
     this.loadedImageId = null;
     this.loadedImage = null;
@@ -346,14 +347,24 @@ export class BoardEngine {
         el.classList.remove('dragging');
       }
 
-            if (pinAction && e.type === 'pointerup') {
+        if (pinAction && e.type === 'pointerup') {
         if (pinAction.moved) {
+          this.lastPinTap = { id: null, time: 0 };
           this.onPinMoved(pinAction.pin);
-        } else if (state.role !== 'gm' && pinAction.pin.type === 'npc' && pinAction.pin.roleTag !== 'player') {
-          setSelectedPin(pinAction.pin.id);
-          this.requestRender();
         } else {
-          this.onPinClick(pinAction.pin);
+          const now = performance.now();
+          const isDoubleTap =
+            this.lastPinTap.id === pinAction.pin.id &&
+            now - this.lastPinTap.time <= 380;
+
+          if (isDoubleTap) {
+            this.lastPinTap = { id: null, time: 0 };
+            this.onPinClick(pinAction.pin);
+          } else {
+            this.lastPinTap = { id: pinAction.pin.id, time: now };
+            setSelectedPin(pinAction.pin.id);
+            this.requestRender();
+          }
         }
       }
     };
