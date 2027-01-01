@@ -695,7 +695,12 @@ export function triggerEquippedItemAttack(pin, item, opts = {}) {
       formula: finalAttackFormula,
       damage: stats.damageFormula || item.damageType || ''
     },
-    { color: pin.color || '#2563eb', secret: isSecret }
+        {
+      color: pin.color || '#2563eb',
+      secret: isSecret,
+      attackerPinId: pin.id,
+      damageType: item.damageType || ''
+    }
   );
 }
 
