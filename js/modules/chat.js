@@ -837,19 +837,26 @@ function renderChatFeed() {
             } else {
               statusRow.innerHTML = '<span class="chat-dmg-status-pill is-pending">Aguardando confirmação do Mestre...</span>';
             }
-          } else if (ar.status === 'accepted') {
-            const modePart =
-              ar.appliedMode && ar.appliedMode !== 'full'
-                ? ' • ' + formatAppliedModeLabel(ar.appliedMode)
-                : '';
-            const tempPart = ar.tempAbsorbed > 0 ? ' (' + ar.tempAbsorbed + ' HP Temp.)' : '';
-            statusRow.innerHTML =
-              '<span class="chat-dmg-status-pill is-accepted">✓ Dano aplicado: −' +
-              ar.appliedDamage +
-              ' PV' +
-              modePart +
-              tempPart +
-              '</span>';
+                    } else if (ar.status === 'accepted') {
+            if (isGM) {
+              const modePart =
+                ar.appliedMode && ar.appliedMode !== 'full'
+                  ? ' • ' + formatAppliedModeLabel(ar.appliedMode)
+                  : '';
+              const tempPart = ar.tempAbsorbed > 0 ? ' (' + ar.tempAbsorbed + ' HP Temp.)' : '';
+              statusRow.innerHTML =
+                '<span class="chat-dmg-status-pill is-accepted">✓ Dano aplicado: −' +
+                ar.appliedDamage +
+                ' PV' +
+                modePart +
+                tempPart +
+                '</span>';
+            } else {
+              statusRow.innerHTML =
+                '<span class="chat-dmg-status-pill is-accepted">✓ Dano aplicado: −' +
+                ar.damageAmount +
+                ' PV</span>';
+            }
           } else if (ar.status === 'declined') {
             statusRow.innerHTML =
               '<span class="chat-dmg-status-pill is-declined">Recusado pelo Mestre (aplicar manualmente)</span>';
@@ -1387,14 +1394,20 @@ export function initChat() {
     appendEntry(entry, { broadcast: false, animate3d: entry.kind === 'roll' });
   });
 
-  window.addEventListener('vtt:chat-resolve-incoming', (ev) => {
+    window.addEventListener('vtt:chat-resolve-incoming', (ev) => {
     const d = ev.detail || {};
     const entry = chatState.entries.find((e) => e.id === d.entryId);
     if (!entry?.attackResolution) return;
     entry.attackResolution.status = d.status;
-    entry.attackResolution.appliedDamage = d.appliedDamage ?? 0;
-    entry.attackResolution.appliedMode = d.appliedMode || null;
-    entry.attackResolution.tempAbsorbed = d.tempAbsorbed || 0;
+    if (state.role === 'gm') {
+      entry.attackResolution.appliedDamage = d.appliedDamage ?? entry.attackResolution.damageAmount ?? 0;
+      entry.attackResolution.appliedMode = d.appliedMode || 'full';
+      entry.attackResolution.tempAbsorbed = d.tempAbsorbed || 0;
+    } else {
+      entry.attackResolution.appliedDamage = entry.attackResolution.damageAmount ?? 0;
+      entry.attackResolution.appliedMode = 'full';
+      entry.attackResolution.tempAbsorbed = 0;
+    }
     dismissGmDamageCard(d.entryId);
     renderChatFeed();
   });
