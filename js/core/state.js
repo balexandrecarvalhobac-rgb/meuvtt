@@ -67,6 +67,7 @@ export const state = {
   targets: {},
   inventory: [],
   customCatalog: [],
+  customSpells: [],
   catalogImages: {},
   pinCatalog: { albums: [], templates: [] },
   scenes: [],
@@ -133,6 +134,7 @@ export function hydrateProject(data) {
       : { order: [], turnIndex: 0, round: 1, started: false, turnMovement: {} };
     state.inventory = Array.isArray(data.inventory) ? data.inventory : [];
     state.customCatalog = Array.isArray(data.customCatalog) ? data.customCatalog : [];
+    state.customSpells = Array.isArray(data.customSpells) ? data.customSpells : [];
     state.catalogImages =
     data.catalogImages && typeof data.catalogImages === 'object'
       ? { ...data.catalogImages }
@@ -156,6 +158,7 @@ export function hydrateProject(data) {
     state.combat = { order: [], turnIndex: 0, round: 1, started: false, turnMovement: {} };
     state.inventory = [];
     state.customCatalog = [];
+    state.customSpells = [];
     state.catalogImages = {};
     state.targets = {};
     state.pinCatalog = { albums: [], templates: [] };
@@ -354,6 +357,7 @@ export function getSerializableProject() {
     combat: state.combat,
     inventory: state.inventory,
     customCatalog: state.customCatalog || [],
+    customSpells: state.customSpells || [],
     catalogImages: state.catalogImages || {},
     pinCatalog: state.pinCatalog || { albums: [], templates: [] },
     targets: state.targets || {},
@@ -825,6 +829,19 @@ export function removeCustomCatalogItem(itemId) {
   if (!Array.isArray(state.customCatalog)) return;
   state.customCatalog = state.customCatalog.filter((it) => it.id !== itemId);
   notify('catalog');
+}
+
+export function addCustomSpell(spell) {
+  if (!Array.isArray(state.customSpells)) state.customSpells = [];
+  state.customSpells.unshift(spell);
+  notify('spells');
+  return spell;
+}
+
+export function removeCustomSpell(spellId) {
+  if (!Array.isArray(state.customSpells)) return;
+  state.customSpells = state.customSpells.filter((sp) => sp.id !== spellId);
+  notify('spells');
 }
 export function setCatalogItemImage(itemId, mediaId) {
   if (!itemId) return;
