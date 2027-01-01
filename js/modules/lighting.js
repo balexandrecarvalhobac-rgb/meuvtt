@@ -1457,10 +1457,26 @@ export function dropLightItemToScene({ pin, sceneId, item, board = null }) {
   return created;
 }
 
+let activeDroppedLightClose = null;
+
+function getOrCreateDroppedLightPopover() {
+  let el = document.getElementById('dropped-light-popover');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'dropped-light-popover';
+    el.className = 'dropped-light-popover glass hidden';
+    el.setAttribute('aria-hidden', 'true');
+    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
 export function openDroppedLightModal({ drop, sceneId, board = null }) {
+  if (typeof activeDroppedLightClose === 'function') activeDroppedLightClose();
   const scene = getSceneById(sceneId);
-  const root = document.getElementById('modal-root');
-  if (!scene || !drop || !root) return;
+  const pop = getOrCreateDroppedLightPopover();
+  if (!scene || !drop || !pop) return;
 
   const isGM = state.role === 'gm';
   const cfg = getItemLightConfig(drop) || getItemLightConfig(drop.itemSnapshot);
@@ -1473,11 +1489,36 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
     chars[0] ||
     null;
 
-  const close = () => {
-    root.classList.add('hidden');
-    root.setAttribute('aria-hidden', 'true');
-    root.innerHTML = '';
+  const positionNearDrop = (live) => {
+    const rect = board?.canvas?.getBoundingClientRect();
+    const screenPt = board?.worldToScreen ? board.worldToScreen(live.x, live.y) : { x: 240, y: 200 };
+    const anchorX = (rect ? rect.left : 0) + screenPt.x;
+    const anchorY = (rect ? rect.top : 0) + screenPt.y;
+    const w = pop.offsetWidth || 256;
+    const h = pop.offsetHeight || 140;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, Math.round(anchorX - w / 2)));
+    let top = Math.round(anchorY - h - 22);
+    if (top < 62) top = Math.min(window.innerHeight - h - 8, Math.round(anchorY + 22));
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
   };
+
+  const onOutsideDown = (e) => {
+    if (!pop.contains(e.target)) close();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') close();
+  };
+
+  const close = () => {
+    window.removeEventListener('pointerdown', onOutsideDown);
+    window.removeEventListener('keydown', onKeyDown);
+    pop.classList.add('hidden');
+    pop.setAttribute('aria-hidden', 'true');
+    pop.innerHTML = '';
+    if (activeDroppedLightClose === close) activeDroppedLightClose = null;
+  };
+  activeDroppedLightClose = close;
 
   const render = () => {
     const live = getSceneById(sceneId)?.droppedLights?.find((d) => d.id === drop.id);
@@ -1493,8 +1534,8 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
 
     const gmPickerHtml =
       isGM && chars.length > 0
-        ? '<label class="field">' +
-            '<span>Pegar para qual personagem</span>' +
+        ? '<label class="field" style="gap:3px;">' +
+            '<span style="font-size:10.5px;">Pegar para:</span>' +
             '<select class="modal-select" id="dl-receiver-sel">' +
               chars
                 .map(
@@ -1512,61 +1553,48 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
           '</label>'
         : '';
 
-    root.innerHTML =
-      '<div class="modal-card">' +
-        '<div class="pin-viewer-header">' +
-          '<div class="pin-avatar doc-avatar" style="border-color:' + (isLit ? cfg?.color || '#f59e0b' : 'var(--border-subtle)') + ';">' +
-            '<span class="pin-avatar-svg" style="color:' + (isLit ? cfg?.color || '#fbbf24' : 'var(--text-muted)') + '">' +
-              '<svg class="ui-svg-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4-3 6.2-3 10a5 5 0 0 0 10 0c0-3.2-2.2-5.6-3.5-7-.2 1.6-1 2.7-2 3.2.2-2.1-.3-4.3-1.5-6.2z"/></svg>' +
-            '</span>' +
-          '</div>' +
-          '<div class="pin-viewer-title">' +
-            '<h3 id="dl-title"></h3>' +
-            '<div class="pin-badges">' +
-              '<span class="mini-badge">' + rangeTxt + '</span>' +
-              '<span class="mini-badge ' + (isLit ? 'badge-ally' : '') + '">' + (isLit ? 'Acesa no chão' : 'Apagada no chão') + '</span>' +
-            '</div>' +
+    pop.innerHTML =
+      '<div class="dl-pop-head">' +
+        '<div class="dl-pop-title">' +
+          '<strong id="dl-title"></strong>' +
+          '<div class="pin-badges">' +
+            '<span class="mini-badge">' + rangeTxt + '</span>' +
+            '<span class="mini-badge ' + (isLit ? 'badge-ally' : '') + '">' + (isLit ? 'Acesa' : 'Apagada') + '</span>' +
           '</div>' +
         '</div>' +
+        '<button type="button" class="mini-btn" id="dl-close" title="Fechar">✕</button>' +
+      '</div>' +
 
-        '<div class="btn-row" style="flex-wrap:wrap;">' +
-          '<button type="button" class="btn ' + (isLit ? 'btn-secondary' : 'btn-primary') + ' btn-sm" id="dl-toggle-lit">' +
-            (isLit ? 'Apagar Chama' : 'Acender no Chão') +
-          '</button>' +
-          (isCone
-            ? '<button type="button" class="btn btn-secondary btn-sm" id="dl-rotate">↻ Girar Feixe 45°</button>'
-            : '') +
-          (hasHood && isLit
-            ? '<button type="button" class="btn btn-secondary btn-sm" id="dl-hood">' + (live.hooded ? 'Levantar Capuz' : 'Baixar Capuz (1,5m)') + '</button>'
-            : '') +
-        '</div>' +
+      '<div class="dl-pop-actions">' +
+        '<button type="button" class="btn ' + (isLit ? 'btn-secondary' : 'btn-primary') + ' btn-sm" id="dl-toggle-lit">' +
+          (isLit ? 'Apagar' : 'Acender') +
+        '</button>' +
+        (isCone
+          ? '<button type="button" class="btn btn-secondary btn-sm" id="dl-rotate">↻ 45°</button>'
+          : '') +
+        (hasHood && isLit
+          ? '<button type="button" class="btn btn-secondary btn-sm" id="dl-hood">' + (live.hooded ? 'Capuz ↑' : 'Capuz ↓') + '</button>'
+          : '') +
+        '<button type="button" class="btn btn-primary btn-sm" id="dl-pickup">Pegar</button>' +
+        (isGM ? '<button type="button" class="btn btn-danger-ghost btn-sm" id="dl-delete">Excluir</button>' : '') +
+      '</div>' +
 
-        gmPickerHtml +
+      gmPickerHtml;
 
-        '<div class="modal-actions modal-actions-spread">' +
-          '<div>' +
-            (isGM ? '<button type="button" class="btn btn-danger-ghost btn-sm" id="dl-delete">Excluir</button>' : '') +
-          '</div>' +
-          '<div class="modal-actions-group">' +
-            '<button type="button" class="btn btn-secondary btn-sm" id="dl-close">Fechar</button>' +
-            '<button type="button" class="btn btn-primary btn-sm" id="dl-pickup">Pegar</button>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
+    pop.querySelector('#dl-title').textContent = live.name || 'Fonte de Luz';
+    pop.classList.remove('hidden');
+    pop.setAttribute('aria-hidden', 'false');
+    positionNearDrop(live);
 
-    root.querySelector('#dl-title').textContent = live.name || 'Fonte de Luz';
-    root.classList.remove('hidden');
-    root.setAttribute('aria-hidden', 'false');
+    pop.querySelector('#dl-close').onclick = close;
 
-    document.getElementById('dl-close').onclick = close;
-
-    document.getElementById('dl-toggle-lit').onclick = () => {
+    pop.querySelector('#dl-toggle-lit').onclick = () => {
       updateDroppedLight(sceneId, live.id, { lit: !live.lit });
       if (board) board.requestRender();
       render();
     };
 
-    const rotBtn = document.getElementById('dl-rotate');
+    const rotBtn = pop.querySelector('#dl-rotate');
     if (rotBtn) {
       rotBtn.onclick = () => {
         const cur = Number.isFinite(Number(live.angle)) ? Number(live.angle) : 90;
@@ -1575,7 +1603,7 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
       };
     }
 
-    const hoodBtn = document.getElementById('dl-hood');
+    const hoodBtn = pop.querySelector('#dl-hood');
     if (hoodBtn) {
       hoodBtn.onclick = () => {
         updateDroppedLight(sceneId, live.id, { hooded: !live.hooded });
@@ -1584,7 +1612,7 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
       };
     }
 
-    const delBtn = document.getElementById('dl-delete');
+    const delBtn = pop.querySelector('#dl-delete');
     if (delBtn) {
       delBtn.onclick = () => {
         removeDroppedLight(sceneId, live.id);
@@ -1594,9 +1622,9 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
       };
     }
 
-    document.getElementById('dl-pickup').onclick = () => {
+    pop.querySelector('#dl-pickup').onclick = () => {
       const receiverId = isGM
-        ? document.getElementById('dl-receiver-sel')?.value
+        ? pop.querySelector('#dl-receiver-sel')?.value
         : state.activePlayerPinId;
       const targetPin = (getSceneById(sceneId)?.pins || []).find((p) => p.id === receiverId);
 
@@ -1680,6 +1708,13 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
   };
 
   render();
+
+  setTimeout(() => {
+    if (activeDroppedLightClose === close) {
+      window.addEventListener('pointerdown', onOutsideDown);
+      window.addEventListener('keydown', onKeyDown);
+    }
+  }, 0);
 }
 
 // ========================================================
