@@ -442,8 +442,17 @@ function handleHostIncoming(conn, msg) {
     return;
   }
 
-  if (msg.type === 'PIN_STATS') {
+    if (msg.type === 'PIN_STATS') {
     applyRemotePinStats(msg, senderId);
+    return;
+  }
+
+  if (msg.type === 'SET_TARGET' && msg.sourceKey) {
+    if (!state.targets || typeof state.targets !== 'object') state.targets = {};
+    if (msg.target) state.targets[msg.sourceKey] = msg.target;
+    else delete state.targets[msg.sourceKey];
+    if (net.board) net.board.requestRender();
+    broadcastFromHost(msg, senderId);
     return;
   }
 
@@ -651,7 +660,20 @@ async function handleGuestIncoming(msg) {
     return;
   }
 
-    if ((msg.type === 'CHAT_MSG' || msg.type === 'CHAT_ROLL') && msg.entry) {
+      if (msg.type === 'SET_TARGET' && msg.sourceKey) {
+    if (!state.targets || typeof state.targets !== 'object') state.targets = {};
+    if (msg.target) state.targets[msg.sourceKey] = msg.target;
+    else delete state.targets[msg.sourceKey];
+    if (net.board) net.board.requestRender();
+    return;
+  }
+
+  if (msg.type === 'CHAT_RESOLVE' && msg.entryId) {
+    window.dispatchEvent(new CustomEvent('vtt:chat-resolve-incoming', { detail: msg }));
+    return;
+  }
+
+  if ((msg.type === 'CHAT_MSG' || msg.type === 'CHAT_ROLL') && msg.entry) {
     window.dispatchEvent(new CustomEvent('vtt:chat-incoming', { detail: { entry: msg.entry } }));
     return;
   }
@@ -1153,7 +1175,26 @@ export function initMultiplayer(board) {
     }
   });
 
-    window.addEventListener('vtt:chat-send', (ev) => {
+      window.addEventListener('vtt:target-changed', (ev) => {
+    if (net.status !== 'online') return;
+    const { sourceKey, target } = ev.detail || {};
+    if (!sourceKey) return;
+    const packet = { type: 'SET_TARGET', sourceKey, target: target || null };
+    if (net.mode === 'host') {
+      broadcastFromHost(packet);
+    } else if (net.mode === 'guest') {
+      safeSend(net.hostConn, packet);
+    }
+  });
+
+  window.addEventListener('vtt:chat-resolve', (ev) => {
+    if (net.status !== 'online' || net.mode !== 'host') return;
+    const d = ev.detail || {};
+    if (!d.entryId) return;
+    broadcastFromHost({ type: 'CHAT_RESOLVE', ...d });
+  });
+
+  window.addEventListener('vtt:chat-send', (ev) => {
     if (net.status !== 'online') return;
     const { kind, entry } = ev.detail || {};
     if (!entry || entry.secret) return;
