@@ -7,6 +7,9 @@
 import {
   state,
   getActiveScene,
+  getCombatTarget,
+  applyHealToPin,
+  updatePin,
   addCustomCatalogItem,
   removeCustomCatalogItem,
   setCatalogItemImage
@@ -200,7 +203,10 @@ export const DND_CATALOG_ITEMS = [
   { id: 'v_simbolo_relicario', name: 'Símbolo Sagrado: Relicário', category: 'wearable', subcat: 'Acessório', slotType: 'accessory', weight: 1, cost: '5 PO', props: 'Foco divino contendo relíquia sagrada' },
 
   // CONSUMÍVEIS & ARREMESSÁVEIS
-  { id: 'g_pocao_cura', name: 'Poção de Cura', category: 'gear', subcat: 'Consumível', slotType: 'bag', damage: '2d4+2', damageType: 'Cura', attackAbility: 'none', weight: 0.25, cost: '50 PO', props: 'Recupera 2d4+2 PV ao beber' },
+    { id: 'g_pocao_cura', name: 'Poção de Cura', category: 'gear', subcat: 'Consumível', slotType: 'bag', damage: '2d4+2', damageType: 'Cura', attackAbility: 'none', weight: 0.25, cost: '50 PO', props: 'Recupera 2d4+2 PV ao beber' },
+  { id: 'g_pocao_cura_maior', name: 'Poção de Cura Maior', category: 'gear', subcat: 'Consumível', slotType: 'bag', damage: '4d4+4', damageType: 'Cura', attackAbility: 'none', weight: 0.25, cost: '150 PO', props: 'Recupera 4d4+4 PV ao beber' },
+  { id: 'g_pocao_cura_superior', name: 'Poção de Cura Superior', category: 'gear', subcat: 'Consumível', slotType: 'bag', damage: '8d4+8', damageType: 'Cura', attackAbility: 'none', weight: 0.25, cost: '500 PO', props: 'Recupera 8d4+8 PV ao beber' },
+  { id: 'g_pocao_cura_suprema', name: 'Poção de Cura Suprema', category: 'gear', subcat: 'Consumível', slotType: 'bag', damage: '10d4+20', damageType: 'Cura', attackAbility: 'none', weight: 0.25, cost: '1.500 PO', props: 'Recupera 10d4+20 PV ao beber' },
   { id: 'g_antidoto', name: 'Antídoto (Frasco)', category: 'gear', subcat: 'Consumível', slotType: 'bag', weight: 0.1, cost: '50 PO', props: 'Vantagem em salvaguardas contra veneno por 1h' },
   { id: 'g_veneno_basico', name: 'Veneno Básico (Frasco)', category: 'gear', subcat: 'Consumível', slotType: 'bag', damage: '1d4', damageType: 'Veneno', attackAbility: 'none', weight: 0, cost: '100 PO', props: 'Aplica em 1 arma ou 3 munições • CD 10 CON ou +1d4 veneno' },
   { id: 'g_agua_benta', name: 'Água Benta (Frasco)', category: 'gear', subcat: 'Consumível', slotType: 'hand', hands: 1, damage: '2d6', damageType: 'Radiante', attackAbility: 'dex', weight: 0.5, cost: '25 PO', props: 'Arremesso (6m) contra corruptores e mortos-vivos' },
@@ -705,7 +711,147 @@ export function computeEquippedAc(pin) {
   return computeStrictDnd5eAc(pin);
 }
 
+export function isHealingConsumableItem(item) {
+  if (!item) return false;
+  const rawFormula = String(item.damage || '').trim();
+  if (!rawFormula) return false;
+  const dtype = String(item.damageType || '').toLowerCase();
+  const name = String(item.name || '').toLowerCase();
+  const catId = String(item.catalogId || item.id || '').toLowerCase();
+  if (catId.startsWith('g_pocao_cura')) return true;
+  if (/cura|vida|pv\b|hp\b/.test(dtype)) return true;
+  if ((item.subcat === 'Consumível' || item.category === 'gear') && /po[çc][ãa]o|elixir/.test(name) && /cura|vida/.test(name)) {
+    return true;
+  }
+  return false;
+}
+
+export function useHealingConsumableItem(pin, item, { sceneId = null, secret = false, onConsumed = null } = {}) {
+  if (!pin || !item) return false;
+  const rawFormula = String(item.damage || '').trim();
+  if (!rawFormula) {
+    showToast('Este item não possui fórmula de cura.', 'error');
+    return false;
+  }
+
+  const activeScene = getActiveScene();
+  const casterSceneId = sceneId || activeScene?.id || null;
+  const targetInfo = getCombatTarget();
+  const aimed =
+    targetInfo && activeScene && targetInfo.sceneId === activeScene.id && targetInfo.pin
+      ? targetInfo.pin
+      : null;
+
+  // Se estiver mirando um aliado/outro jogador, cura o alvo; se mirar inimigo ou ninguém, cura a si mesmo
+  const canHealAimed =
+    aimed &&
+    (aimed.type === 'player' ||
+      aimed.roleTag === 'player' ||
+      aimed.roleTag === 'npc' ||
+      aimed.roleTag === 'ally' ||
+      Boolean(aimed.recruited));
+
+  const targetPin = canHealAimed ? aimed : pin;
+  const targetSceneId = canHealAimed ? targetInfo.sceneId : casterSceneId;
+  const isSelf = targetPin.id === pin.id;
+  const isTempHp = /temp/i.test(String(item.damageType || '') + ' ' + String(item.props || ''));
+
+  let healAmount = 0;
+  const label =
+    item.name +
+    ' (' +
+    (isTempHp ? 'PV Temp.' : 'Cura') +
+    (isSelf ? '' : ' → ' + (targetPin.name || 'Aliado')) +
+    ')';
+
+  if (/d/i.test(rawFormula)) {
+    const rolled = rollFormulaToChat({
+      speaker: pin.name || 'Personagem',
+      color: pin.color || '#2563eb',
+      label,
+      formula: rawFormula,
+      secret: Boolean(secret)
+    });
+    if (!rolled) {
+      showToast('Fórmula de cura inválida: ' + rawFormula, 'error');
+      return false;
+    }
+    healAmount = Math.max(0, Number(rolled.total) || 0);
+  } else {
+    const numMatch = rawFormula.match(/\d+/);
+    healAmount = numMatch ? Math.max(0, Number(numMatch[0])) : 0;
+    window.dispatchEvent(
+      new CustomEvent('vtt:legacy-roll', {
+        detail: {
+          speaker: pin.name || 'Personagem',
+          color: pin.color || '#2563eb',
+          label,
+          detailText: '+' + healAmount + (isTempHp ? ' PV Temporários' : ' PV'),
+          secret: Boolean(secret)
+        }
+      })
+    );
+  }
+
+  const out = targetSceneId
+    ? applyHealToPin(targetSceneId, targetPin.id, healAmount, { isTempHp })
+    : null;
+
+  if (out) {
+    window.dispatchEvent(
+      new CustomEvent('vtt:pin-stats-changed', {
+        detail: {
+          sceneId: targetSceneId,
+          pinId: targetPin.id,
+          hp: out.newHp,
+          maxHp: out.maxHp,
+          tempHp: out.tempHp,
+          ac: out.ac
+        }
+      })
+    );
+  }
+
+  // Consome 1 unidade da mochila
+  const items = Array.isArray(pin.bag?.items) ? pin.bag.items : [];
+  const idx = items.findIndex((x) => x.id === item.id);
+  if (idx >= 0) {
+    const curQty = Math.max(1, Number(items[idx].qty) || 1);
+    if (curQty > 1) {
+      items[idx].qty = curQty - 1;
+    } else {
+      unequipItemFromBody(pin, item.id);
+      items.splice(idx, 1);
+    }
+  }
+
+  if (typeof onConsumed === 'function') {
+    onConsumed();
+  } else if (casterSceneId) {
+    updatePin(casterSceneId, pin.id, { bag: pin.bag, equipment: pin.equipment });
+    window.dispatchEvent(
+      new CustomEvent('vtt:bag-updated', { detail: { sceneId: casterSceneId, pinId: pin.id } })
+    );
+  }
+
+  const hpSummary = out
+    ? isTempHp
+      ? ' (HP Temp.: ' + out.tempHp + ')'
+      : ' (' + out.newHp + '/' + out.maxHp + ' PV)'
+    : '';
+  showToast(
+    isSelf
+      ? (pin.name || 'Personagem') + ' usou ' + item.name + ': +' + healAmount + ' PV' + hpSummary
+      : (pin.name || 'Personagem') + ' usou ' + item.name + ' em ' + (targetPin.name || 'Aliado') + ': +' + healAmount + ' PV' + hpSummary
+  );
+  return true;
+}
+
 export function triggerEquippedItemAttack(pin, item, opts = {}) {
+  if (isHealingConsumableItem(item)) {
+    useHealingConsumableItem(pin, item, { sceneId: opts.sceneId || null, secret: Boolean(opts.secret) });
+    return;
+  }
   const stats = computeItemAttackStats(item, pin);
   const loc = getItemEquippedLocationLabel(pin, item.id);
   const slotTag = loc ? ' [' + loc + ']' : ' [Equipado]';
