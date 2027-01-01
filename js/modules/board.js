@@ -22,6 +22,7 @@ import {
   drawPinMovementBadge,
   bindPinMovementRuler
 } from './movement.js';
+import { initCombatTracker } from './combat.js';
 
 export class BoardEngine {
   constructor(canvas, { onCameraChange, onCellHover, onPinClick, onPinMoved, onPlacePin } = {}) {
@@ -53,7 +54,8 @@ export class BoardEngine {
     this._setupResize();
     window.addEventListener('vtt:catalog-image-updated', () => this.requestRender());
         bindWeaponOrbInteractions(this.canvas, () => this.requestRender());
-    bindPinMovementRuler(this.canvas, () => this.requestRender());
+        bindPinMovementRuler(this.canvas, () => this.requestRender());
+    initCombatTracker(this);
   }
 
   _setupResize() {
