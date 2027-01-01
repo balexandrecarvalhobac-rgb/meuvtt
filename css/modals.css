@@ -8273,4 +8273,231 @@ body[data-role="gm"] .topbar .player-only {
     grid-template-columns: 1fr !important;
   }
 }
+/* =========================================================
+   REFORMA ENXUTA — ETAPA 2 (INVENTÁRIO, DIÁRIO, PERFIL & GRIMÓRIO)
+   ========================================================= */
+/* Corpo Humano mais baixo e aproveitado */
+.body-equip-compact .body-doll-stage {
+  min-height: 205px !important;
+  padding: 4px 0 !important;
+}
+
+.body-equip-compact .body-silhouette-svg {
+  height: 196px !important;
+}
+
+.body-equip-compact .body-slot-card {
+  padding: 4px 6px !important;
+  gap: 2px !important;
+}
+
+.body-equip-compact .bs-label {
+  font-size: 9px !important;
+}
+
+.body-equip-compact .bs-item-name {
+  font-size: 11px !important;
+}
+
+.body-equip-compact .bs-item-meta {
+  font-size: 9.5px !important;
+}
+
+.body-equip-compact .body-acc-section {
+  margin-top: 4px !important;
+  gap: 3px !important;
+}
+
+.body-equip-compact .body-ac-bar {
+  margin-top: 4px !important;
+  padding-top: 4px !important;
+  gap: 3px !important;
+}
+
+/* Mochila + Moedas acopladas */
+.bag-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bag-coins-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.bag-coins-ico {
+  color: var(--accent-bright);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.bag-coins-inline .bag-coins-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.bag-coins-inline .bag-coin-chip {
+  padding: 2px 4px !important;
+  gap: 2px !important;
+}
+
+.bag-coins-inline .bag-coin-chip span {
+  font-size: 9.5px !important;
+}
+
+.bag-coins-inline .bag-coin-input {
+  height: 22px !important;
+  padding: 0 3px !important;
+  font-size: 11px !important;
+}
+
+.bag-main-card .bag-add-row {
+  padding-top: 4px;
+  gap: 4px !important;
+}
+
+.bag-main-card .bag-item-row {
+  padding: 5px 7px !important;
+  gap: 6px !important;
+}
+
+.bag-main-card .bag-row-controls {
+  gap: 3px !important;
+}
+
+.bag-main-card .bag-use-potion-btn,
+.bag-main-card .bag-atk-btn {
+  height: 24px !important;
+  padding: 0 7px !important;
+  font-size: 10.5px !important;
+}
+
+/* Diário compacto */
+.jr-add-compact {
+  margin-top: 4px;
+  margin-bottom: 6px;
+  padding: 7px !important;
+  gap: 6px !important;
+}
+
+.jr-top-card .journal-entry-card {
+  padding: 6px 8px !important;
+  gap: 3px !important;
+}
+
+/* Pin & Perfil: Retrato + Identidade lado a lado */
+.pf-top-split {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 9px;
+  align-items: start;
+}
+
+.pf-portrait-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: stretch;
+}
+
+.pf-portrait-box {
+  width: 92px !important;
+  height: 92px !important;
+  border-radius: 10px !important;
+}
+
+.pf-portrait-btns {
+  display: flex;
+  gap: 3px;
+}
+
+.pf-portrait-btns .btn {
+  flex: 1;
+  height: 24px !important;
+  padding: 0 5px !important;
+  font-size: 10.5px !important;
+  justify-content: center;
+}
+
+.pf-portrait-btns #pf-btn-clear-dialogue {
+  flex: 0 0 26px;
+}
+
+.pf-fields-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pf-fields-col .modal-input,
+.pf-fields-col .modal-select {
+  height: 29px !important;
+  padding: 2px 7px !important;
+  font-size: 12px !important;
+}
+
+.pf-inline-meta-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.pf-color-field {
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 3px !important;
+}
+
+.pf-sprites-compact {
+  gap: 6px !important;
+}
+
+.pf-sprites-compact .sprite-preview {
+  height: 54px !important;
+}
+
+.pf-sprites-compact .sprite-actions .btn {
+  height: 22px !important;
+  padding: 0 5px !important;
+  font-size: 10px !important;
+}
+
+.pf-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+/* Grimório mais compacto dentro do pop-up */
+#pl-grim-mount .dnd-card,
+#npc-grim-mount .dnd-card {
+  padding: 6px 8px !important;
+  gap: 5px !important;
+}
+
+@media (max-width: 460px) {
+  .pf-top-split {
+    grid-template-columns: 1fr;
+  }
+  .pf-portrait-col {
+    flex-direction: row;
+    align-items: center;
+  }
+  .pf-portrait-box {
+    width: 64px !important;
+    height: 64px !important;
+  }
+  .bag-coins-inline .bag-coins-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 /* FIM DO MODALS.CSS */
