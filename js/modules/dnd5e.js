@@ -933,11 +933,11 @@ export function mountDamageAffinitiesPanel({ container, pin, onPersist }) {
     pin.damageAffinities = {};
   }
 
-  const states = [
-    ['normal', 'Normal'],
-    ['resist', 'Resist. ½'],
-    ['weak',   'Fraq. 2×'],
-    ['immune', 'Imune 0']
+    const states = [
+    ['normal', '—',  'Normal (dano padrão)'],
+    ['resist', '½',  'Resistência (metade do dano)'],
+    ['weak',   '2×', 'Fraqueza (dobro do dano)'],
+    ['immune', '0',  'Imunidade (zero de dano)']
   ];
 
   const render = () => {
@@ -963,7 +963,7 @@ export function mountDamageAffinitiesPanel({ container, pin, onPersist }) {
             const cur = map[dt.key] || 'normal';
             const btns = states
               .map(
-                ([val, lbl]) =>
+                ([val, lbl, tip]) =>
                   '<button type="button" class="aff-opt-btn aff-' +
                   val +
                   (cur === val ? ' active' : '') +
@@ -971,6 +971,8 @@ export function mountDamageAffinitiesPanel({ container, pin, onPersist }) {
                   dt.key +
                   '" data-val="' +
                   val +
+                  '" title="' +
+                  tip +
                   '">' +
                   lbl +
                   '</button>'
@@ -978,7 +980,7 @@ export function mountDamageAffinitiesPanel({ container, pin, onPersist }) {
               .join('');
 
             return (
-              '<div class="aff-row' + (cur !== 'normal' ? ' is-marked' : '') + '">' +
+              '<div class="aff-row' + (cur !== 'normal' ? ' is-marked is-aff-' + cur : '') + '">' +
                 '<span class="aff-type-name">' + dt.label + '</span>' +
                 '<div class="aff-btn-group">' + btns + '</div>' +
               '</div>'
@@ -998,21 +1000,24 @@ export function mountDamageAffinitiesPanel({ container, pin, onPersist }) {
     container.innerHTML =
       '<div class="dnd-card aff-summary-card">' +
         '<div class="dnd-card-title dnd-title-spread">' +
-          '<span>Resistências, Fraquezas & Imunidades (Só Mestre)</span>' +
-          (hasAny
-            ? '<button type="button" class="btn btn-danger-ghost btn-sm" id="aff-clear-all">Limpar tudo</button>'
-            : '') +
+          '<span>Resistências &amp; Fraquezas (Só Mestre)</span>' +
+          '<div class="aff-head-right">' +
+            '<span class="aff-legend"><strong>—</strong> Norm • <strong class="lg-r">½</strong> Res • <strong class="lg-w">2×</strong> Fraq • <strong class="lg-i">0</strong> Imune</span>' +
+            (hasAny
+              ? '<button type="button" class="btn btn-danger-ghost btn-sm aff-clear-btn" id="aff-clear-all">Limpar</button>'
+              : '') +
+          '</div>' +
         '</div>' +
-        '<p class="hint-text">' +
+        '<p class="hint-text aff-compact-hint">' +
           (hasAny
-            ? 'Configurado! Ao receber ataques com tipo de dano, o sistema já calcula automaticamente sem mostrar os botões manuais de ½ e 2×.'
-            : 'Nenhuma marcada ainda. Enquanto estiver vazio, os botões manuais de ½ (Resistência) e 2× (Fraqueza) aparecem na hora do ataque.') +
+            ? 'Automático ativo: o cálculo já é feito no ataque sem botões manuais de ½ e 2×.'
+            : 'Vazio: os botões manuais de ½ e 2× aparecem normalmente na hora do ataque.') +
         '</p>' +
         (hasAny
           ? '<div class="aff-summary-pills">' +
-              (resistList.length ? '<span class="aff-sum-pill is-resist">Resist. ½: ' + resistList.join(', ') + '</span>' : '') +
-              (weakList.length ? '<span class="aff-sum-pill is-weak">Fraq. 2×: ' + weakList.join(', ') + '</span>' : '') +
-              (immuneList.length ? '<span class="aff-sum-pill is-immune">Imune 0: ' + immuneList.join(', ') + '</span>' : '') +
+              (resistList.length ? '<span class="aff-sum-pill is-resist">½: ' + resistList.join(', ') + '</span>' : '') +
+              (weakList.length ? '<span class="aff-sum-pill is-weak">2×: ' + weakList.join(', ') + '</span>' : '') +
+              (immuneList.length ? '<span class="aff-sum-pill is-immune">0: ' + immuneList.join(', ') + '</span>' : '') +
             '</div>'
           : '') +
       '</div>' +
