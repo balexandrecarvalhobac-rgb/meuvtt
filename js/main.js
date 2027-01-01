@@ -25,8 +25,9 @@ import { openPinViewer, openPinEditor } from './modules/pins.js';
 import { openNpcViewer, openNpcEditor } from './modules/npcs.js';
 import { openDocumentViewer, openDocumentEditor } from './modules/documents.js';
 import { openPlayerHub, openPlayerEditor, openPlayerJoinModal } from './modules/players.js';
-import { inimport { initDashboard, openDashboard } from './modules/dashboard.js';
+import { initDashboard, openDashboard } from './modules/dashboard.js';
 import { handleCatalogPlacement } from './modules/pinCatalog.js';
+
 let saveTimer = null;
 
 function scheduleAutoSave() {
@@ -43,7 +44,7 @@ async function bootstrap() {
   const hudZoom = document.getElementById('hud-zoom');
   const hudCoords = document.getElementById('hud-cell-coords');
 
-    let ui = null;
+  let ui = null;
 
   const board = new BoardEngine(canvas, {
     onCameraChange: (cam) => {
@@ -54,7 +55,7 @@ async function bootstrap() {
         ? `Célula: Col ${cell.col}, Lin ${cell.row}`
         : 'Célula: —';
     },
-      onPlacePin: (mode, worldPos) => {
+    onPlacePin: (mode, worldPos) => {
       if (ui) ui.syncPlacementUI(null);
       if (handleCatalogPlacement(mode, worldPos, board)) return;
       const scene = getActiveScene();
@@ -83,7 +84,7 @@ async function bootstrap() {
           openPinViewer({ pin, sceneId: scene.id, board });
         }
       };
-            if (state.role === 'gm') {
+      if (state.role === 'gm') {
         if (state.selectedPinId === pin.id) {
           openByType();
         } else {
