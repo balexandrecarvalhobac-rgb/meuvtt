@@ -63,6 +63,42 @@ const TOKEN_SIZE_MULT = {
   gargantuan: 4
 };
 
+export const DND_LIGHT_PRESETS = [
+  { id: 'none',     label: 'Não emite luz',                           bright: 0,   dim: 0,   shape: 'circle', angle: 360, color: '#ffa940', flicker: false },
+  { id: 'candle',   label: 'Vela (1,5m plena + 1,5m penumbra)',       bright: 1.5, dim: 1.5, shape: 'circle', angle: 360, color: '#ffca7a', flicker: true },
+  { id: 'lamp',     label: 'Lâmpada de Óleo (4,5m + 9m)',             bright: 4.5, dim: 9,   shape: 'circle', angle: 360, color: '#ffbd59', flicker: true },
+  { id: 'torch',    label: 'Tocha / Magia Luz (6m + 6m)',             bright: 6,   dim: 6,   shape: 'circle', angle: 360, color: '#ffa940', flicker: true },
+  { id: 'hooded',   label: 'Lanterna com Capuz (9m + 9m)',            bright: 9,   dim: 9,   shape: 'circle', angle: 360, color: '#ffd166', flicker: false, hoodedDim: 1.5 },
+  { id: 'bullseye', label: 'Lanterna Furta-Fogo (Cone 18m + 18m)',    bright: 18,  dim: 18,  shape: 'cone',   angle: 60,  color: '#ffe08a', flicker: false },
+  { id: 'daylight', label: 'Magia Luz do Dia (18m + 18m)',            bright: 18,  dim: 18,  shape: 'circle', angle: 360, color: '#fff4c2', flicker: false },
+  { id: 'custom',   label: 'Personalizado (manual)',                  bright: 6,   dim: 6,   shape: 'circle', angle: 360, color: '#38bdf8', flicker: false }
+];
+
+export function normalizeLightConfig(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const bright = Math.max(0, Number(raw.bright) || 0);
+  const dim = Math.max(0, Number(raw.dim) || 0);
+  if (bright <= 0 && dim <= 0) return null;
+  const shape = raw.shape === 'cone' ? 'cone' : 'circle';
+  return {
+    bright,
+    dim,
+    shape,
+    angle: shape === 'cone' ? Math.max(15, Math.min(180, Number(raw.angle) || 60)) : 360,
+    color: typeof raw.color === 'string' && raw.color.trim() ? raw.color.trim() : '#ffa940',
+    flicker: Boolean(raw.flicker),
+    ...(Number(raw.hoodedDim) > 0 ? { hoodedDim: Number(raw.hoodedDim) } : {})
+  };
+}
+
+export function formatLightLabel(light) {
+  const cfg = normalizeLightConfig(light);
+  if (!cfg) return '';
+  const fmt = (n) => String(n).replace('.', ',');
+  const prefix = cfg.shape === 'cone' ? 'Cone' : 'Luz';
+  return prefix + ' ' + fmt(cfg.bright) + 'm+' + fmt(cfg.dim) + 'm';
+}
+
 /**
  * Catálogo Completo D&D 5e (2014) — Livro do Jogador / SRD.
  */
@@ -208,9 +244,9 @@ export const DND_CATALOG_ITEMS = [
   { id: 'g_giz', name: 'Giz (1 pedaço)', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 0, cost: '1 PC', props: 'Marcar caminhos em masmorras' },
   { id: 'g_grimorio', name: 'Grimório', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 1.5, cost: '50 PO', props: '100 páginas em branco para magias de Mago' },
   { id: 'g_kit_refeicao', name: 'Kit de Refeição', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 0.5, cost: '2 PP', props: 'Caneca, talheres, frigideira e prato' },
-  { id: 'g_lampada', name: 'Lâmpada de Óleo', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 1, weight: 0.5, cost: '5 PP', props: 'Luz plena 4,5m + penumbra 9m por 6h (1 mão)' },
-  { id: 'g_lanterna_capuz', name: 'Lanterna com Capuz', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 1, weight: 1, cost: '5 PO', props: 'Luz plena 9m + penumbra 9m por 6h (1 mão)' },
-  { id: 'g_lanterna_furta', name: 'Lanterna Furta-Fogo', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 1, weight: 1, cost: '10 PO', props: 'Cone de 18m de luz plena por 6h (1 mão)' },
+    { id: 'g_lampada', name: 'Lâmpada de Óleo', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 1, weight: 0.5, cost: '5 PP', light: { bright: 4.5, dim: 9, shape: 'circle', color: '#ffbd59', flicker: true }, props: 'Luz plena 4,5m + penumbra 9m por 6h (1 mão)' },
+  { id: 'g_lanterna_capuz', name: 'Lanterna com Capuz', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 1, weight: 1, cost: '5 PO', light: { bright: 9, dim: 9, shape: 'circle', color: '#ffd166', flicker: false, hoodedDim: 1.5 }, props: 'Luz plena 9m + penumbra 9m por 6h (1 mão)' },
+  { id: 'g_lanterna_furta', name: 'Lanterna Furta-Fogo', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 1, weight: 1, cost: '10 PO', light: { bright: 18, dim: 18, shape: 'cone', angle: 60, color: '#ffe08a', flicker: false }, props: 'Cone 60°: 18m luz plena + 18m penumbra por 6h (1 mão)' },
   { id: 'g_lente_aumento', name: 'Lente de Aumento', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 0, cost: '100 PO', props: 'Vantagem em Investigação para detalhes minúsculos' },
   { id: 'g_livro', name: 'Livro', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 2.5, cost: '25 PO', props: 'Tratado, diário ou tomo de conhecimento' },
   { id: 'g_luneta', name: 'Luneta', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 0.5, cost: '1.000 PO', props: 'Amplia objetos distantes em 2x' },
@@ -230,9 +266,9 @@ export const DND_CATALOG_ITEMS = [
   { id: 'g_saco_dormir', name: 'Saco de Dormir', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 3.5, cost: '1 PO', props: 'Essencial para descanso longo ao ar livre' },
   { id: 'g_sino', name: 'Sino', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 0, cost: '1 PO', props: 'Alarme improvisado em acampamento' },
   { id: 'g_tenda', name: 'Tenda (2 pessoas)', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 10, cost: '2 PO', props: 'Abrigo portátil de lona' },
-  { id: 'g_tocha', name: 'Tocha', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 1, damage: '1', damageType: 'Fogo', attackAbility: 'str', weight: 0.5, cost: '1 PC', props: 'Luz plena 6m + penumbra 6m por 1h (1 mão)' },
+    { id: 'g_tocha', name: 'Tocha', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 1, damage: '1', damageType: 'Fogo', attackAbility: 'str', weight: 0.5, cost: '1 PC', light: { bright: 6, dim: 6, shape: 'circle', color: '#ffa940', flicker: true }, props: 'Luz plena 6m + penumbra 6m por 1h (1 mão)' },
   { id: 'g_vara_3m', name: 'Vara de Madeira (3 metros)', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 2, weight: 3.5, cost: '5 PC', props: 'Testar armadilhas e pisos à distância (2 mãos)' },
-  { id: 'g_vela', name: 'Velas (5 unidades)', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 0, cost: '5 PC', props: 'Luz plena 1,5m + penumbra 1,5m por 1h cada' },
+  { id: 'g_vela', name: 'Velas (5 unidades)', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 0, cost: '5 PC', light: { bright: 1.5, dim: 1.5, shape: 'circle', color: '#ffca7a', flicker: true }, props: 'Luz plena 1,5m + penumbra 1,5m por 1h cada' },
 
   // KITS, FERRAMENTAS & INSTRUMENTOS
   { id: 't_curandeiro', name: 'Kit de Curandeiro', category: 'gear', subcat: 'Kit / Ferramenta', slotType: 'bag', weight: 1.5, cost: '5 PO', props: '10 usos • Estabiliza criatura com 0 PV sem teste' },
@@ -342,6 +378,26 @@ export function getCatalogItemImageId(item) {
   return item.imageId || null;
 }
 
+/**
+ * Resolve a configuração de luz de um item (direto no item ou buscando no catálogo oficial/criado).
+ * Garante que tochas e lanternas de saves antigos emitam luz automaticamente.
+ */
+export function getItemLightConfig(item) {
+  if (!item) return null;
+  const direct = normalizeLightConfig(item.light);
+  if (direct) return direct;
+  const lookupKey = item.catalogId || item.id;
+  if (!lookupKey) return null;
+  const base =
+    DND_CATALOG_ITEMS.find((it) => it.id === lookupKey) ||
+    getCustomCatalogItems().find((it) => it.id === lookupKey);
+  return base ? normalizeLightConfig(base.light) : null;
+}
+
+export function isLightEmittingItem(item) {
+  return Boolean(getItemLightConfig(item));
+}
+
 export function ensureEquipmentMap(pin) {
   if (!pin.equipment || typeof pin.equipment !== 'object') {
     pin.equipment = { ...DEFAULT_EQUIPMENT_MAP };
@@ -433,6 +489,7 @@ function isTokenOrbWeapon(item) {
 export function createBagItemFromCatalog(catItem) {
   const slotType = catItem.slotType || 'bag';
   const hands = slotType === 'hand' ? getItemHands(catItem) : 0;
+  const lightCfg = getItemLightConfig(catItem);
   return {
     id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
     catalogId: catItem.id || null,
@@ -455,6 +512,9 @@ export function createBagItemFromCatalog(catItem) {
     acBonus: catItem.acBonus ? Number(catItem.acBonus) : 0,
     armorType: catItem.armorType || '',
     props: catItem.props || '',
+    light: lightCfg,
+    lit: false,
+    hooded: false,
     equipped: false,
     isCustom: Boolean(catItem.isCustom)
   };
@@ -1520,6 +1580,36 @@ export function openCatalogModal({
           '</label>' +
         '</div>' +
 
+                '<div class="cat-light-box">' +
+          '<label class="field">' +
+            '<span>Emissão de Luz (opcional — presets oficiais D&amp;D 5e ou manual)</span>' +
+            '<select class="modal-select" id="cc-light-preset">' +
+              DND_LIGHT_PRESETS.map((p) => '<option value="' + p.id + '">' + p.label + '</option>').join('') +
+            '</select>' +
+          '</label>' +
+          '<div class="cat-light-grid hidden" id="cc-light-custom-row">' +
+            '<label class="field">' +
+              '<span>Luz Plena (m)</span>' +
+              '<input class="modal-input" id="cc-light-bright" type="number" min="0" max="60" step="0.5" value="0" />' +
+            '</label>' +
+            '<label class="field">' +
+              '<span>Penumbra + (m)</span>' +
+              '<input class="modal-input" id="cc-light-dim" type="number" min="0" max="60" step="0.5" value="0" />' +
+            '</label>' +
+            '<label class="field">' +
+              '<span>Formato</span>' +
+              '<select class="modal-select" id="cc-light-shape">' +
+                '<option value="circle">Círculo 360°</option>' +
+                '<option value="cone">Cone 60°</option>' +
+              '</select>' +
+            '</label>' +
+            '<label class="field">' +
+              '<span>Cor da Luz</span>' +
+              '<input type="color" id="cc-light-color" value="#ffa940" style="width:100%;height:28px;border:none;background:transparent;cursor:pointer;" />' +
+            '</label>' +
+          '</div>' +
+        '</div>' +
+
         '<div class="btn-row" style="justify-content:flex-end;">' +
           '<button type="button" class="btn btn-primary btn-sm" id="cc-btn-save">' + getUiIcon('plus', 13) + '<span>Salvar em Itens Criados</span></button>' +
         '</div>' +
@@ -1594,8 +1684,36 @@ export function openCatalogModal({
       }
       syncHandsVisibility();
     };
-    slotSel.onchange = syncHandsVisibility;
+        slotSel.onchange = syncHandsVisibility;
     syncHandsVisibility();
+
+    const lightPresetSel = document.getElementById('cc-light-preset');
+    const lightCustomRow = document.getElementById('cc-light-custom-row');
+    const lightBrightInp = document.getElementById('cc-light-bright');
+    const lightDimInp = document.getElementById('cc-light-dim');
+    const lightShapeSel = document.getElementById('cc-light-shape');
+    const lightColorInp = document.getElementById('cc-light-color');
+
+    const applyLightPreset = () => {
+      const preset = DND_LIGHT_PRESETS.find((p) => p.id === lightPresetSel.value) || DND_LIGHT_PRESETS[0];
+      if (preset.id === 'none') {
+        lightCustomRow.classList.add('hidden');
+        lightBrightInp.value = '0';
+        lightDimInp.value = '0';
+        return;
+      }
+      lightCustomRow.classList.remove('hidden');
+      lightBrightInp.value = String(preset.bright);
+      lightDimInp.value = String(preset.dim);
+      lightShapeSel.value = preset.shape;
+      lightColorInp.value = preset.color;
+    };
+    lightPresetSel.onchange = applyLightPreset;
+    [lightBrightInp, lightDimInp, lightShapeSel].forEach((el) => {
+      el.oninput = () => {
+        if (lightPresetSel.value !== 'none') lightPresetSel.value = 'custom';
+      };
+    });
 
     document.getElementById('cc-btn-save').onclick = () => {
       const name = document.getElementById('cc-name').value.trim();
@@ -1609,6 +1727,20 @@ export function openCatalogModal({
       const hands = slotType === 'hand' ? Number(handsSel.value) || 1 : 0;
       const acNum = Math.max(0, Number(acInp.value) || 0);
       const isArmorBase = category === 'armor' && slotType === 'body' && acNum >= 10;
+
+      const selectedPreset = DND_LIGHT_PRESETS.find((p) => p.id === lightPresetSel.value);
+      const lightCfg =
+        lightPresetSel.value === 'none'
+          ? null
+          : normalizeLightConfig({
+              bright: Number(lightBrightInp.value) || 0,
+              dim: Number(lightDimInp.value) || 0,
+              shape: lightShapeSel.value,
+              angle: lightShapeSel.value === 'cone' ? 60 : 360,
+              color: lightColorInp.value || '#ffa940',
+              flicker: Boolean(selectedPreset?.flicker),
+              hoodedDim: selectedPreset?.hoodedDim || 0
+            });
 
       const created = {
         id: 'custom_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
@@ -1628,6 +1760,7 @@ export function openCatalogModal({
         weight: Math.max(0, Number(document.getElementById('cc-weight').value) || 0),
         cost: document.getElementById('cc-cost').value.trim() || '—',
         props: document.getElementById('cc-props').value.trim(),
+        light: lightCfg,
         isCustom: true
       };
 
@@ -1691,6 +1824,8 @@ export function openCatalogModal({
       }
       if (it.acBase) statsBadges.push({ text: 'CA ' + it.acBase, kind: 'stat' });
       if (it.acBonus) statsBadges.push({ text: '+' + it.acBonus + ' CA', kind: 'stat' });
+      const itemLight = getItemLightConfig(it);
+      if (itemLight) statsBadges.push({ text: formatLightLabel(itemLight), kind: 'light' });
       if (it.weight > 0) statsBadges.push({ text: String(it.weight).replace('.', ',') + ' kg', kind: 'muted' });
       if (it.cost && it.cost !== '—') statsBadges.push({ text: it.cost, kind: 'muted' });
 
@@ -1765,9 +1900,17 @@ export function openCatalogModal({
       nameEl.title = it.name + (it.subcat ? ' • ' + it.subcat : '');
 
       const statsEl = card.querySelector('.catalog-item-stats');
-      statsBadges.forEach((b) => {
+        statsBadges.forEach((b) => {
         const sp = document.createElement('span');
-        sp.className = 'cat-stat-pill' + (b.kind === 'twohand' ? ' pill-2h' : b.kind === 'slot' ? ' pill-slot' : '');
+        sp.className =
+          'cat-stat-pill' +
+          (b.kind === 'twohand'
+            ? ' pill-2h'
+            : b.kind === 'slot'
+            ? ' pill-slot'
+            : b.kind === 'light'
+            ? ' pill-light'
+            : '');
         sp.textContent = b.text;
         statsEl.appendChild(sp);
       });
