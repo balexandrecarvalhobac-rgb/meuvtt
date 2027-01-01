@@ -10,7 +10,9 @@ export function createDefaultLighting() {
   return {
     mode: 'normal', // 'normal' | 'dark' | 'pitch'
     scope: 'full',  // 'full' | 'partial'
-    zones: []       // [{ id, name, type: 'rect' | 'poly', x, y, w, h, points }]
+    zones: [],      // [{ id, name, type: 'rect' | 'poly', x, y, w, h, points }]
+    walls: [],      // [{ id, type: 'wall'|'door'|'window', x1, y1, x2, y2, open, locked }]
+    blockMovement: true
   };
 }
 
@@ -20,7 +22,9 @@ export function normalizeSceneLighting(raw) {
   const mode = raw.mode === 'dark' || raw.mode === 'pitch' ? raw.mode : 'normal';
   const scope = raw.scope === 'partial' ? 'partial' : 'full';
   const zones = Array.isArray(raw.zones) ? raw.zones : [];
-  return { mode, scope, zones };
+  const walls = Array.isArray(raw.walls) ? raw.walls : [];
+  const blockMovement = raw.blockMovement !== false;
+  return { mode, scope, zones, walls, blockMovement };
 }
 
 export function createDefaultScene(name = 'Mapa Principal', parentId = null, parentPinId = null) {
@@ -241,6 +245,64 @@ export function clearActiveLightingZones() {
   if (!scene) return;
   scene.lighting = normalizeSceneLighting(scene.lighting);
   scene.lighting.zones = [];
+  notify('lightingUpdate');
+}
+
+export function addActiveLightingWall(wall) {
+  const scene = getActiveScene();
+  if (!scene || !wall) return null;
+  scene.lighting = normalizeSceneLighting(scene.lighting);
+  const type = wall.type === 'door' || wall.type === 'window' ? wall.type : 'wall';
+  const entry = {
+    id: wall.id || `lw_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    type,
+    x1: Math.round(Number(wall.x1) || 0),
+    y1: Math.round(Number(wall.y1) || 0),
+    x2: Math.round(Number(wall.x2) || 0),
+    y2: Math.round(Number(wall.y2) || 0),
+    open: Boolean(wall.open),
+    locked: Boolean(wall.locked)
+  };
+  scene.lighting.walls.push(entry);
+  notify('lightingUpdate');
+  return entry;
+}
+
+export function setActiveLightingWalls(walls) {
+  const scene = getActiveScene();
+  if (!scene || !Array.isArray(walls)) return;
+  scene.lighting = normalizeSceneLighting(scene.lighting);
+  scene.lighting.walls = walls;
+  notify('lightingUpdate');
+}
+
+export function updateActiveLightingWall(wallId, patch) {
+  const scene = getActiveScene();
+  if (!scene) return null;
+  scene.lighting = normalizeSceneLighting(scene.lighting);
+  const found = scene.lighting.walls.find((w) => w.id === wallId);
+  if (!found) return null;
+  Object.assign(found, patch);
+  notify('lightingUpdate');
+  return found;
+}
+
+export function removeActiveLightingWall(wallId) {
+  const scene = getActiveScene();
+  if (!scene) return;
+  scene.lighting = normalizeSceneLighting(scene.lighting);
+  const prev = scene.lighting.walls.length;
+  scene.lighting.walls = scene.lighting.walls.filter((w) => w.id !== wallId);
+  if (scene.lighting.walls.length !== prev) {
+    notify('lightingUpdate');
+  }
+}
+
+export function clearActiveLightingWalls() {
+  const scene = getActiveScene();
+  if (!scene) return;
+  scene.lighting = normalizeSceneLighting(scene.lighting);
+  scene.lighting.walls = [];
   notify('lightingUpdate');
 }
 
