@@ -5768,4 +5768,105 @@ body[data-role="gm"] .topbar .player-only {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   }
 }
+/* =========================================================
+   RESISTÊNCIAS & FRAQUEZAS COMPACTAS EM 2 COLUNAS
+   ========================================================= */
+.aff-summary-card,
+.aff-group-card {
+  gap: 5px !important;
+  padding: 7px 8px !important;
+}
+
+.aff-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.aff-legend {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
+}
+
+.aff-legend .lg-r { color: #38bdf8; }
+.aff-legend .lg-w { color: #ef4444; }
+.aff-legend .lg-i { color: #a855f7; }
+
+.aff-clear-btn {
+  padding: 2px 6px !important;
+  font-size: 10px !important;
+}
+
+.aff-compact-hint {
+  margin: 0 !important;
+  font-size: 10.5px !important;
+  line-height: 1.25 !important;
+}
+
+.aff-summary-pills {
+  gap: 4px !important;
+}
+
+.aff-sum-pill {
+  font-size: 10px !important;
+  padding: 2px 7px !important;
+}
+
+.aff-rows-list {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+}
+
+.aff-row {
+  padding: 4px 6px !important;
+  gap: 5px !important;
+  border-radius: 7px !important;
+}
+
+.aff-row.is-aff-resist {
+  border-color: rgba(56, 189, 248, 0.5) !important;
+}
+
+.aff-row.is-aff-weak {
+  border-color: rgba(239, 68, 68, 0.5) !important;
+}
+
+.aff-row.is-aff-immune {
+  border-color: rgba(168, 85, 247, 0.5) !important;
+}
+
+.aff-type-name {
+  font-size: 11px !important;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aff-btn-group {
+  gap: 2px !important;
+  flex-wrap: nowrap !important;
+  flex-shrink: 0;
+}
+
+.aff-opt-btn {
+  width: 24px !important;
+  height: 22px !important;
+  padding: 0 !important;
+  font-size: 10px !important;
+  border-radius: 5px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 460px) {
+  .aff-rows-list {
+    grid-template-columns: 1fr !important;
+  }
+}
 /* FIM DO MODALS.CSS */
