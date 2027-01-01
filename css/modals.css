@@ -7587,4 +7587,36 @@ body[data-role="gm"] .topbar .player-only {
     grid-template-columns: 1fr;
   }
 }
+/* =========================================================
+   BARRA DE DESCANSO CURTO / LONGO NA FICHA 5e
+   ========================================================= */
+.dnd-rest-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dnd-rest-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.dnd-rest-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dnd-rest-btns .btn {
+  padding: 4px 10px !important;
+  font-size: 11px !important;
+  height: 26px;
+}
 /* FIM DO MODALS.CSS */
