@@ -23,6 +23,14 @@ import {
   bindPinMovementRuler
 } from './movement.js';
 import { initCombatTracker } from './combat.js';
+import {
+  drawSceneLighting,
+  hasAnimatedLights,
+  isPointVisibleToPlayer,
+  handleLightingPointerDown,
+  handleLightingPointerMove,
+  handleLightingPointerUp
+} from './lighting.js';
 
 export class BoardEngine {
   constructor(canvas, { onCameraChange, onCellHover, onPinClick, onPinMoved, onPlacePin } = {}) {
@@ -107,6 +115,11 @@ export class BoardEngine {
       const pos = this._getLocalPos(e);
       const scene = getActiveScene();
 
+            // Modo de desenho de área escura parcial (Mestre)
+      if (scene && handleLightingPointerDown(e, this.screenToWorld(pos.x, pos.y), this)) {
+        return;
+      }
+
       // Modo de posicionar novo Pin Local
       if (this.placementMode && scene) {
         const world = this.screenToWorld(pos.x, pos.y);
@@ -128,7 +141,10 @@ export class BoardEngine {
         const hitNpc = hitTestNpcPin(world.x, world.y, scene);
         const hitDoc = hitNpc ? null : hitTestDocumentPin(world.x, world.y, scene, this.camera.zoom);
         const hitLocal = (hitNpc || hitDoc) ? null : hitTestPin(world.x, world.y, scene.pins, scene.grid);
-        const hit = hitNpc || hitDoc || hitLocal;
+                let hit = hitNpc || hitDoc || hitLocal;
+        if (hit && state.role !== 'gm' && !isOwnPlayerPin(hit) && !isPointVisibleToPlayer(hit.x, hit.y, scene)) {
+          hit = null;
+        }
 
         if (hit) {
           this.pointerPinState = {
@@ -159,10 +175,14 @@ export class BoardEngine {
       this._updateHover(pos);
     });
 
-    el.addEventListener('pointermove', (e) => {
+        el.addEventListener('pointermove', (e) => {
       const pos = this._getLocalPos(e);
 
-            // Arraste exclusivo de PIN (Mestre move todos; Jogador move pins da categoria Jogador)
+      if (handleLightingPointerMove(e, this.screenToWorld(pos.x, pos.y), this)) {
+        return;
+      }
+
+      // Arraste exclusivo de PIN (Mestre move todos; Jogador move pins da categoria Jogador)
       if (this.pointerPinState && this.pointerPinState.pointerId === e.pointerId) {
         const pin = this.pointerPinState.pin;
         const canDrag = state.role === 'gm' || isOwnPlayerPin(pin);
@@ -225,6 +245,11 @@ export class BoardEngine {
     });
 
     const releasePointer = (e) => {
+      const relPos = this._getLocalPos(e);
+      if (handleLightingPointerUp(e, this.screenToWorld(relPos.x, relPos.y), this)) {
+        return;
+      }
+
       const pinAction =
         this.pointerPinState && this.pointerPinState.pointerId === e.pointerId
           ? this.pointerPinState
@@ -460,11 +485,14 @@ export class BoardEngine {
     drawPinMovementBadge(ctx, scene, this.camera.zoom);
     ctx.restore();
 
+        // 8. Camada de Iluminação, Escuridão (Normal / Escuro Total / Breu) e Visão no Escuro
+    drawSceneLighting(ctx, this, scene, now);
+
     // Sincroniza barra flutuante do Mestre acima do pin selecionado
     syncGmPinFloatBar(this);
 
-    // Loop suave se houver pins animados ou aliados seguindo
-    if (hasAnimatedPins(scene) || followersMoving || hasActiveFollowers(scene)) {
+    // Loop suave se houver pins animados, aliados seguindo ou chamas tremulando
+    if (hasAnimatedPins(scene) || followersMoving || hasActiveFollowers(scene) || hasAnimatedLights(scene)) {
       this.requestRender();
     }
   }
