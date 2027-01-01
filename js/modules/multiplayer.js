@@ -281,7 +281,8 @@ function scheduleGuestSync(reason) {
         bag: p.bag,
         equipment: p.equipment || null,
         journal: p.journal,
-        macros: p.macros
+        macros: p.macros,
+        accessPin: p.accessPin || ''
       }));
 
     const recruits = (scene.pins || [])
@@ -568,6 +569,7 @@ function handleHostIncoming(conn, msg) {
             equipment: pData.equipment || null,
             journal: Array.isArray(pData.journal) ? pData.journal : [],
             macros: Array.isArray(pData.macros) ? pData.macros : [],
+            accessPin: String(pData.accessPin || '').trim(),
             hidden: false
           };
           sc.pins.push(target);
@@ -591,6 +593,9 @@ function handleHostIncoming(conn, msg) {
           if (pData.equipment) target.equipment = pData.equipment;
           if (pData.journal) target.journal = pData.journal;
           if (pData.macros) target.macros = pData.macros;
+          if (pData.accessPin !== undefined) {
+            target.accessPin = String(pData.accessPin || '').trim();
+          }
         }
 
         if (target.dialogueImageId) checkMediaIds.add(target.dialogueImageId);
