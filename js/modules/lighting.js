@@ -269,7 +269,7 @@ function isPointInsideLightSource(wx, wy, src, cell) {
 export function isPointVisibleToPlayer(worldX, worldY, scene) {
   if (state.role === 'gm') return true;
   const lighting = normalizeSceneLighting(scene?.lighting);
-  if (lighting.mode !== 'pitch') return true;
+  if (lighting.mode === 'normal') return true;
 
   if (lighting.scope === 'partial') {
     if (!isPointInAnyLightingZone(worldX, worldY, lighting.zones)) return true;
@@ -281,9 +281,12 @@ export function isPointVisibleToPlayer(worldX, worldY, scene) {
     if (isPointInsideLightSource(worldX, worldY, src, cell)) return true;
   }
 
-  const dvs = collectDarkvisionSources(scene, 'player');
-  for (const dv of dvs) {
-    if (Math.hypot(worldX - dv.x, worldY - dv.y) <= dv.radiusPx) return true;
+  // No Escuro Total a Visão no Escuro funciona; no Breu ela é bloqueada
+  if (lighting.mode !== 'pitch') {
+    const dvs = collectDarkvisionSources(scene, 'player');
+    for (const dv of dvs) {
+      if (Math.hypot(worldX - dv.x, worldY - dv.y) <= dv.radiusPx) return true;
+    }
   }
 
   return false;
@@ -344,7 +347,7 @@ export function drawPlayerAwareGrid(ctx, scene, drawFn) {
 
   const { cell } = getPxPerMeter(scene);
   const lights = collectSceneLightSources(scene, effectiveRole);
-  const dvs = collectDarkvisionSources(scene, effectiveRole);
+  const dvs = lighting.mode === 'pitch' ? [] : collectDarkvisionSources(scene, effectiveRole);
   const hasAnyLit = lights.length > 0 || dvs.length > 0;
 
   if (lighting.scope === 'full') {
@@ -396,8 +399,12 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     lighting.mode !== 'normal' &&
     (lighting.scope === 'full' || lighting.zones.length > 0);
 
-  const lights = hasDarkness ? collectSceneLightSources(scene, effectiveRole) : [];
-  const dvs = hasDarkness ? collectDarkvisionSources(scene, effectiveRole) : [];
+    const lights = hasDarkness ? collectSceneLightSources(scene, effectiveRole) : [];
+  // No Escuro Total a Visão no Escuro funciona; no Breu ela é bloqueada
+  const dvs =
+    hasDarkness && lighting.mode !== 'pitch'
+      ? collectDarkvisionSources(scene, effectiveRole)
+      : [];
 
   // 1. Camada de Escuridão com recortes de luz (Offscreen Canvas)
   if (hasDarkness) {
@@ -416,9 +423,9 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
       OFFSCREEN_SCALE * board.camera.y
     );
 
-    // Restringe a escuridão aos limites do mapa
+    // Restringe a escuridão aos limites do mapa (com folga de 2px contra borda clara)
     octx.beginPath();
-    octx.rect(0, 0, scene.width, scene.height);
+    octx.rect(-2, -2, scene.width + 4, scene.height + 4);
     octx.clip();
 
     // Se for Mapa Parcial, aplica a escuridão SOMENTE dentro das zonas desenhadas
@@ -428,22 +435,22 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
       octx.clip();
     }
 
-    // Densidade da escuridão por modo e visão
+    // Densidade da escuridão: 100% opaca para o jogador (nada vaza fora da luz)
     let darkFill;
     if (lighting.mode === 'pitch') {
-      darkFill = isGmView ? 'rgba(4, 7, 16, 0.52)' : 'rgba(2, 4, 10, 1)';
+      darkFill = isGmView ? 'rgba(2, 4, 12, 0.56)' : 'rgba(0, 0, 0, 1)';
     } else {
-      darkFill = isGmView ? 'rgba(6, 11, 24, 0.34)' : 'rgba(4, 7, 16, 0.90)';
+      darkFill = isGmView ? 'rgba(6, 11, 24, 0.36)' : 'rgba(2, 4, 10, 1)';
     }
 
     octx.fillStyle = darkFill;
-    octx.fillRect(0, 0, scene.width, scene.height);
+    octx.fillRect(-2, -2, scene.width + 4, scene.height + 4);
 
     // Recortes de Visão no Escuro e Fontes de Luz
     octx.globalCompositeOperation = 'destination-out';
 
-    // 1A. Visão no Escuro (revela o breu como penumbra acinzentada)
-    const dvCut = lighting.mode === 'pitch' ? (isGmView ? 0.65 : 0.75) : 0.68;
+    // 1A. Visão no Escuro (funciona no Escuro Total, revelando em penumbra acinzentada)
+    const dvCut = isGmView ? 0.65 : 0.74;
     for (const dv of dvs) {
       cutRadialLight(octx, dv.x, dv.y, dv.radiusPx, 0.76, dvCut, dvCut * 0.48);
       octx.beginPath();
@@ -451,12 +458,12 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
       octx.fill();
     }
 
-    // 1B. Micro-halo de segurança no próprio personagem no Breu (para nunca perder o token)
-    if (lighting.mode === 'pitch' && !isGmView) {
+    // 1B. Micro-halo de segurança no próprio personagem (para nunca perder o token no escuro)
+    if (!isGmView) {
       const selfViewers = getDarkvisionViewerPins(scene, effectiveRole);
-      const haloR = cell * 0.72;
+      const haloR = cell * 0.65;
       for (const p of selfViewers) {
-        cutRadialLight(octx, p.x, p.y, haloR, 0.42, 0.58, 0.25);
+        cutRadialLight(octx, p.x, p.y, haloR, 0.4, 0.55, 0.22);
         octx.beginPath();
         octx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
         octx.fill();
