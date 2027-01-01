@@ -268,7 +268,7 @@ export const DND_CATALOG_ITEMS = [
   { id: 'g_tenda', name: 'Tenda (2 pessoas)', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 10, cost: '2 PO', props: 'Abrigo portátil de lona' },
     { id: 'g_tocha', name: 'Tocha', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 1, damage: '1', damageType: 'Fogo', attackAbility: 'str', weight: 0.5, cost: '1 PC', light: { bright: 6, dim: 6, shape: 'circle', color: '#ffa940', flicker: true }, props: 'Luz plena 6m + penumbra 6m por 1h (1 mão)' },
   { id: 'g_vara_3m', name: 'Vara de Madeira (3 metros)', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 2, weight: 3.5, cost: '5 PC', props: 'Testar armadilhas e pisos à distância (2 mãos)' },
-  { id: 'g_vela', name: 'Velas (5 unidades)', category: 'gear', subcat: 'Aventura', slotType: 'bag', weight: 0, cost: '5 PC', light: { bright: 1.5, dim: 1.5, shape: 'circle', color: '#ffca7a', flicker: true }, props: 'Luz plena 1,5m + penumbra 1,5m por 1h cada' },
+    { id: 'g_vela', name: 'Velas (5 unidades)', category: 'gear', subcat: 'Aventura', slotType: 'hand', hands: 1, weight: 0, cost: '5 PC', light: { bright: 1.5, dim: 1.5, shape: 'circle', color: '#ffca7a', flicker: true }, props: 'Luz plena 1,5m + penumbra 1,5m por 1h cada (1 mão)' },
 
   // KITS, FERRAMENTAS & INSTRUMENTOS
   { id: 't_curandeiro', name: 'Kit de Curandeiro', category: 'gear', subcat: 'Kit / Ferramenta', slotType: 'bag', weight: 1.5, cost: '5 PO', props: '10 usos • Estabiliza criatura com 0 PV sem teste' },
