@@ -25,6 +25,7 @@ import { openPinViewer, openPinEditor } from './modules/pins.js';
 import { openNpcViewer, openNpcEditor } from './modules/npcs.js';
 import { openDocumentViewer, openDocumentEditor } from './modules/documents.js';
 import { openPlayerHub, openPlayerEditor, openPlayerJoinModal } from './modules/players.js';
+import { initDashboard, openDashboard } from './modules/dashboard.js';
 let saveTimer = null;
 
 function scheduleAutoSave() {
@@ -133,6 +134,8 @@ async function bootstrap() {
 
   await board.syncSceneImage();
   board.fitToScreen();
+  initDashboard(board);
+  openDashboard({ isInitial: true });
 }
 
 bootstrap();
