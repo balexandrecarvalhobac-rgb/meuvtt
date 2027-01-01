@@ -1187,11 +1187,16 @@ export function initMultiplayer(board) {
     }
   });
 
-  window.addEventListener('vtt:chat-resolve', (ev) => {
+    window.addEventListener('vtt:chat-resolve', (ev) => {
     if (net.status !== 'online' || net.mode !== 'host') return;
     const d = ev.detail || {};
     if (!d.entryId) return;
-    broadcastFromHost({ type: 'CHAT_RESOLVE', ...d });
+    // Anti-spoiler: envia aos jogadores apenas se foi aceito ou recusado
+    broadcastFromHost({
+      type: 'CHAT_RESOLVE',
+      entryId: d.entryId,
+      status: d.status
+    });
   });
 
   window.addEventListener('vtt:chat-send', (ev) => {
