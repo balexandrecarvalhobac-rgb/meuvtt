@@ -15,6 +15,7 @@ import {
   clearActiveLightingZones,
   addActiveLightingWall,
   setActiveLightingWalls,
+  updateActiveLightingWall,
   removeActiveLightingWall,
   clearActiveLightingWalls,
   addDroppedLight,
@@ -358,7 +359,7 @@ function isPointInsideLightSource(wx, wy, src, cell) {
   return Math.abs(diff) <= src.angleRad / 2 + 0.04;
 }
 
-export function isPointVisibleToPlayer(worldX, worldY, scene) {
+export function isPointVisibleToPlayer(worldX, worldY, scene, excludeWallId = null) {
   if (state.role === 'gm') return true;
   const lighting = normalizeSceneLighting(scene?.lighting);
   if (lighting.mode === 'normal') return true;
@@ -368,16 +369,27 @@ export function isPointVisibleToPlayer(worldX, worldY, scene) {
   }
 
   const { cell } = getPxPerMeter(scene);
+  const blockers = getLightBlockingWalls(scene);
   const lights = collectSceneLightSources(scene, 'player');
   for (const src of lights) {
-    if (isPointInsideLightSource(worldX, worldY, src, cell)) return true;
+    if (
+      isPointInsideLightSource(worldX, worldY, src, cell) &&
+      hasLineOfSight(src.x, src.y, worldX, worldY, blockers, excludeWallId)
+    ) {
+      return true;
+    }
   }
 
-  // No Escuro Total a Visão no Escuro funciona; no Breu ela é bloqueada
+  // No Escuro Total a Visão no Escuro funciona (respeitando paredes); no Breu é bloqueada
   if (lighting.mode !== 'pitch') {
     const dvs = collectDarkvisionSources(scene, 'player');
     for (const dv of dvs) {
-      if (Math.hypot(worldX - dv.x, worldY - dv.y) <= dv.radiusPx) return true;
+      if (
+        Math.hypot(worldX - dv.x, worldY - dv.y) <= dv.radiusPx &&
+        hasLineOfSight(dv.x, dv.y, worldX, worldY, blockers, excludeWallId)
+      ) {
+        return true;
+      }
     }
   }
 
@@ -491,14 +503,17 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     lighting.mode !== 'normal' &&
     (lighting.scope === 'full' || lighting.zones.length > 0);
 
-    const lights = hasDarkness ? collectSceneLightSources(scene, effectiveRole) : [];
+  const lights = hasDarkness ? collectSceneLightSources(scene, effectiveRole) : [];
   // No Escuro Total a Visão no Escuro funciona; no Breu ela é bloqueada
   const dvs =
     hasDarkness && lighting.mode !== 'pitch'
       ? collectDarkvisionSources(scene, effectiveRole)
       : [];
 
-  // 1. Camada de Escuridão com recortes de luz (Offscreen Canvas)
+  const blockers = hasDarkness ? getLightBlockingWalls(scene) : [];
+  const wallsSig = blockers.length > 0 ? getWallsSignature(scene, blockers) : '';
+
+  // 1. Camada de Escuridão com recortes de luz e sombras de parede (Offscreen Canvas)
   if (hasDarkness) {
     const { canvas: off, ctx: octx, w: ow, h: oh } = ensureOffscreen(board.viewW, board.viewH);
     octx.setTransform(1, 0, 0, 1, 0, 0);
@@ -538,31 +553,51 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     octx.fillStyle = darkFill;
     octx.fillRect(-2, -2, scene.width + 4, scene.height + 4);
 
-    // Recortes de Visão no Escuro e Fontes de Luz
+    // Recortes de Visão no Escuro e Fontes de Luz (recortados por paredes)
     octx.globalCompositeOperation = 'destination-out';
 
     // 1A. Visão no Escuro (funciona no Escuro Total, revelando em penumbra acinzentada)
     const dvCut = isGmView ? 0.65 : 0.74;
     for (const dv of dvs) {
+      const visPoly =
+        blockers.length > 0
+          ? getCachedVisibilityPolygon(dv.x, dv.y, dv.radiusPx + 16, blockers, wallsSig)
+          : null;
+      octx.save();
+      if (visPoly && visPoly.length >= 3) {
+        tracePolygonPath(octx, visPoly);
+        octx.clip();
+      }
       cutRadialLight(octx, dv.x, dv.y, dv.radiusPx, 0.76, dvCut, dvCut * 0.48);
       octx.beginPath();
       octx.arc(dv.x, dv.y, dv.radiusPx, 0, Math.PI * 2);
       octx.fill();
+      octx.restore();
     }
 
-    // 1B. Micro-halo de segurança no próprio personagem (para nunca perder o token no escuro)
+    // 1B. Micro-halo de segurança no próprio personagem (também barrado por paredes)
     if (!isGmView) {
       const selfViewers = getDarkvisionViewerPins(scene, effectiveRole);
       const haloR = cell * 0.65;
       for (const p of selfViewers) {
+        const visPoly =
+          blockers.length > 0
+            ? getCachedVisibilityPolygon(p.x, p.y, haloR + 16, blockers, wallsSig)
+            : null;
+        octx.save();
+        if (visPoly && visPoly.length >= 3) {
+          tracePolygonPath(octx, visPoly);
+          octx.clip();
+        }
         cutRadialLight(octx, p.x, p.y, haloR, 0.4, 0.55, 0.22);
         octx.beginPath();
         octx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
         octx.fill();
+        octx.restore();
       }
     }
 
-    // 1C. Fontes de Luz Física (Tocha, Lâmpada, Lanternas, Velas, Itens Criados)
+    // 1C. Fontes de Luz Física (Tocha, Lâmpada, Lanternas, Velas, Soltas no chão)
     for (const src of lights) {
       const phase = (src.x * 0.017 + src.y * 0.013) % (Math.PI * 2);
       const flick = src.flicker
@@ -571,6 +606,17 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
       const totalR = src.totalPx * flick;
       const brightR = Math.min(totalR, src.brightPx * flick);
       const brightStop = totalR > 0 ? Math.min(0.94, (brightR / totalR) * 0.92) : 0;
+
+      const visPoly =
+        blockers.length > 0
+          ? getCachedVisibilityPolygon(src.x, src.y, src.totalPx * 1.08 + 20, blockers, wallsSig)
+          : null;
+
+      octx.save();
+      if (visPoly && visPoly.length >= 3) {
+        tracePolygonPath(octx, visPoly);
+        octx.clip();
+      }
 
       if (src.shape === 'cone') {
         // Pequeno halo aos pés do portador da lanterna
@@ -609,6 +655,8 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
         octx.arc(src.x, src.y, totalR, 0, Math.PI * 2);
         octx.fill();
       }
+
+      octx.restore();
     }
 
     octx.restore();
@@ -619,9 +667,11 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     ctx.restore();
   }
 
-  // 2. Brilhos sutis, tom frio da Visão no Escuro e guias visuais do Mestre (em espaço de mundo)
-    const needsWorldOverlay =
+  // 2. Brilhos sutis, tom frio da Visão no Escuro, paredes GM e ícones de portas/janelas
+  const hasOpenings = (lighting.walls || []).some((w) => w.type === 'door' || w.type === 'window');
+  const needsWorldOverlay =
     hasDarkness ||
+    hasOpenings ||
     (isGmView && lighting.scope === 'partial' && lighting.zones.length > 0) ||
     (isGmView && lighting.walls.length > 0) ||
     Boolean(drawSession) ||
@@ -643,6 +693,15 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     // 2A. Tom levemente acinzentado/azulado da Visão no Escuro na visão do Jogador
     if (!isGmView && dvs.length > 0) {
       for (const dv of dvs) {
+        const visPoly =
+          blockers.length > 0
+            ? getCachedVisibilityPolygon(dv.x, dv.y, dv.radiusPx + 16, blockers, wallsSig)
+            : null;
+        ctx.save();
+        if (visPoly && visPoly.length >= 3) {
+          tracePolygonPath(ctx, visPoly);
+          ctx.clip();
+        }
         const g = ctx.createRadialGradient(dv.x, dv.y, 0, dv.x, dv.y, dv.radiusPx);
         g.addColorStop(0, 'rgba(148, 178, 214, 0.09)');
         g.addColorStop(0.8, 'rgba(120, 150, 190, 0.06)');
@@ -651,13 +710,23 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
         ctx.beginPath();
         ctx.arc(dv.x, dv.y, dv.radiusPx, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
       }
     }
 
-    // 2B. Brilho quente/colorido sutil nas fontes de luz física
+    // 2B. Brilho quente/colorido sutil nas fontes de luz física (recortado por paredes)
     for (const src of lights) {
       if (src.brightPx <= 0 && src.totalPx <= 0) continue;
       const glowR = src.brightPx > 0 ? src.brightPx : src.totalPx * 0.7;
+      const visPoly =
+        blockers.length > 0
+          ? getCachedVisibilityPolygon(src.x, src.y, src.totalPx * 1.08 + 20, blockers, wallsSig)
+          : null;
+      ctx.save();
+      if (visPoly && visPoly.length >= 3) {
+        tracePolygonPath(ctx, visPoly);
+        ctx.clip();
+      }
       const g = ctx.createRadialGradient(src.x, src.y, 0, src.x, src.y, glowR);
       g.addColorStop(0, hexToRgba(src.color, 0.16));
       g.addColorStop(0.65, hexToRgba(src.color, 0.06));
@@ -674,13 +743,22 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
         ctx.arc(src.x, src.y, glowR, 0, Math.PI * 2);
       }
       ctx.fill();
+      ctx.restore();
     }
 
-    // 2C. Anéis discretos de alcance para o Mestre enxergar os limites de luz/visão
+    // 2C. Anéis/feixes discretos de alcance para o Mestre enxergar os limites de luz
     if (isGmView) {
       const invZ = 1 / Math.max(0.25, board.camera.zoom);
       for (const src of lights) {
+        const visPoly =
+          blockers.length > 0
+            ? getCachedVisibilityPolygon(src.x, src.y, src.totalPx * 1.08 + 20, blockers, wallsSig)
+            : null;
         ctx.save();
+        if (visPoly && visPoly.length >= 3) {
+          tracePolygonPath(ctx, visPoly);
+          ctx.clip();
+        }
         ctx.strokeStyle = hexToRgba(src.color, 0.35);
         ctx.lineWidth = Math.max(1, 1.3 * invZ);
         ctx.setLineDash([6 * invZ, 5 * invZ]);
@@ -768,12 +846,18 @@ export function drawSceneLighting(ctx, board, scene, timeMs = 0) {
     ctx.restore();
   }
 
-    // 2F. Paredes, Portas, Janelas e prévia ao vivo (Mestre)
+  // 2F. Paredes, Portas, Janelas e prévia ao vivo (Mestre)
   if (isGmView) {
     drawGmWallsOverlay(ctx, board, scene, lighting);
   }
 
   ctx.restore(); // fim clip scene
+
+  // 2G. Ícones interativos de Portas e Janelas (Mestre vê todos; Jogador vê apenas os alcançados pela luz)
+  if (hasOpenings) {
+    drawInteractiveOpenings(ctx, board, scene, lighting, isGmView);
+  }
+
   ctx.restore(); // fim transform câmera
 }
 
@@ -2054,30 +2138,7 @@ function drawGmWallsOverlay(ctx, board, scene, lighting) {
       ctx.stroke();
     }
 
-    // Marcador central em Portas e Janelas
-    if (w.type === 'door' || w.type === 'window') {
-      const mx = (w.x1 + w.x2) / 2;
-      const my = (w.y1 + w.y2) / 2;
-      const badgeR = Math.max(6, 7.5 * invZ);
-      ctx.globalAlpha = 1;
-      ctx.beginPath();
-      ctx.arc(mx, my, badgeR, 0, Math.PI * 2);
-      ctx.fillStyle = w.open ? 'rgba(16, 185, 129, 0.92)' : 'rgba(15, 23, 42, 0.92)';
-      ctx.fill();
-      ctx.strokeStyle = strokeCol;
-      ctx.lineWidth = Math.max(1.2, 1.6 * invZ);
-      ctx.stroke();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `800 ${Math.max(7, 8.5 * invZ)}px Inter, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(w.type === 'door' ? 'P' : 'J', mx, my + 0.5 * invZ);
-    }
-
-    ctx.restore();
-  }
-
+        ctx.restore();
   // Prévia ao vivo durante o desenho
   if (wallSession && wallSession.sceneId === scene.id) {
     const tool = wallSession.tool;
@@ -2288,5 +2349,486 @@ function syncWallSidebarUI(lighting) {
 
   const btnClear = document.getElementById('btn-light-clear-walls');
   if (btnClear) btnClear.classList.toggle('hidden', (lighting.walls || []).length === 0);
+}
+// ========================================================
+// RAYCASTING 2D (SOMBRAS EM PAREDES & FEIXES EM PORTAS/JANELAS)
+// ========================================================
+let cachedWallsSig = '';
+const visPolyCache = new Map();
+
+function getLightBlockingWalls(scene) {
+  const lighting = normalizeSceneLighting(scene?.lighting);
+  if (!lighting.walls.length) return [];
+  return lighting.walls.filter((w) => w.type === 'wall' || !w.open);
+}
+
+function getWallsSignature(scene, blockers) {
+  if (!blockers.length) return '';
+  let sig = (scene?.id || '') + '|' + blockers.length + '|';
+  for (let i = 0; i < blockers.length; i++) {
+    const w = blockers[i];
+    sig += w.x1 + ',' + w.y1 + ',' + w.x2 + ',' + w.y2 + ';';
+  }
+  return sig;
+}
+
+function tracePolygonPath(ctx, poly) {
+  ctx.beginPath();
+  ctx.moveTo(poly[0].x, poly[0].y);
+  for (let i = 1; i < poly.length; i++) {
+    ctx.lineTo(poly[i].x, poly[i].y);
+  }
+  ctx.closePath();
+}
+
+function hasLineOfSight(ax, ay, bx, by, blockers, excludeWallId = null) {
+  if (!blockers || !blockers.length) return true;
+  const rx = bx - ax;
+  const ry = by - ay;
+  for (let i = 0; i < blockers.length; i++) {
+    const w = blockers[i];
+    if (excludeWallId && w.id === excludeWallId) continue;
+    const sx = w.x2 - w.x1;
+    const sy = w.y2 - w.y1;
+    const denom = rx * sy - ry * sx;
+    if (Math.abs(denom) < 1e-8) continue;
+    const qpx = w.x1 - ax;
+    const qpy = w.y1 - ay;
+    const t = (qpx * sy - qpy * sx) / denom;
+    const u = (qpx * ry - qpy * rx) / denom;
+    if (t > 0.002 && t < 0.998 && u >= -0.001 && u <= 1.001) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function getSegmentCrossingPoint(a, b) {
+  const rx = a.x2 - a.x1;
+  const ry = a.y2 - a.y1;
+  const sx = b.x2 - b.x1;
+  const sy = b.y2 - b.y1;
+  const denom = rx * sy - ry * sx;
+  if (Math.abs(denom) < 1e-7) return null;
+  const qpx = b.x1 - a.x1;
+  const qpy = b.y1 - a.y1;
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * ry - qpy * rx) / denom;
+  if (t > 0.001 && t < 0.999 && u > 0.001 && u < 0.999) {
+    return { x: a.x1 + t * rx, y: a.y1 + t * ry };
+  }
+  return null;
+}
+
+function normalizeAngleRad(a) {
+  const twoPi = Math.PI * 2;
+  let r = (a + Math.PI) % twoPi;
+  if (r < 0) r += twoPi;
+  return r - Math.PI;
+}
+
+function computeVisibilityPolygon(ox, oy, radius, blockers) {
+  const pad = Math.max(32, radius + 18);
+  const minX = ox - pad;
+  const maxX = ox + pad;
+  const minY = oy - pad;
+  const maxY = oy + pad;
+
+  const localSegs = [];
+  for (let i = 0; i < blockers.length; i++) {
+    const w = blockers[i];
+    if (
+      Math.max(w.x1, w.x2) < minX ||
+      Math.min(w.x1, w.x2) > maxX ||
+      Math.max(w.y1, w.y2) < minY ||
+      Math.min(w.y1, w.y2) > maxY
+    ) {
+      continue;
+    }
+    localSegs.push(w);
+  }
+
+  // Sem paredes perto desta luz -> não precisa de recorte
+  if (localSegs.length === 0) return null;
+
+  // Moldura fechada ao redor do alcance da luz
+  const boxSegs = [
+    { x1: minX, y1: minY, x2: maxX, y2: minY },
+    { x1: maxX, y1: minY, x2: maxX, y2: maxY },
+    { x1: maxX, y1: maxY, x2: minX, y2: maxY },
+    { x1: minX, y1: maxY, x2: minX, y2: minY }
+  ];
+  const allSegs = localSegs.concat(boxSegs);
+
+  const uniquePts = [];
+  const seenKey = new Set();
+  const pushPt = (x, y) => {
+    const k = Math.round(x * 2) + '_' + Math.round(y * 2);
+    if (seenKey.has(k)) return;
+    seenKey.add(k);
+    uniquePts.push({ x, y });
+  };
+
+  for (let i = 0; i < allSegs.length; i++) {
+    pushPt(allSegs[i].x1, allSegs[i].y1);
+    pushPt(allSegs[i].x2, allSegs[i].y2);
+  }
+
+  // Inclui cruzamentos de paredes entre si e com a moldura para evitar falhas de polígono
+  for (let i = 0; i < localSegs.length; i++) {
+    for (let j = i + 1; j < allSegs.length; j++) {
+      const cross = getSegmentCrossingPoint(localSegs[i], allSegs[j]);
+      if (cross) pushPt(cross.x, cross.y);
+    }
+  }
+
+  const angles = [];
+  const EPS = 0.00018;
+  for (let i = 0; i < uniquePts.length; i++) {
+    const base = Math.atan2(uniquePts[i].y - oy, uniquePts[i].x - ox);
+    angles.push(normalizeAngleRad(base - EPS));
+    angles.push(normalizeAngleRad(base));
+    angles.push(normalizeAngleRad(base + EPS));
+  }
+  angles.sort((a, b) => a - b);
+
+  const poly = [];
+  const segCount = allSegs.length;
+
+  for (let i = 0; i < angles.length; i++) {
+    const ang = angles[i];
+    if (i > 0 && ang - angles[i - 1] < 1e-6) continue;
+    const dx = Math.cos(ang);
+    const dy = Math.sin(ang);
+    let minT = Infinity;
+
+    for (let j = 0; j < segCount; j++) {
+      const s = allSegs[j];
+      const sx = s.x2 - s.x1;
+      const sy = s.y2 - s.y1;
+      const denom = dx * sy - dy * sx;
+      if (Math.abs(denom) < 1e-9) continue;
+      const qpx = s.x1 - ox;
+      const qpy = s.y1 - oy;
+      const t = (qpx * sy - qpy * sx) / denom;
+      if (t < 0.001 || t >= minT) continue;
+      const u = (qpx * dy - qpy * dx) / denom;
+      if (u >= -0.0001 && u <= 1.0001) {
+        minT = t;
+      }
+    }
+
+    if (minT < Infinity) {
+      poly.push({ x: ox + dx * minT, y: oy + dy * minT });
+    }
+  }
+
+  return poly.length >= 3 ? poly : null;
+}
+
+function getCachedVisibilityPolygon(ox, oy, radius, blockers, wallsSig) {
+  if (!blockers.length) return null;
+  if (wallsSig !== cachedWallsSig) {
+    cachedWallsSig = wallsSig;
+    visPolyCache.clear();
+  }
+  const key =
+    Math.round(ox * 2) + '_' + Math.round(oy * 2) + '_' + Math.ceil(radius / 12) * 12;
+  if (visPolyCache.has(key)) return visPolyCache.get(key);
+
+  const poly = computeVisibilityPolygon(ox, oy, radius, blockers);
+  if (visPolyCache.size > 140) visPolyCache.clear();
+  visPolyCache.set(key, poly);
+  return poly;
+}
+
+// ========================================================
+// PORTAS E JANELAS INTERATIVAS NO MAPA (FEIXES DE LUZ)
+// ========================================================
+function isOpeningVisibleForView(opening, scene, isGmView) {
+  if (isGmView) return true;
+  const lighting = normalizeSceneLighting(scene?.lighting);
+  if (lighting.mode === 'normal') return true;
+
+  const mx = (opening.x1 + opening.x2) / 2;
+  const my = (opening.y1 + opening.y2) / 2;
+  if (lighting.scope === 'partial' && !isPointInAnyLightingZone(mx, my, lighting.zones)) {
+    return true;
+  }
+
+  const { cell } = getPxPerMeter(scene);
+  const blockers = getLightBlockingWalls(scene);
+  const lights = collectSceneLightSources(scene, 'player');
+  for (const src of lights) {
+    if (
+      isPointInsideLightSource(mx, my, src, cell) &&
+      hasLineOfSight(src.x, src.y, mx, my, blockers, opening.id)
+    ) {
+      return true;
+    }
+  }
+
+  if (lighting.mode !== 'pitch') {
+    const dvs = collectDarkvisionSources(scene, 'player');
+    for (const dv of dvs) {
+      if (
+        Math.hypot(mx - dv.x, my - dv.y) <= dv.radiusPx &&
+        hasLineOfSight(dv.x, dv.y, mx, my, blockers, opening.id)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+function drawInteractiveOpenings(ctx, board, scene, lighting, isGmView) {
+  const openings = (lighting.walls || []).filter(
+    (w) => w.type === 'door' || w.type === 'window'
+  );
+  if (!openings.length) return;
+
+  const invZ = 1 / Math.max(0.3, board.camera.zoom);
+  const badgeR = Math.max(9, Math.min(16, 11.5 * invZ));
+
+  for (const w of openings) {
+    if (!isOpeningVisibleForView(w, scene, isGmView)) continue;
+
+    const mx = (w.x1 + w.x2) / 2;
+    const my = (w.y1 + w.y2) / 2;
+    const isDoor = w.type === 'door';
+    const isOpen = Boolean(w.open);
+    const isLocked = Boolean(w.locked);
+    const accent = isOpen ? '#10b981' : isDoor ? '#eab308' : '#38bdf8';
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 5 * invZ;
+
+    ctx.beginPath();
+    ctx.arc(mx, my, badgeR, 0, Math.PI * 2);
+    ctx.fillStyle = isOpen ? 'rgba(6, 52, 39, 0.92)' : 'rgba(15, 23, 42, 0.92)';
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = Math.max(1.4, 1.8 * invZ);
+    ctx.strokeStyle = isLocked ? '#ef4444' : accent;
+    ctx.stroke();
+
+    // Ícone vetorial interno (Porta ou Janela)
+    const s = badgeR * 0.52;
+    ctx.strokeStyle = '#f8fafc';
+    ctx.fillStyle = '#f8fafc';
+    ctx.lineWidth = Math.max(1.1, 1.45 * invZ);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (isDoor) {
+      if (isOpen) {
+        // Batente aberto + folha inclinada
+        ctx.beginPath();
+        ctx.moveTo(mx - s * 0.85, my + s);
+        ctx.lineTo(mx - s * 0.85, my - s);
+        ctx.lineTo(mx + s * 0.85, my - s);
+        ctx.lineTo(mx + s * 0.85, my + s);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(mx - s * 0.85, my - s);
+        ctx.lineTo(mx + s * 0.2, my - s * 0.45);
+        ctx.lineTo(mx + s * 0.2, my + s * 0.65);
+        ctx.lineTo(mx - s * 0.85, my + s);
+        ctx.stroke();
+      } else {
+        // Porta fechada com maçaneta
+        ctx.strokeRect(mx - s * 0.72, my - s, s * 1.44, s * 2);
+        ctx.beginPath();
+        ctx.arc(mx + s * 0.35, my + s * 0.05, Math.max(1, s * 0.17), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Janela (4 vidros; quando aberta, sem cruz central para indicar passagem de luz)
+      ctx.strokeRect(mx - s * 0.9, my - s * 0.8, s * 1.8, s * 1.6);
+      if (!isOpen) {
+        ctx.beginPath();
+        ctx.moveTo(mx, my - s * 0.8);
+        ctx.lineTo(mx, my + s * 0.8);
+        ctx.moveTo(mx - s * 0.9, my);
+        ctx.lineTo(mx + s * 0.9, my);
+        ctx.stroke();
+      } else {
+        // Raios sutis de luz passando pela janela aberta
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.beginPath();
+        ctx.moveTo(mx - s * 0.42, my - s * 0.35);
+        ctx.lineTo(mx + s * 0.42, my + s * 0.35);
+        ctx.moveTo(mx - s * 0.42, my + s * 0.35);
+        ctx.lineTo(mx + s * 0.42, my - s * 0.35);
+        ctx.stroke();
+      }
+    }
+
+    // Mini selo de cadeado quando trancada
+    if (isLocked) {
+      const lr = badgeR * 0.44;
+      const lx = mx + badgeR * 0.72;
+      const ly = my - badgeR * 0.72;
+      ctx.beginPath();
+      ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.8, 1 * invZ);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.9, 1.1 * invZ);
+      ctx.strokeRect(lx - lr * 0.38, ly - lr * 0.05, lr * 0.76, lr * 0.56);
+      ctx.beginPath();
+      ctx.arc(lx, ly - lr * 0.08, lr * 0.25, Math.PI, 0);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+export function hitTestLightingOpening(worldX, worldY, scene, zoom) {
+  if (!scene) return null;
+  const lighting = normalizeSceneLighting(scene.lighting);
+  const openings = (lighting.walls || []).filter(
+    (w) => w.type === 'door' || w.type === 'window'
+  );
+  if (!openings.length) return null;
+
+  const isGmView = getEffectiveRole() === 'gm';
+  const invZ = 1 / Math.max(0.3, zoom || 1);
+  const hitR = Math.max(13, Math.min(22, 16 * invZ));
+
+  for (let i = openings.length - 1; i >= 0; i--) {
+    const w = openings[i];
+    if (!isOpeningVisibleForView(w, scene, isGmView)) continue;
+    const mx = (w.x1 + w.x2) / 2;
+    const my = (w.y1 + w.y2) / 2;
+    if (Math.hypot(worldX - mx, worldY - my) <= hitR) {
+      return w;
+    }
+  }
+  return null;
+}
+
+export function handleLightingOpeningClick(opening, scene, board, shiftKey = false) {
+  if (!opening || !scene) return;
+  const lbl = opening.type === 'door' ? 'Porta' : 'Janela';
+
+  // Jogador: 1 clique abre/fecha direto (se não estiver trancada)
+  if (state.role !== 'gm') {
+    if (opening.locked) {
+      showToast(lbl + ' está trancada pelo Mestre.', 'error');
+      return;
+    }
+    const nextOpen = !opening.open;
+    updateActiveLightingWall(opening.id, { open: nextOpen });
+    if (board) board.requestRender();
+    showToast(lbl + (nextOpen ? ' aberta!' : ' fechada.'));
+    return;
+  }
+
+  // Mestre com Shift+clique: alterna rápido sem abrir menu
+  if (shiftKey) {
+    const nextOpen = !opening.open;
+    updateActiveLightingWall(opening.id, {
+      open: nextOpen,
+      ...(nextOpen ? { locked: false } : {})
+    });
+    if (board) board.requestRender();
+    showToast(lbl + (nextOpen ? ' aberta!' : ' fechada.'));
+    return;
+  }
+
+  openWallOpeningModal({ opening, sceneId: scene.id, board });
+}
+
+function openWallOpeningModal({ opening, sceneId, board }) {
+  const root = document.getElementById('modal-root');
+  if (!root) return;
+
+  const render = () => {
+    const scene = getSceneById(sceneId);
+    const live = normalizeSceneLighting(scene?.lighting).walls.find((w) => w.id === opening.id);
+    if (!live) {
+      close();
+      return;
+    }
+
+    const isDoor = live.type === 'door';
+    const lbl = isDoor ? 'Porta' : 'Janela';
+    const isOpen = Boolean(live.open);
+    const isLocked = Boolean(live.locked);
+
+    root.innerHTML =
+      '<div class="modal-card">' +
+        '<h3>' + lbl + '</h3>' +
+        '<div class="pin-badges" style="margin-bottom:4px;">' +
+          '<span class="mini-badge ' + (isOpen ? 'badge-ally' : '') + '">' +
+            (isOpen ? 'Aberta • Feixe de luz liberado' : 'Fechada • Bloqueia luz') +
+          '</span>' +
+          (isLocked ? '<span class="mini-badge badge-lock">Trancada para jogadores</span>' : '') +
+        '</div>' +
+        '<div class="btn-row" style="flex-wrap:wrap;">' +
+          '<button type="button" class="btn btn-primary btn-sm" id="wo-toggle-open">' +
+            (isOpen ? 'Fechar ' + lbl : 'Abrir ' + lbl) +
+          '</button>' +
+          '<button type="button" class="btn ' + (isLocked ? 'btn-danger-ghost' : 'btn-secondary') + ' btn-sm" id="wo-toggle-lock">' +
+            (isLocked ? 'Destrancar' : 'Trancar') +
+          '</button>' +
+        '</div>' +
+        '<p class="hint-text" style="margin:0;">Dica no PC: <strong>Shift + clique</strong> na ' + lbl.toLowerCase() + ' abre/fecha direto.</p>' +
+        '<div class="modal-actions modal-actions-spread">' +
+          '<button type="button" class="btn btn-danger-ghost btn-sm" id="wo-delete">Excluir</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="wo-close">Fechar</button>' +
+        '</div>' +
+      '</div>';
+
+    root.classList.remove('hidden');
+    root.setAttribute('aria-hidden', 'false');
+
+    document.getElementById('wo-close').onclick = close;
+
+    document.getElementById('wo-toggle-open').onclick = () => {
+      const nextOpen = !live.open;
+      updateActiveLightingWall(live.id, {
+        open: nextOpen,
+        ...(nextOpen ? { locked: false } : {})
+      });
+      if (board) board.requestRender();
+      render();
+    };
+
+    document.getElementById('wo-toggle-lock').onclick = () => {
+      const nextLocked = !live.locked;
+      updateActiveLightingWall(live.id, {
+        locked: nextLocked,
+        ...(nextLocked ? { open: false } : {})
+      });
+      if (board) board.requestRender();
+      render();
+    };
+
+    document.getElementById('wo-delete').onclick = () => {
+      removeActiveLightingWall(live.id);
+      close();
+      if (board) board.requestRender();
+      showToast(lbl + ' removida.');
+    };
+  };
+
+  const close = () => {
+    root.classList.add('hidden');
+    root.setAttribute('aria-hidden', 'true');
+    root.innerHTML = '';
+  };
+
+  render();
 }
 // FIM DO LIGHTING.JS
