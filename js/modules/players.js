@@ -2,8 +2,8 @@
  * Módulo Unificado de Personagens (Jogadores) e Ficha D&D 5e (2014) para Jogadores & NPCs.
  * - Criação Rápida (1 tela) para Jogadores.
  * - Pop-up Flutuante Unificado (arrastável e recolhível, sem tapar o mapa):
- *   1. Ficha 5e (100% integrada ao Chat & Dados 3D)
- *   2. Inventário (moedas, mochila com peso e documentos do mapa)
+ *   1. Ficha 5e (Classes, Subclasses, Raças oficiais + CA Automática estrita + Chat & Dados 3D)
+ *   2. Inventário & Corpo Humano (9 slots coerentes, bloqueio de 2 Mãos, Catálogo D&D 5e, moedas e documentos)
  *   3. Diário de Campanha
  *   4. Pin & Perfil (edição ao vivo)
  * - Pop-up de Ficha D&D 5e dedicada para Pins NPC / Inimigo (com rolagem secreta do Mestre).
@@ -160,7 +160,7 @@ function calcProfBonus(level) {
 }
 
 function fmtSigned(n) {
-  return n >= 0 ? `+${n}` : `${n}`;
+  return n >= 0 ? '+' + n : String(n);
 }
 
 /**
@@ -181,7 +181,7 @@ async function processDialogueImage(file) {
     const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
     const width = Math.max(1, Math.round(img.width * scale));
     const height = Math.max(1, Math.round(img.height * scale));
-    const id = `media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const id = 'media_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
 
     if (isPng && scale === 1 && file.size <= 700 * 1024) {
       return { id, blob: file, mimeType: 'image/png', width, height, originalSize: file.size, compressedSize: file.size };
@@ -256,187 +256,186 @@ function mountDnd5eSheet({
     '<option value="">— Selecione a Raça —</option>' +
     DND_RACES.map((r) => '<option value="' + r.id + '">' + r.name + '</option>').join('');
 
-  container.innerHTML = `
-    <div class="dnd-header-grid">
-      ${
-        isNpc
-          ? `<label class="field">
-               <span>Tipo / Papel</span>
-               <input class="modal-input" id="sh-class" type="text" placeholder="Ex.: Chefe / Bandido" />
-             </label>
-             <label class="field">
-               <span>Nível / ND</span>
-               <input class="modal-input" id="sh-level" type="number" min="1" max="20" />
-             </label>
-             <label class="field">
-               <span>Criatura / Raça</span>
-               <input class="modal-input" id="sh-race" type="text" placeholder="Ex.: Humanoide / Morto-Vivo" />
-             </label>
-             <label class="field">
-               <span>Facção / Origem</span>
-               <input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Culto / Guarda" />
-             </label>`
-          : `<label class="field">
-               <span>Classe (D&D 5e 2014)</span>
-               <select class="modal-select" id="sh-class-select">${classOptionsHtml}</select>
-               <input class="modal-input dnd-custom-inline hidden" id="sh-class-custom" type="text" placeholder="Nome da classe personalizada" />
-             </label>
-             <label class="field">
-               <span id="sh-subclass-label">Subclasse (Livro Principal)</span>
-               <select class="modal-select" id="sh-subclass-select"></select>
-               <input class="modal-input dnd-custom-inline hidden" id="sh-subclass-custom" type="text" placeholder="Nome da subclasse personalizada" />
-             </label>
-             <label class="field">
-               <span>Raça (D&D 5e 2014)</span>
-               <select class="modal-select" id="sh-race-select">${raceOptionsHtml}</select>
-               <input class="modal-input dnd-custom-inline hidden" id="sh-race-custom" type="text" placeholder="Nome da raça personalizada" />
-             </label>
-             <label class="field">
-               <span>Nível</span>
-               <input class="modal-input" id="sh-level" type="number" min="1" max="20" />
-             </label>
-             <label class="field">
-               <span>Antecedente</span>
-               <input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Soldado, Acólito, Criminoso" />
-             </label>`
-      }
-      <label class="field">
-        <span>Tendência</span>
-        <input class="modal-input" id="sh-align" type="text" placeholder="Ex.: Neutro e Bom" />
-      </label>
-      <label class="field">
-        <span>XP</span>
-        <input class="modal-input" id="sh-xp" type="number" min="0" />
-      </label>
-    </div>
+  const headerFieldsHtml = isNpc
+    ? '<label class="field">' +
+        '<span>Tipo / Papel</span>' +
+        '<input class="modal-input" id="sh-class" type="text" placeholder="Ex.: Chefe / Bandido" />' +
+      '</label>' +
+      '<label class="field">' +
+        '<span>Nível / ND</span>' +
+        '<input class="modal-input" id="sh-level" type="number" min="1" max="20" />' +
+      '</label>' +
+      '<label class="field">' +
+        '<span>Criatura / Raça</span>' +
+        '<input class="modal-input" id="sh-race" type="text" placeholder="Ex.: Humanoide / Morto-Vivo" />' +
+      '</label>' +
+      '<label class="field">' +
+        '<span>Facção / Origem</span>' +
+        '<input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Culto / Guarda" />' +
+      '</label>'
+    : '<label class="field">' +
+        '<span>Classe (D&D 5e 2014)</span>' +
+        '<select class="modal-select" id="sh-class-select">' + classOptionsHtml + '</select>' +
+        '<input class="modal-input dnd-custom-inline hidden" id="sh-class-custom" type="text" placeholder="Nome da classe personalizada" />' +
+      '</label>' +
+      '<label class="field">' +
+        '<span id="sh-subclass-label">Subclasse (Livro Principal)</span>' +
+        '<select class="modal-select" id="sh-subclass-select"></select>' +
+        '<input class="modal-input dnd-custom-inline hidden" id="sh-subclass-custom" type="text" placeholder="Nome da subclasse personalizada" />' +
+      '</label>' +
+      '<label class="field">' +
+        '<span>Raça (D&D 5e 2014)</span>' +
+        '<select class="modal-select" id="sh-race-select">' + raceOptionsHtml + '</select>' +
+        '<input class="modal-input dnd-custom-inline hidden" id="sh-race-custom" type="text" placeholder="Nome da raça personalizada" />' +
+      '</label>' +
+      '<label class="field">' +
+        '<span>Nível</span>' +
+        '<input class="modal-input" id="sh-level" type="number" min="1" max="20" />' +
+      '</label>' +
+      '<label class="field">' +
+        '<span>Antecedente</span>' +
+        '<input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Soldado, Acólito, Criminoso" />' +
+      '</label>';
 
-    <div class="dnd-vitals-strip">
-      <div class="dnd-stat-box">
-        <span class="dnd-stat-label">Proficiência</span>
-        <strong class="dnd-stat-big" id="sh-prof-val">+2</strong>
-      </div>
-      <div class="dnd-stat-box dnd-ac-box">
-        <div class="dnd-ac-head-row">
-          <span class="dnd-stat-label">CA</span>
-          ${
-            !isNpc
-              ? '<button type="button" class="dnd-auto-ac-pill" id="sh-ac-auto-toggle" title="Alternar CA Automática (rastreia armadura, classe e raça) / Manual">Auto</button>'
-              : ''
-          }
-        </div>
-        <input class="dnd-stat-input" id="sh-ac" type="number" min="0" max="99" />
-      </div>
-      <button type="button" class="dnd-stat-box dnd-stat-roll" id="sh-init-roll" title="Rolar Iniciativa no Chat">
-        <span class="dnd-stat-label">${getUiIcon('d20', 12)} Iniciativa</span>
-        <strong class="dnd-stat-big" id="sh-init-val">+0</strong>
-      </button>
-      <div class="dnd-stat-box">
-        <span class="dnd-stat-label">Deslocamento</span>
-        <input class="dnd-stat-input" id="sh-speed" type="text" placeholder="9m" />
-      </div>
-      <div class="dnd-stat-box">
-        <span class="dnd-stat-label">Perc. Passiva</span>
-        <strong class="dnd-stat-big" id="sh-passive-perc">10</strong>
-      </div>
-      <label class="dnd-stat-box dnd-insp-box">
-        <span class="dnd-stat-label">Inspiração</span>
-        <input type="checkbox" id="sh-inspiration" />
-      </label>
-    </div>
+  const autoAcBtnHtml = !isNpc
+    ? '<button type="button" class="dnd-auto-ac-pill" id="sh-ac-auto-toggle" title="Alternar CA Automática (rastreia armadura, classe e raça) / Manual">Auto</button>'
+    : '';
 
-    ${
-      !isNpc
-        ? `<div class="dnd-ac-rule-box" id="sh-ac-rule-box">
-             <div class="dnd-ac-rule-top">
-               <div class="dnd-ac-rule-info">
-                 <strong id="sh-ac-formula-lbl">CA Automática</strong>
-                 <span class="hint-text" id="sh-ac-prof-lbl"></span>
-               </div>
-               <label class="dnd-ac-misc-wrap" title="Bônus extra de CA (ex.: Estilo Defesa +1, Escudo da Fé +2)">
-                 <span>+Extra</span>
-                 <input type="number" id="sh-ac-misc" min="-10" max="20" value="0" />
-               </label>
-             </div>
-             <div id="sh-ac-alerts" class="dnd-ac-alerts"></div>
-             <div id="sh-race-trait-line" class="dnd-race-trait-line"></div>
-           </div>`
-        : ''
-    }
+  const acRuleBoxHtml = !isNpc
+    ? '<div class="dnd-ac-rule-box" id="sh-ac-rule-box">' +
+        '<div class="dnd-ac-rule-top">' +
+          '<div class="dnd-ac-rule-info">' +
+            '<strong id="sh-ac-formula-lbl">CA Automática</strong>' +
+            '<span class="hint-text" id="sh-ac-prof-lbl"></span>' +
+          '</div>' +
+          '<label class="dnd-ac-misc-wrap" title="Bônus extra de CA (ex.: Estilo Defesa +1, Escudo da Fé +2)">' +
+            '<span>+Extra</span>' +
+            '<input type="number" id="sh-ac-misc" min="-10" max="20" value="0" />' +
+          '</label>' +
+        '</div>' +
+        '<div id="sh-ac-alerts" class="dnd-ac-alerts"></div>' +
+        '<div id="sh-race-trait-line" class="dnd-race-trait-line"></div>' +
+      '</div>'
+    : '';
 
-    <div class="dnd-hp-panel">
-      <div class="dnd-hp-inputs">
-        <label class="field">
-          <span>HP Atual</span>
-          <input class="modal-input" id="sh-hp" type="number" min="0" max="9999" />
-        </label>
-        <label class="field">
-          <span>HP Máximo</span>
-          <input class="modal-input" id="sh-maxhp" type="number" min="1" max="9999" />
-        </label>
-        <label class="field">
-          <span>HP Temp.</span>
-          <input class="modal-input" id="sh-temphp" type="number" min="0" max="9999" />
-        </label>
-        <label class="field">
-          <span>Dados de Vida</span>
-          <div class="dnd-inline-roll">
-            <input class="modal-input" id="sh-hitdice" type="text" placeholder="1d10" />
-            <button type="button" class="mini-btn" id="sh-hitdice-roll" title="Rolar Dado de Vida no Chat">${getUiIcon('d20', 13)}</button>
-          </div>
-        </label>
-      </div>
-      <div class="dnd-death-row">
-        <div class="dnd-death-group">
-          <span>Sucessos (Morte)</span>
-          <div class="death-dots" id="sh-ds-success"></div>
-        </div>
-        <div class="dnd-death-group">
-          <span>Falhas (Morte)</span>
-          <div class="death-dots" id="sh-ds-fail"></div>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="sh-death-roll" title="Rolar Teste contra a Morte (d20)">
-          ${getUiIcon('d20', 13)}<span>Rolar Morte</span>
-        </button>
-      </div>
-    </div>
+  const featuresLabel = isNpc
+    ? 'Ações, Traços & Habilidades Especiais'
+    : 'Características, Talentos & Traços';
 
-    <div class="dnd-abilities-grid" id="sh-abilities-grid"></div>
+  container.innerHTML =
+    '<div class="dnd-header-grid">' +
+      headerFieldsHtml +
+      '<label class="field">' +
+        '<span>Tendência</span>' +
+        '<input class="modal-input" id="sh-align" type="text" placeholder="Ex.: Neutro e Bom" />' +
+      '</label>' +
+      '<label class="field">' +
+        '<span>XP</span>' +
+        '<input class="modal-input" id="sh-xp" type="number" min="0" />' +
+      '</label>' +
+    '</div>' +
 
-    <div class="dnd-columns-2">
-      <div class="dnd-card">
-        <div class="dnd-card-title">Testes de Resistência</div>
-        <div id="sh-saves-list" class="dnd-check-list"></div>
+    '<div class="dnd-vitals-strip">' +
+      '<div class="dnd-stat-box">' +
+        '<span class="dnd-stat-label">Proficiência</span>' +
+        '<strong class="dnd-stat-big" id="sh-prof-val">+2</strong>' +
+      '</div>' +
+      '<div class="dnd-stat-box dnd-ac-box">' +
+        '<div class="dnd-ac-head-row">' +
+          '<span class="dnd-stat-label">CA</span>' +
+          autoAcBtnHtml +
+        '</div>' +
+        '<input class="dnd-stat-input" id="sh-ac" type="number" min="0" max="99" />' +
+      '</div>' +
+      '<button type="button" class="dnd-stat-box dnd-stat-roll" id="sh-init-roll" title="Rolar Iniciativa no Chat">' +
+        '<span class="dnd-stat-label">' + getUiIcon('d20', 12) + ' Iniciativa</span>' +
+        '<strong class="dnd-stat-big" id="sh-init-val">+0</strong>' +
+      '</button>' +
+      '<div class="dnd-stat-box">' +
+        '<span class="dnd-stat-label">Deslocamento</span>' +
+        '<input class="dnd-stat-input" id="sh-speed" type="text" placeholder="9m" />' +
+      '</div>' +
+      '<div class="dnd-stat-box">' +
+        '<span class="dnd-stat-label">Perc. Passiva</span>' +
+        '<strong class="dnd-stat-big" id="sh-passive-perc">10</strong>' +
+      '</div>' +
+      '<label class="dnd-stat-box dnd-insp-box">' +
+        '<span class="dnd-stat-label">Inspiração</span>' +
+        '<input type="checkbox" id="sh-inspiration" />' +
+      '</label>' +
+    '</div>' +
 
-        <div class="dnd-card-title" style="margin-top:12px;">Ataques & Macros</div>
-        <div id="sh-equipped-attacks" class="macro-roll-list equipped-atk-list"></div>
-        <div id="sh-attacks-list" class="macro-roll-list"></div>
-        <div class="dnd-quick-atk">
-          <input class="modal-input" id="sh-atk-name" type="text" placeholder="Ataque / Magia" />
-          <input class="modal-input" id="sh-atk-form" type="text" placeholder="1d20+5" />
-          <input class="modal-input" id="sh-atk-dmg" type="text" placeholder="1d8+3" />
-          <button type="button" class="btn btn-primary btn-sm" id="sh-atk-add" title="Adicionar ataque ou macro">${getUiIcon('plus', 13)}<span>Adicionar</span></button>
-        </div>
-      </div>
+    acRuleBoxHtml +
 
-      <div class="dnd-card">
-        <div class="dnd-card-title">
-          <span>Perícias (clique na bolinha para alternar)</span>
-        </div>
-        <div id="sh-skills-list" class="dnd-check-list"></div>
-      </div>
-    </div>
+    '<div class="dnd-hp-panel">' +
+      '<div class="dnd-hp-inputs">' +
+        '<label class="field">' +
+          '<span>HP Atual</span>' +
+          '<input class="modal-input" id="sh-hp" type="number" min="0" max="9999" />' +
+        '</label>' +
+        '<label class="field">' +
+          '<span>HP Máximo</span>' +
+          '<input class="modal-input" id="sh-maxhp" type="number" min="1" max="9999" />' +
+        '</label>' +
+        '<label class="field">' +
+          '<span>HP Temp.</span>' +
+          '<input class="modal-input" id="sh-temphp" type="number" min="0" max="9999" />' +
+        '</label>' +
+        '<label class="field">' +
+          '<span>Dados de Vida</span>' +
+          '<div class="dnd-inline-roll">' +
+            '<input class="modal-input" id="sh-hitdice" type="text" placeholder="1d10" />' +
+            '<button type="button" class="mini-btn" id="sh-hitdice-roll" title="Rolar Dado de Vida no Chat">' + getUiIcon('d20', 13) + '</button>' +
+          '</div>' +
+        '</label>' +
+      '</div>' +
+      '<div class="dnd-death-row">' +
+        '<div class="dnd-death-group">' +
+          '<span>Sucessos (Morte)</span>' +
+          '<div class="death-dots" id="sh-ds-success"></div>' +
+        '</div>' +
+        '<div class="dnd-death-group">' +
+          '<span>Falhas (Morte)</span>' +
+          '<div class="death-dots" id="sh-ds-fail"></div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="sh-death-roll" title="Rolar Teste contra a Morte (d20)">' +
+          getUiIcon('d20', 13) + '<span>Rolar Morte</span>' +
+        '</button>' +
+      '</div>' +
+    '</div>' +
 
-    <div class="dnd-columns-2">
-      <label class="field">
-        <span>Idiomas & Proficiências</span>
-        <textarea class="modal-textarea" id="sh-proficiencies" rows="3" placeholder="Armas simples, armaduras leves, Comum, Élfico..."></textarea>
-      </label>
-      <label class="field">
-        <span>${isNpc ? 'Ações, Traços & Habilidades Especiais' : 'Características, Talentos & Traços'}</span>
-        <textarea class="modal-textarea" id="sh-features" rows="3" placeholder="Visão no Escuro, Ataque Múltiplo, Retomar Fôlego..."></textarea>
-      </label>
-    </div>
-  `;
+    '<div class="dnd-abilities-grid" id="sh-abilities-grid"></div>' +
+
+    '<div class="dnd-columns-2">' +
+      '<div class="dnd-card">' +
+        '<div class="dnd-card-title">Testes de Resistência</div>' +
+        '<div id="sh-saves-list" class="dnd-check-list"></div>' +
+        '<div class="dnd-card-title" style="margin-top:12px;">Ataques & Macros</div>' +
+        '<div id="sh-equipped-attacks" class="macro-roll-list equipped-atk-list"></div>' +
+        '<div id="sh-attacks-list" class="macro-roll-list"></div>' +
+        '<div class="dnd-quick-atk">' +
+          '<input class="modal-input" id="sh-atk-name" type="text" placeholder="Ataque / Magia" />' +
+          '<input class="modal-input" id="sh-atk-form" type="text" placeholder="1d20+5" />' +
+          '<input class="modal-input" id="sh-atk-dmg" type="text" placeholder="1d8+3" />' +
+          '<button type="button" class="btn btn-primary btn-sm" id="sh-atk-add" title="Adicionar ataque ou macro">' + getUiIcon('plus', 13) + '<span>Adicionar</span></button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="dnd-card">' +
+        '<div class="dnd-card-title"><span>Perícias (clique na bolinha para alternar)</span></div>' +
+        '<div id="sh-skills-list" class="dnd-check-list"></div>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="dnd-columns-2">' +
+      '<label class="field">' +
+        '<span>Idiomas & Proficiências</span>' +
+        '<textarea class="modal-textarea" id="sh-proficiencies" rows="3" placeholder="Armas simples, armaduras leves, Comum, Élfico..."></textarea>' +
+      '</label>' +
+      '<label class="field">' +
+        '<span>' + featuresLabel + '</span>' +
+        '<textarea class="modal-textarea" id="sh-features" rows="3" placeholder="Visão no Escuro, Ataque Múltiplo, Retomar Fôlego..."></textarea>' +
+      '</label>' +
+    '</div>';
 
   const q = (sel) => container.querySelector(sel);
   const shLevel = q('#sh-level');
@@ -721,11 +720,10 @@ function mountDnd5eSheet({
   DND_ABILITIES.forEach((ab) => {
     const card = document.createElement('div');
     card.className = 'dnd-ability-card';
-    card.innerHTML = `
-      <span class="dnd-ab-short">${ab.short}</span>
-      <button type="button" class="dnd-ab-mod" id="sh-mod-${ab.key}" title="Rolar teste de ${ab.label} no Chat">+0</button>
-      <input class="dnd-ab-score" id="sh-score-${ab.key}" type="number" min="1" max="30" />
-    `;
+    card.innerHTML =
+      '<span class="dnd-ab-short">' + ab.short + '</span>' +
+      '<button type="button" class="dnd-ab-mod" id="sh-mod-' + ab.key + '" title="Rolar teste de ' + ab.label + ' no Chat">+0</button>' +
+      '<input class="dnd-ab-score" id="sh-score-' + ab.key + '" type="number" min="1" max="30" />';
     abGrid.appendChild(card);
     const input = card.querySelector('#sh-score-' + ab.key);
     input.value = pin.sheet.abilities[ab.key] ?? 10;
@@ -746,13 +744,12 @@ function mountDnd5eSheet({
   DND_ABILITIES.forEach((ab) => {
     const row = document.createElement('div');
     row.className = 'dnd-check-row';
-    row.innerHTML = `
-      <button type="button" class="dnd-prof-dot" id="sh-save-prof-${ab.key}" title="Alternar proficiência"></button>
-      <button type="button" class="dnd-check-roll" id="sh-save-roll-${ab.key}">
-        <span>${ab.label}</span>
-        <strong id="sh-save-val-${ab.key}">+0</strong>
-      </button>
-    `;
+    row.innerHTML =
+      '<button type="button" class="dnd-prof-dot" id="sh-save-prof-' + ab.key + '" title="Alternar proficiência"></button>' +
+      '<button type="button" class="dnd-check-roll" id="sh-save-roll-' + ab.key + '">' +
+        '<span>' + ab.label + '</span>' +
+        '<strong id="sh-save-val-' + ab.key + '">+0</strong>' +
+      '</button>';
     savesList.appendChild(row);
     row.querySelector('#sh-save-prof-' + ab.key).onclick = () => {
       pin.sheet.saves[ab.key] = !pin.sheet.saves[ab.key];
@@ -772,13 +769,12 @@ function mountDnd5eSheet({
   DND_SKILLS.forEach((sk) => {
     const row = document.createElement('div');
     row.className = 'dnd-check-row';
-    row.innerHTML = `
-      <button type="button" class="dnd-prof-dot" id="sh-sk-prof-${sk.key}" title="Clique: Sem proficiência / Proficiente / Especialista (2x)"></button>
-      <button type="button" class="dnd-check-roll" id="sh-sk-roll-${sk.key}">
-        <span>${sk.label} <em class="dnd-sk-ab">(${abShortMap[sk.ab]})</em></span>
-        <strong id="sh-sk-val-${sk.key}">+0</strong>
-      </button>
-    `;
+    row.innerHTML =
+      '<button type="button" class="dnd-prof-dot" id="sh-sk-prof-' + sk.key + '" title="Clique: Sem proficiência / Proficiente / Especialista (2x)"></button>' +
+      '<button type="button" class="dnd-check-roll" id="sh-sk-roll-' + sk.key + '">' +
+        '<span>' + sk.label + ' <em class="dnd-sk-ab">(' + abShortMap[sk.ab] + ')</em></span>' +
+        '<strong id="sh-sk-val-' + sk.key + '">+0</strong>' +
+      '</button>';
     skillsList.appendChild(row);
     row.querySelector('#sh-sk-prof-' + sk.key).onclick = () => {
       const cur = Number(pin.sheet.skills[sk.key] || 0);
@@ -953,12 +949,11 @@ function mountDnd5eSheet({
       const locLabel = getItemEquippedLocationLabel(pin, it.id);
       const row = document.createElement('div');
       row.className = 'macro-roll-wrap equipped-atk-row';
-      row.innerHTML = `
-        <button type="button" class="macro-roll-btn equipped-atk-btn" title="Atacar / Rolar no Chat 3D">
-          <strong>${getUiIcon('swords', 14)}<span></span><em class="eq-origin-pill"></em></strong>
-          <span class="macro-formula-lbl"></span>
-        </button>
-      `;
+      row.innerHTML =
+        '<button type="button" class="macro-roll-btn equipped-atk-btn" title="Atacar / Rolar no Chat 3D">' +
+          '<strong>' + getUiIcon('swords', 14) + '<span></span><em class="eq-origin-pill"></em></strong>' +
+          '<span class="macro-formula-lbl"></span>' +
+        '</button>';
       row.querySelector('.macro-roll-btn strong span').textContent = it.name;
       row.querySelector('.eq-origin-pill').textContent = locLabel || 'Mochila';
       row.querySelector('.macro-formula-lbl').textContent = stats.summary || 'Atacar';
@@ -983,13 +978,12 @@ function mountDnd5eSheet({
     pin.macros.forEach((m, idx) => {
       const row = document.createElement('div');
       row.className = 'macro-roll-wrap';
-      row.innerHTML = `
-        <button type="button" class="macro-roll-btn">
-          <strong>${getUiIcon('d20', 14)}<span></span></strong>
-          <span class="macro-formula-lbl"></span>
-        </button>
-        <button type="button" class="mini-btn" title="Remover ataque">${getUiIcon('close', 12)}</button>
-      `;
+      row.innerHTML =
+        '<button type="button" class="macro-roll-btn">' +
+          '<strong>' + getUiIcon('d20', 14) + '<span></span></strong>' +
+          '<span class="macro-formula-lbl"></span>' +
+        '</button>' +
+        '<button type="button" class="mini-btn" title="Remover ataque">' + getUiIcon('close', 12) + '</button>';
       row.querySelector('.macro-roll-btn strong span').textContent = m.name;
       row.querySelector('.macro-formula-lbl').textContent = [m.formula, m.damage].filter(Boolean).join(' • ');
       row.querySelector('.macro-roll-btn').onclick = () => {
@@ -1070,8 +1064,8 @@ function setupPopupWindowBehavior({ root, pin, board, isGM, onExtraCleanup }) {
 
     const maxLeft = Math.max(8, window.innerWidth - popW - 8);
     const maxTop = Math.max(60, window.innerHeight - popH - 12);
-    root.style.left = `${Math.max(8, Math.min(maxLeft, Math.round(initLeft)))}px`;
-    root.style.top = `${Math.max(60, Math.min(maxTop, Math.round(initTop)))}px`;
+    root.style.left = Math.max(8, Math.min(maxLeft, Math.round(initLeft))) + 'px';
+    root.style.top = Math.max(60, Math.min(maxTop, Math.round(initTop))) + 'px';
   };
   positionPopup();
 
@@ -1093,8 +1087,8 @@ function setupPopupWindowBehavior({ root, pin, board, isGM, onExtraCleanup }) {
     if (!dragging) return;
     const maxL = Math.max(8, window.innerWidth - root.offsetWidth - 8);
     const maxT = Math.max(60, window.innerHeight - 64);
-    root.style.left = `${Math.max(8, Math.min(maxL, Math.round(e.clientX - dragOffX)))}px`;
-    root.style.top = `${Math.max(60, Math.min(maxT, Math.round(e.clientY - dragOffY)))}px`;
+    root.style.left = Math.max(8, Math.min(maxL, Math.round(e.clientX - dragOffX))) + 'px';
+    root.style.top = Math.max(60, Math.min(maxT, Math.round(e.clientY - dragOffY))) + 'px';
   };
 
   const onDragEnd = (e) => {
@@ -1108,8 +1102,8 @@ function setupPopupWindowBehavior({ root, pin, board, isGM, onExtraCleanup }) {
     const maxT = Math.max(60, window.innerHeight - 64);
     const curL = parseFloat(root.style.left) || 14;
     const curT = parseFloat(root.style.top) || 68;
-    root.style.left = `${Math.max(8, Math.min(maxL, Math.round(curL)))}px`;
-    root.style.top = `${Math.max(60, Math.min(maxT, Math.round(curT)))}px`;
+    root.style.left = Math.max(8, Math.min(maxL, Math.round(curL))) + 'px';
+    root.style.top = Math.max(60, Math.min(maxT, Math.round(curT))) + 'px';
   };
 
   dragHandle.addEventListener('pointerdown', onDragStart);
@@ -1144,7 +1138,7 @@ function setupPopupWindowBehavior({ root, pin, board, isGM, onExtraCleanup }) {
 
 /**
  * Pop-up Flutuante Unificado do Jogador:
- * 1. Ficha 5e | 2. Inventário | 3. Diário | 4. Pin & Perfil
+ * 1. Ficha 5e | 2. Inventário & Corpo Humano | 3. Diário | 4. Pin & Perfil
  */
 export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' }) {
   if (activePlayerHubCleanup) activePlayerHubCleanup();
@@ -1167,7 +1161,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
   const combatPos = getPinCombatIndex(sceneId, pin.id);
   const sizeOptions = Object.entries(DND_SIZES)
-    .map(([key, spec]) => `<option value="${key}">${spec.label}</option>`)
+    .map(([key, spec]) => '<option value="' + key + '">' + spec.label + '</option>')
     .join('');
 
   const docThumbs = new Map();
@@ -1181,223 +1175,215 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     }
   }
 
+  const coinsHtml = [
+    ['cp', 'PC (Cobre)'],
+    ['sp', 'PP (Prata)'],
+    ['ep', 'PE (Electro)'],
+    ['gp', 'PO (Ouro)'],
+    ['pp', 'PL (Platina)']
+  ]
+    .map(
+      ([k, lbl]) =>
+        '<label class="field"><span>' +
+        lbl +
+        '</span><input class="modal-input bag-coin-input" data-coin="' +
+        k +
+        '" type="number" min="0" /></label>'
+    )
+    .join('');
+
+  const spritesHtml = [
+    ['front', 'Frente'],
+    ['back', 'Costas'],
+    ['left', 'Esquerda'],
+    ['right', 'Direita']
+  ]
+    .map(
+      ([dir, label]) =>
+        '<div class="sprite-slot" data-dir="' + dir + '">' +
+          '<div class="sprite-preview" id="pf-sp-prev-' + dir + '"></div>' +
+          '<span class="sprite-label">' + label + '</span>' +
+          '<div class="sprite-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm pf-sp-up" data-dir="' + dir + '">Subir</button>' +
+            '<button type="button" class="btn btn-danger-ghost btn-sm pf-sp-clr" data-dir="' + dir + '" title="Remover">' + getUiIcon('close', 12) + '</button>' +
+          '</div>' +
+        '</div>'
+    )
+    .join('');
+
+  const gmNotesHtml = isGM
+    ? '<label class="field">' +
+        '<span>Nota Secreta do Mestre (oculta dos jogadores)</span>' +
+        '<textarea class="modal-textarea" id="pf-gm-notes" rows="2" placeholder="Ganchos de campanha, segredos..."></textarea>' +
+      '</label>'
+    : '';
+
+  const pfFooterBtnHtml = !isGM
+    ? '<button type="button" class="btn btn-secondary btn-sm" id="pf-btn-switch">' + getUiIcon('users', 14) + '<span>Trocar / Criar Outro Personagem</span></button>'
+    : '<button type="button" class="btn btn-danger-ghost btn-sm" id="pf-btn-delete">' + getUiIcon('trash', 14) + '<span>Excluir Personagem</span></button>';
+
   root.classList.remove('minimized');
-  root.innerHTML = `
-    <div class="modal-card player-hub-card">
-      <div class="pin-viewer-header player-hub-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">
-        <div class="pin-avatar" id="pl-hub-avatar"></div>
-        <div class="pin-viewer-title">
-          <h3 id="pl-hub-name"></h3>
-          <div class="pin-badges">
-            <span class="mini-badge">Jogador</span>
-            <span class="mini-badge" id="pl-hub-class-badge"></span>
-            <span class="mini-badge" id="pl-hub-size-badge"></span>
-            ${combatPos > 0 ? `<span class="mini-badge badge-lock">Combate #${combatPos}</span>` : ''}
-          </div>
-        </div>
-        <div class="player-hub-win-controls">
-          <button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">${getUiIcon('minus', 14)}</button>
-          <button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">${getUiIcon('close', 14)}</button>
-        </div>
-      </div>
+  root.innerHTML =
+    '<div class="modal-card player-hub-card">' +
+      '<div class="pin-viewer-header player-hub-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">' +
+        '<div class="pin-avatar" id="pl-hub-avatar"></div>' +
+        '<div class="pin-viewer-title">' +
+          '<h3 id="pl-hub-name"></h3>' +
+          '<div class="pin-badges">' +
+            '<span class="mini-badge">Jogador</span>' +
+            '<span class="mini-badge" id="pl-hub-class-badge"></span>' +
+            '<span class="mini-badge" id="pl-hub-size-badge"></span>' +
+            (combatPos > 0 ? '<span class="mini-badge badge-lock">Combate #' + combatPos + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="player-hub-win-controls">' +
+          '<button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 14) + '</button>' +
+          '<button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">' + getUiIcon('close', 14) + '</button>' +
+        '</div>' +
+      '</div>' +
 
-      <div class="modal-tabs modal-tabs-4" role="tablist">
-        <button type="button" class="modal-tab ${initialTab === 'sheet' ? 'active' : ''}" data-tab="sheet">${getUiIcon('fileText', 14)}<span>Ficha 5e</span></button>
-        <button type="button" class="modal-tab ${initialTab === 'inventory' ? 'active' : ''}" data-tab="inventory">${getUiIcon('backpack', 14)}<span>Inventário</span></button>
-        <button type="button" class="modal-tab ${initialTab === 'journal' ? 'active' : ''}" data-tab="journal">${getUiIcon('bookOpen', 14)}<span>Diário</span></button>
-        <button type="button" class="modal-tab ${initialTab === 'profile' ? 'active' : ''}" data-tab="profile">${getUiIcon('user', 14)}<span>Pin & Perfil</span></button>
-      </div>
+      '<div class="modal-tabs modal-tabs-4" role="tablist">' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'inventory' ? 'active' : '') + '" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'journal' ? 'active' : '') + '" data-tab="journal">' + getUiIcon('bookOpen', 14) + '<span>Diário</span></button>' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'profile' ? 'active' : '') + '" data-tab="profile">' + getUiIcon('user', 14) + '<span>Pin & Perfil</span></button>' +
+      '</div>' +
 
-      <div class="modal-scroll-body">
-        <div class="tab-pane ${initialTab === 'sheet' ? 'active' : ''}" data-pane="sheet" id="pl-sheet-mount"></div>
+      '<div class="modal-scroll-body">' +
+        '<div class="tab-pane ' + (initialTab === 'sheet' ? 'active' : '') + '" data-pane="sheet" id="pl-sheet-mount"></div>' +
 
-                <!-- SUBABA 2: INVENTÁRIO & CORPO HUMANO -->
-        <div class="tab-pane ${initialTab === 'inventory' ? 'active' : ''}" data-pane="inventory">
-          <div class="dnd-card body-equip-card">
-            <div class="dnd-card-title dnd-title-spread">
-              <span>${getUiIcon('user', 14)} Equipamentos no Corpo Humano</span>
-              <button type="button" class="btn btn-primary btn-sm" id="btn-open-catalog">
-                ${getUiIcon('swords', 13)}<span>Catálogo D&D 5e</span>
-              </button>
-            </div>
+        '<!-- SUBABA 2: INVENTÁRIO & CORPO HUMANO -->' +
+        '<div class="tab-pane ' + (initialTab === 'inventory' ? 'active' : '') + '" data-pane="inventory">' +
+          '<div class="dnd-card body-equip-card">' +
+            '<div class="dnd-card-title dnd-title-spread">' +
+              '<span>' + getUiIcon('user', 14) + ' Equipamentos no Corpo Humano</span>' +
+              '<button type="button" class="btn btn-primary btn-sm" id="btn-open-catalog">' + getUiIcon('swords', 13) + '<span>Catálogo D&D 5e</span></button>' +
+            '</div>' +
+            '<div class="body-doll-stage" id="body-doll-stage">' +
+              '<svg class="body-silhouette-svg" viewBox="0 0 180 260" aria-hidden="true">' +
+                '<circle cx="90" cy="34" r="21" />' +
+                '<path d="M56 64 C56 56 124 56 124 64 L144 128 C146 135 136 139 132 132 L118 88 L114 148 L124 236 C125 245 112 247 110 238 L94 166 L86 166 L70 238 C68 247 55 245 56 236 L66 148 L62 88 L48 132 C44 139 34 135 36 128 Z" />' +
+              '</svg>' +
+              '<div id="body-main-slots" class="body-main-slots"></div>' +
+            '</div>' +
+            '<div class="body-acc-section">' +
+              '<span class="body-acc-title">Acessórios (3 espaços)</span>' +
+              '<div id="body-acc-slots" class="body-acc-slots"></div>' +
+            '</div>' +
+            '<div id="body-slot-picker" class="body-slot-picker hidden"></div>' +
+            '<div id="body-ac-bar" class="body-ac-bar"></div>' +
+          '</div>' +
 
-            <div class="body-doll-stage" id="body-doll-stage">
-              <svg class="body-silhouette-svg" viewBox="0 0 180 260" aria-hidden="true">
-                <circle cx="90" cy="34" r="21" />
-                <path d="M56 64 C56 56 124 56 124 64 L144 128 C146 135 136 139 132 132 L118 88 L114 148 L124 236 C125 245 112 247 110 238 L94 166 L86 166 L70 238 C68 247 55 245 56 236 L66 148 L62 88 L48 132 C44 139 34 135 36 128 Z" />
-              </svg>
-              <div id="body-main-slots" class="body-main-slots"></div>
-            </div>
+          '<div class="dnd-card">' +
+            '<div class="dnd-card-title">' + getUiIcon('coins', 14) + '<span>Moedas</span></div>' +
+            '<div class="bag-coins-grid">' + coinsHtml + '</div>' +
+          '</div>' +
 
-            <div class="body-acc-section">
-              <span class="body-acc-title">Acessórios (3 espaços)</span>
-              <div id="body-acc-slots" class="body-acc-slots"></div>
-            </div>
+          '<div class="dnd-card">' +
+            '<div class="dnd-card-title dnd-title-spread">' +
+              '<span>Mochila (Equipamentos & Itens)</span>' +
+              '<span class="mini-badge" id="bag-total-weight">0 kg</span>' +
+            '</div>' +
+            '<div class="bag-add-row">' +
+              '<input class="modal-input" id="bag-item-name" type="text" placeholder="Item rápido (ou use o Catálogo acima)" />' +
+              '<input class="modal-input" id="bag-item-qty" type="number" min="1" value="1" placeholder="Qtd" />' +
+              '<input class="modal-input" id="bag-item-weight" type="number" min="0" step="0.1" placeholder="kg" />' +
+              '<button type="button" class="btn btn-primary btn-sm" id="bag-item-add">' + getUiIcon('plus', 13) + '<span>Adicionar</span></button>' +
+            '</div>' +
+            '<div id="bag-items-list" class="bag-items-list"></div>' +
+          '</div>' +
 
-            <div id="body-slot-picker" class="body-slot-picker hidden"></div>
-            <div id="body-ac-bar" class="body-ac-bar"></div>
-          </div>
+          '<div class="dnd-card">' +
+            '<div class="dnd-card-title"><span>Documentos Guardados do Mapa</span></div>' +
+            '<div id="bag-docs-grid" class="inventory-grid"></div>' +
+          '</div>' +
+        '</div>' +
 
-          <div class="dnd-card">
-            <div class="dnd-card-title">${getUiIcon('coins', 14)}<span>Moedas</span></div>
-            <div class="bag-coins-grid">
-              ${[
-                ['cp', 'PC (Cobre)'],
-                ['sp', 'PP (Prata)'],
-                ['ep', 'PE (Electro)'],
-                ['gp', 'PO (Ouro)'],
-                ['pp', 'PL (Platina)']
-              ]
-                .map(
-                  ([k, lbl]) => `
-                <label class="field">
-                  <span>${lbl}</span>
-                  <input class="modal-input bag-coin-input" data-coin="${k}" type="number" min="0" />
-                </label>`
-                )
-                .join('')}
-            </div>
-          </div>
+        '<!-- SUBABA 3: DIÁRIO DE CAMPANHA -->' +
+        '<div class="tab-pane ' + (initialTab === 'journal' ? 'active' : '') + '" data-pane="journal">' +
+          '<div class="macro-add-box">' +
+            '<div class="field-grid-2">' +
+              '<label class="field">' +
+                '<span>Título da Anotação</span>' +
+                '<input class="modal-input" id="jr-title" type="text" placeholder="Ex.: Sessão 01 — Pista na Taverna" />' +
+              '</label>' +
+              '<label class="field">' +
+                '<span>Data / Sessão</span>' +
+                '<input class="modal-input" id="jr-date" type="text" placeholder="Ex.: Dia 4 • Sessão 2" />' +
+              '</label>' +
+            '</div>' +
+            '<label class="field">' +
+              '<span>Anotação</span>' +
+              '<textarea class="modal-textarea" id="jr-body" rows="3" placeholder="Registre NPCs, pistas, missões e eventos da campanha..."></textarea>' +
+            '</label>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="jr-add-btn">' + getUiIcon('plus', 13) + '<span>Salvar no Diário</span></button>' +
+          '</div>' +
+          '<div id="jr-list" class="journal-list"></div>' +
+        '</div>' +
 
-          <div class="dnd-card">
-            <div class="dnd-card-title dnd-title-spread">
-              <span>Mochila (Equipamentos & Itens)</span>
-              <span class="mini-badge" id="bag-total-weight">0 kg</span>
-            </div>
-            <div class="bag-add-row">
-              <input class="modal-input" id="bag-item-name" type="text" placeholder="Item rápido (ou use o Catálogo acima)" />
-              <input class="modal-input" id="bag-item-qty" type="number" min="1" value="1" placeholder="Qtd" />
-              <input class="modal-input" id="bag-item-weight" type="number" min="0" step="0.1" placeholder="kg" />
-              <button type="button" class="btn btn-primary btn-sm" id="bag-item-add">${getUiIcon('plus', 13)}<span>Adicionar</span></button>
-            </div>
-            <div id="bag-items-list" class="bag-items-list"></div>
-          </div>
+        '<!-- SUBABA 4: PIN & PERFIL (EDIÇÃO AO VIVO) -->' +
+        '<div class="tab-pane ' + (initialTab === 'profile' ? 'active' : '') + '" data-pane="profile">' +
+          '<div class="dnd-card">' +
+            '<div class="dnd-card-title">' + getUiIcon('user', 14) + '<span>Identidade & Pin no Mapa</span></div>' +
+            '<div class="field-grid-2">' +
+              '<label class="field">' +
+                '<span>Nome do Personagem</span>' +
+                '<input class="modal-input" id="pf-name" type="text" placeholder="Ex.: Lyra / Kaelen" />' +
+              '</label>' +
+              '<label class="field">' +
+                '<span>Tamanho (D&D 5e)</span>' +
+                '<select id="pf-size" class="modal-select">' + sizeOptions + '</select>' +
+              '</label>' +
+            '</div>' +
+            '<label class="field field-inline">' +
+              '<span>Cor do Pin</span>' +
+              '<input type="color" id="pf-color" />' +
+            '</label>' +
+          '</div>' +
 
-          <div class="dnd-card">
-            <div class="dnd-card-title">
-              <span>Documentos Guardados do Mapa</span>
-            </div>
-            <div id="bag-docs-grid" class="inventory-grid"></div>
-          </div>
-        </div>
-        <!-- SUBABA 3: DIÁRIO DE CAMPANHA -->
-        <div class="tab-pane ${initialTab === 'journal' ? 'active' : ''}" data-pane="journal">
-          <div class="macro-add-box">
-            <div class="field-grid-2">
-              <label class="field">
-                <span>Título da Anotação</span>
-                <input class="modal-input" id="jr-title" type="text" placeholder="Ex.: Sessão 01 — Pista na Taverna" />
-              </label>
-              <label class="field">
-                <span>Data / Sessão</span>
-                <input class="modal-input" id="jr-date" type="text" placeholder="Ex.: Dia 4 • Sessão 2" />
-              </label>
-            </div>
-            <label class="field">
-              <span>Anotação</span>
-              <textarea class="modal-textarea" id="jr-body" rows="3" placeholder="Registre NPCs, pistas, missões e eventos da campanha..."></textarea>
-            </label>
-            <button type="button" class="btn btn-primary btn-sm" id="jr-add-btn">${getUiIcon('plus', 13)}<span>Salvar no Diário</span></button>
-          </div>
-          <div id="jr-list" class="journal-list"></div>
-        </div>
+          '<div class="dnd-card">' +
+            '<div class="dnd-card-title">' + getUiIcon('message', 14) + '<span>Imagem para Conversa</span></div>' +
+            '<div class="media-upload-card">' +
+              '<div class="media-thumb doc-thumb-checkered" id="pf-dialogue-prev"></div>' +
+              '<div class="media-upload-info">' +
+                '<span class="hint-text" id="pf-dialogue-status"></span>' +
+                '<div class="btn-row">' +
+                  '<button type="button" class="btn btn-primary btn-sm" id="pf-btn-upload-dialogue">Escolher Retrato</button>' +
+                  '<button type="button" class="btn btn-danger-ghost btn-sm" id="pf-btn-clear-dialogue">Remover</button>' +
+                  '<input type="file" id="pf-input-dialogue" accept="image/png,image/webp,image/jpeg,image/*" hidden />' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
 
-        <!-- SUBABA 4: PIN & PERFIL (EDIÇÃO AO VIVO) -->
-        <div class="tab-pane ${initialTab === 'profile' ? 'active' : ''}" data-pane="profile">
-          <div class="dnd-card">
-            <div class="dnd-card-title">${getUiIcon('user', 14)}<span>Identidade & Pin no Mapa</span></div>
-            <div class="field-grid-2">
-              <label class="field">
-                <span>Nome do Personagem</span>
-                <input class="modal-input" id="pf-name" type="text" placeholder="Ex.: Lyra / Kaelen" />
-              </label>
-              <label class="field">
-                <span>Tamanho (D&D 5e)</span>
-                <select id="pf-size" class="modal-select">${sizeOptions}</select>
-              </label>
-            </div>
-            <label class="field field-inline">
-              <span>Cor do Pin</span>
-              <input type="color" id="pf-color" />
-            </label>
-          </div>
+          '<div class="dnd-card">' +
+            '<div class="dnd-card-title">Sprites Direcionais (4 lados)</div>' +
+            '<div class="sprite-grid-4">' + spritesHtml + '</div>' +
+            '<input type="file" id="pf-sprite-file" accept="image/*" hidden />' +
+          '</div>' +
 
-          <div class="dnd-card">
-            <div class="dnd-card-title">${getUiIcon('message', 14)}<span>Imagem para Conversa</span></div>
-            <div class="media-upload-card">
-              <div class="media-thumb doc-thumb-checkered" id="pf-dialogue-prev"></div>
-              <div class="media-upload-info">
-                <span class="hint-text" id="pf-dialogue-status"></span>
-                <div class="btn-row">
-                  <button type="button" class="btn btn-primary btn-sm" id="pf-btn-upload-dialogue">Escolher Retrato</button>
-                  <button type="button" class="btn btn-danger-ghost btn-sm" id="pf-btn-clear-dialogue">Remover</button>
-                  <input type="file" id="pf-input-dialogue" accept="image/png,image/webp,image/jpeg,image/*" hidden />
-                </div>
-              </div>
-            </div>
-          </div>
+          '<div class="dnd-card">' +
+            '<div class="dnd-card-title">Ícone Exclusivo (sem sprites)</div>' +
+            '<div id="pf-icon-picker"></div>' +
+          '</div>' +
 
-          <div class="dnd-card">
-            <div class="dnd-card-title">Sprites Direcionais (4 lados)</div>
-            <div class="sprite-grid-4">
-              ${[
-                ['front', 'Frente'],
-                ['back', 'Costas'],
-                ['left', 'Esquerda'],
-                ['right', 'Direita']
-              ]
-                .map(
-                  ([dir, label]) => `
-                <div class="sprite-slot" data-dir="${dir}">
-                  <div class="sprite-preview" id="pf-sp-prev-${dir}"></div>
-                  <span class="sprite-label">${label}</span>
-                  <div class="sprite-actions">
-                    <button type="button" class="btn btn-primary btn-sm pf-sp-up" data-dir="${dir}">Subir</button>
-                    <button type="button" class="btn btn-danger-ghost btn-sm pf-sp-clr" data-dir="${dir}" title="Remover">${getUiIcon('close', 12)}</button>
-                  </div>
-                </div>`
-                )
-                .join('')}
-            </div>
-            <input type="file" id="pf-sprite-file" accept="image/*" hidden />
-          </div>
+          '<div class="dnd-card">' +
+            '<label class="field">' +
+              '<span>Descrição / História</span>' +
+              '<textarea class="modal-textarea" id="pf-desc" rows="3" placeholder="Aparência, história breve, personalidade..."></textarea>' +
+            '</label>' +
+            gmNotesHtml +
+          '</div>' +
 
-          <div class="dnd-card">
-            <div class="dnd-card-title">Ícone Exclusivo (sem sprites)</div>
-            <div id="pf-icon-picker"></div>
-          </div>
+          '<div class="pf-footer-actions">' + pfFooterBtnHtml + '</div>' +
+        '</div>' +
+      '</div>' +
 
-          <div class="dnd-card">
-            <label class="field">
-              <span>Descrição / História</span>
-              <textarea class="modal-textarea" id="pf-desc" rows="3" placeholder="Aparência, história breve, personalidade..."></textarea>
-            </label>
-            ${
-              isGM
-                ? `<label class="field">
-                     <span>Nota Secreta do Mestre (oculta dos jogadores)</span>
-                     <textarea class="modal-textarea" id="pf-gm-notes" rows="2" placeholder="Ganchos de campanha, segredos..."></textarea>
-                   </label>`
-                : ''
-            }
-          </div>
-
-          <div class="pf-footer-actions">
-            ${
-              !isGM
-                ? `<button type="button" class="btn btn-secondary btn-sm" id="pf-btn-switch">${getUiIcon('users', 14)}<span>Trocar / Criar Outro Personagem</span></button>`
-                : `<button type="button" class="btn btn-danger-ghost btn-sm" id="pf-btn-delete">${getUiIcon('trash', 14)}<span>Excluir Personagem</span></button>`
-            }
-          </div>
-        </div>
-      </div>
-
-      <div class="modal-actions modal-actions-spread">
-        <span class="hint-text">Rolagens vão direto ao Chat 3D</span>
-        <button class="btn btn-primary btn-sm" id="pl-hub-close">Fechar</button>
-      </div>
-    </div>
-  `;
+      '<div class="modal-actions modal-actions-spread">' +
+        '<span class="hint-text">Rolagens vão direto ao Chat 3D</span>' +
+        '<button class="btn btn-primary btn-sm" id="pl-hub-close">Fechar</button>' +
+      '</div>' +
+    '</div>';
 
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
@@ -1434,10 +1420,10 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     const avatarEl = document.getElementById('pl-hub-avatar');
     const heroImg = dialogueUrl || spriteUrls.front || spriteUrls.right || spriteUrls.left || spriteUrls.back;
     avatarEl.style.borderColor = color;
-    avatarEl.style.background = `${color}22`;
+    avatarEl.style.background = color + '22';
     avatarEl.innerHTML = heroImg
-      ? `<img src="${heroImg}" alt="" />`
-      : `<span class="pin-avatar-svg" style="color:${color}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`;
+      ? '<img src="' + heroImg + '" alt="" />'
+      : '<span class="pin-avatar-svg" style="color:' + color + '">' + getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28) + '</span>';
 
     document.getElementById('pl-hub-name').textContent = pin.name || 'Personagem';
     const cls = pin.sheet.className?.trim() || 'Sem classe';
@@ -1448,7 +1434,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   };
   syncHeaderVisuals();
 
-  // 1. Monta Ficha 5e integrada ao Chat
+  // 1. Monta Ficha 5e integrada ao Chat e CA Automática
   const sheetHandle = mountDnd5eSheet({
     container: document.getElementById('pl-sheet-mount'),
     pin,
@@ -1458,7 +1444,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     onHeaderRefresh: syncHeaderVisuals
   });
 
-    // 2. Inventário, Corpo Humano & Catálogo D&D 5e
+  // 2. Inventário, Corpo Humano & Catálogo D&D 5e
   root.querySelectorAll('.bag-coin-input').forEach((inp) => {
     const k = inp.dataset.coin;
     inp.value = pin.bag.coins[k] ?? 0;
@@ -1474,7 +1460,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   const bodyAcBarEl = document.getElementById('body-ac-bar');
   const bagListEl = document.getElementById('bag-items-list');
   const bagWeightEl = document.getElementById('bag-total-weight');
-    let activeSlotPickKey = null;
+  let activeSlotPickKey = null;
   let activeBagEquipItemId = null;
 
   const openSlotPicker = (slotDef) => {
@@ -1495,13 +1481,13 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       return true;
     });
 
-    slotPickerEl.innerHTML = `
-      <div class="slot-picker-head">
-        <strong>Equipar em: ${slotDef.label}</strong>
-        <button type="button" class="mini-btn" id="slot-picker-close">${getUiIcon('close', 12)}</button>
-      </div>
-      <div class="slot-picker-list" id="slot-picker-list"></div>
-    `;
+    slotPickerEl.innerHTML =
+      '<div class="slot-picker-head">' +
+        '<strong>Equipar em: ' + slotDef.label + '</strong>' +
+        '<button type="button" class="mini-btn" id="slot-picker-close">' + getUiIcon('close', 12) + '</button>' +
+      '</div>' +
+      '<div class="slot-picker-list" id="slot-picker-list"></div>';
+
     slotPickerEl.querySelector('#slot-picker-close').onclick = () => {
       activeSlotPickKey = null;
       slotPickerEl.classList.add('hidden');
@@ -1553,7 +1539,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     bodyMainEl.innerHTML = '';
     bodyAccEl.innerHTML = '';
 
-    // Verifica se há arma de 2 mãos bloqueando ambas as mãos
     const twoHandId = eq.rightHand && eq.rightHand === eq.leftHand ? eq.rightHand : null;
 
     BODY_SLOTS.forEach((slotDef) => {
@@ -1575,18 +1560,17 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         (isLockedSecondHand ? ' locked-2h' : item ? ' filled' : ' empty');
 
       if (isLockedSecondHand) {
-        card.innerHTML = `
-          <div class="bs-top-row">
-            <span class="bs-label">${slotDef.label}</span>
-            <span class="bs-2h-lock-pill">2 Mãos</span>
-          </div>
-          <strong class="bs-item-name" title=""></strong>
-          <span class="bs-item-meta">Bloqueada pela arma de 2 mãos</span>
-          <div class="bs-btn-row">
-            <button type="button" class="bs-swap-btn" title="Trocar por item de 1 mão ou escudo">Trocar</button>
-            <button type="button" class="bs-swap-btn bs-free-2h" title="Desequipar arma de 2 mãos">Liberar</button>
-          </div>
-        `;
+        card.innerHTML =
+          '<div class="bs-top-row">' +
+            '<span class="bs-label">' + slotDef.label + '</span>' +
+            '<span class="bs-2h-lock-pill">2 Mãos</span>' +
+          '</div>' +
+          '<strong class="bs-item-name" title=""></strong>' +
+          '<span class="bs-item-meta">Bloqueada pela arma de 2 mãos</span>' +
+          '<div class="bs-btn-row">' +
+            '<button type="button" class="bs-swap-btn" title="Trocar por item de 1 mão ou escudo">Trocar</button>' +
+            '<button type="button" class="bs-swap-btn bs-free-2h" title="Desequipar arma de 2 mãos">Liberar</button>' +
+          '</div>';
         const nameEl = card.querySelector('.bs-item-name');
         nameEl.textContent = item.name;
         nameEl.title = item.name;
@@ -1601,12 +1585,11 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           persistPlayer();
         };
       } else if (!item) {
-        card.innerHTML = `
-          <span class="bs-label">${slotDef.label}</span>
-          <button type="button" class="bs-empty-pick" title="Escolher item compatível para ${slotDef.label}">
-            ${getUiIcon('plus', 11)}<span>Vazio</span>
-          </button>
-        `;
+        card.innerHTML =
+          '<span class="bs-label">' + slotDef.label + '</span>' +
+          '<button type="button" class="bs-empty-pick" title="Escolher item compatível para ' + slotDef.label + '">' +
+            getUiIcon('plus', 11) + '<span>Vazio</span>' +
+          '</button>';
         card.querySelector('.bs-empty-pick').onclick = () => openSlotPicker(slotDef);
       } else {
         const attackable = canItemAttack(item);
@@ -1619,22 +1602,19 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           ? '+' + item.acBonus + ' CA'
           : 'Equipado';
 
-        card.innerHTML = `
-          <div class="bs-top-row">
-            <span class="bs-label">${slotDef.label}${isPrimaryTwoHand ? ' (2M)' : ''}</span>
-            <button type="button" class="bs-unequip-btn" title="Desequipar (volta para a mochila)">${getUiIcon('close', 10)}</button>
-          </div>
-          <strong class="bs-item-name" title=""></strong>
-          <span class="bs-item-meta"></span>
-          <div class="bs-btn-row">
-            ${
-              attackable
-                ? '<button type="button" class="bs-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 11) + '<span>Atacar</span></button>'
-                : ''
-            }
-            <button type="button" class="bs-swap-btn" title="Trocar item deste espaço">Trocar</button>
-          </div>
-        `;
+        card.innerHTML =
+          '<div class="bs-top-row">' +
+            '<span class="bs-label">' + slotDef.label + (isPrimaryTwoHand ? ' (2M)' : '') + '</span>' +
+            '<button type="button" class="bs-unequip-btn" title="Desequipar (volta para a mochila)">' + getUiIcon('close', 10) + '</button>' +
+          '</div>' +
+          '<strong class="bs-item-name" title=""></strong>' +
+          '<span class="bs-item-meta"></span>' +
+          '<div class="bs-btn-row">' +
+            (attackable
+              ? '<button type="button" class="bs-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 11) + '<span>Atacar</span></button>'
+              : '') +
+            '<button type="button" class="bs-swap-btn" title="Trocar item deste espaço">Trocar</button>' +
+          '</div>';
         const nameEl = card.querySelector('.bs-item-name');
         nameEl.textContent = item.name;
         nameEl.title = item.name;
@@ -1663,7 +1643,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       else bodyMainEl.appendChild(card);
     });
 
-        const acInfo = computeEquippedAc(pin);
+    const acInfo = computeEquippedAc(pin);
     const isAutoAc = pin.sheet?.autoAc !== false;
     const warnHtml = acInfo.warnings?.length
       ? '<div class="dnd-ac-alerts">' +
@@ -1671,21 +1651,18 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         '</div>'
       : '';
 
-    bodyAcBarEl.innerHTML = `
-      <div class="body-ac-summary-row">
-        <span class="hint-text">
-          ${getUiIcon('shield', 13)}
-          <strong>CA ${acInfo.total}</strong> (${acInfo.formulaText})
-        </span>
-        ${
-          isAutoAc
-            ? '<span class="dnd-auto-ac-pill is-auto">Rastreio Auto</span>'
-            : '<button type="button" class="btn btn-secondary btn-sm" id="btn-apply-eq-ac">Aplicar CA ' + acInfo.total + '</button>'
-        }
-      </div>
-      <span class="hint-text">Proficiências da classe/raça: <strong>${acInfo.proficiencies.label}</strong></span>
-      ${warnHtml}
-    `;
+    bodyAcBarEl.innerHTML =
+      '<div class="body-ac-summary-row">' +
+        '<span class="hint-text">' +
+          getUiIcon('shield', 13) +
+          ' <strong>CA ' + acInfo.total + '</strong> (' + acInfo.formulaText + ')' +
+        '</span>' +
+        (isAutoAc
+          ? '<span class="dnd-auto-ac-pill is-auto">Rastreio Auto</span>'
+          : '<button type="button" class="btn btn-secondary btn-sm" id="btn-apply-eq-ac">Aplicar CA ' + acInfo.total + '</button>') +
+      '</div>' +
+      '<span class="hint-text">Proficiências da classe/raça: <strong>' + acInfo.proficiencies.label + '</strong></span>' +
+      warnHtml;
 
     const applyBtn = bodyAcBarEl.querySelector('#btn-apply-eq-ac');
     if (applyBtn) {
@@ -1728,41 +1705,42 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         if (w > 0) metaBits.push((qty * w).toFixed(1).replace('.', ',') + ' kg');
         if (bodyLocLabel) metaBits.push('No corpo: ' + bodyLocLabel);
 
+        const eqTitle = bodyLocLabel
+          ? 'Equipado no corpo (clique para desequipar)'
+          : equipped
+          ? 'Desmarcar como equipado'
+          : 'Marcar como equipado na mochila (habilita ataque)';
+
+        const bodyBtnHtml = compatSlots.length > 0
+          ? '<button type="button" class="mini-btn bag-send-body" title="Equipar no espaço coerente do Corpo Humano (' +
+              (isTwoHand ? 'Ambas as Mãos' : compatSlots.map((s) => s.label).join(' / ')) +
+            ')">' + getUiIcon('user', 12) + '</button>'
+          : '';
+
         const row = document.createElement('div');
         row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '');
-        row.innerHTML = `
-          <div class="macro-row-info">
-            <div class="bag-item-title-line">
-              <strong></strong>
-              ${handOrSlotBadge ? '<span class="bag-slot-tag' + (isTwoHand ? ' is-2h' : '') + '">' + handOrSlotBadge + '</span>' : ''}
-              ${equipped ? '<span class="bag-eq-badge">' + (bodyLocLabel || 'Equipado') + '</span>' : ''}
-            </div>
-            <span class="hint-text"></span>
-          </div>
-          <div class="bag-row-controls">
-            ${
-              equipped && attackable
-                ? '<button type="button" class="btn btn-primary btn-sm bag-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 12) + '<span>Atacar</span></button>'
-                : ''
-            }
-            <button type="button" class="mini-btn bag-toggle-eq ${equipped ? 'active' : ''}" title="${bodyLocLabel ? 'Equipado no corpo (clique para desequipar)' : equipped ? 'Desmarcar como equipado' : 'Marcar como equipado na mochila (habilita ataque)'}">
-              ${getUiIcon('shield', 12)}
-            </button>
-            ${
-              compatSlots.length > 0
-                ? '<button type="button" class="mini-btn bag-send-body" title="Equipar no espaço coerente do Corpo Humano (' +
-                    (isTwoHand ? 'Ambas as Mãos' : compatSlots.map((s) => s.label).join(' / ')) +
-                    ')">' +
-                    getUiIcon('user', 12) +
-                  '</button>'
-                : ''
-            }
-            <button type="button" class="mini-btn bag-dec" title="Diminuir">${getUiIcon('minus', 12)}</button>
-            <span class="bag-qty-pill">${qty}</span>
-            <button type="button" class="mini-btn bag-inc" title="Aumentar">${getUiIcon('plus', 12)}</button>
-            <button type="button" class="mini-btn bag-del" title="Remover">${getUiIcon('trash', 12)}</button>
-          </div>
-        `;
+        row.innerHTML =
+          '<div class="macro-row-info">' +
+            '<div class="bag-item-title-line">' +
+              '<strong></strong>' +
+              (handOrSlotBadge ? '<span class="bag-slot-tag' + (isTwoHand ? ' is-2h' : '') + '">' + handOrSlotBadge + '</span>' : '') +
+              (equipped ? '<span class="bag-eq-badge">' + (bodyLocLabel || 'Equipado') + '</span>' : '') +
+            '</div>' +
+            '<span class="hint-text"></span>' +
+          '</div>' +
+          '<div class="bag-row-controls">' +
+            (equipped && attackable
+              ? '<button type="button" class="btn btn-primary btn-sm bag-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 12) + '<span>Atacar</span></button>'
+              : '') +
+            '<button type="button" class="mini-btn bag-toggle-eq ' + (equipped ? 'active' : '') + '" title="' + eqTitle + '">' +
+              getUiIcon('shield', 12) +
+            '</button>' +
+            bodyBtnHtml +
+            '<button type="button" class="mini-btn bag-dec" title="Diminuir">' + getUiIcon('minus', 12) + '</button>' +
+            '<span class="bag-qty-pill">' + qty + '</span>' +
+            '<button type="button" class="mini-btn bag-inc" title="Aumentar">' + getUiIcon('plus', 12) + '</button>' +
+            '<button type="button" class="mini-btn bag-del" title="Remover">' + getUiIcon('trash', 12) + '</button>' +
+          '</div>';
 
         row.querySelector('strong').textContent = it.name;
         row.querySelector('.hint-text').textContent = metaBits.join(' • ') || (it.props || 'Item na mochila');
@@ -1785,7 +1763,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         const sendBodyBtn = row.querySelector('.bag-send-body');
         if (sendBodyBtn) {
           sendBodyBtn.onclick = () => {
-            // Se só existe 1 opção coerente (ex: Corpo, Roupa, Cabeça, Pernas ou Arma de 2 Mãos), equipa direto
             if (isTwoHand || compatSlots.length === 1) {
               const res = equipItemToBodySlot(pin, it.id, compatSlots[0].key);
               if (!res.ok) {
@@ -1798,7 +1775,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
               persistPlayer();
               return;
             }
-            // Se há 2+ opções coerentes (Mão Dir/Esq ou Acessório 1/2/3), abre só essas opções abaixo do item
             activeBagEquipItemId = activeBagEquipItemId === it.id ? null : it.id;
             renderBagItems();
           };
@@ -1822,7 +1798,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
           persistPlayer();
         };
 
-        // Seletor inline coerente (ex.: só "Mão Direita | Mão Esquerda" ou "Acessório 1 | 2 | 3")
         if (activeBagEquipItemId === it.id && compatSlots.length > 1) {
           const chooser = document.createElement('div');
           chooser.className = 'bag-inline-slot-chooser';
@@ -1853,6 +1828,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     }
     bagWeightEl.textContent = totalWeight.toFixed(1).replace('.', ',') + ' kg';
   };
+
   const renderInventoryAndBody = () => {
     renderBodyDoll();
     renderBagItems();
@@ -1899,22 +1875,19 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   const bagDocsGrid = document.getElementById('bag-docs-grid');
   const savedDocs = Array.isArray(state.inventory) ? state.inventory : [];
   if (!savedDocs.length) {
-    bagDocsGrid.innerHTML = `<p class="hint-text">Nenhum documento guardado no mapa ainda.</p>`;
+    bagDocsGrid.innerHTML = '<p class="hint-text">Nenhum documento guardado no mapa ainda.</p>';
   } else {
     savedDocs.forEach((doc) => {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'inventory-card';
       const thumb = docThumbs.get(doc.id);
-      card.innerHTML = `
-        <div class="inventory-thumb doc-thumb-checkered" style="border-color:${doc.color || '#d4a64f'}">
-          ${thumb ? `<img src="${thumb}" alt="" />` : `<span class="pin-avatar-svg" style="color:${doc.color || '#d4a64f'}">${getIconMarkup(doc.iconId || 'scroll', 26)}</span>`}
-        </div>
-        <div class="inventory-info">
-          <strong></strong>
-          <span class="hint-text"></span>
-        </div>
-      `;
+      const docColor = doc.color || '#d4a64f';
+      card.innerHTML =
+        '<div class="inventory-thumb doc-thumb-checkered" style="border-color:' + docColor + '">' +
+          (thumb ? '<img src="' + thumb + '" alt="" />' : '<span class="pin-avatar-svg" style="color:' + docColor + '">' + getIconMarkup(doc.iconId || 'scroll', 26) + '</span>') +
+        '</div>' +
+        '<div class="inventory-info"><strong></strong><span class="hint-text"></span></div>';
       card.querySelector('strong').textContent = doc.name || 'Documento';
       const snippet = (doc.description || '').trim();
       card.querySelector('.hint-text').textContent = snippet ? snippet.slice(0, 64) + (snippet.length > 64 ? '…' : '') : 'Abrir documento';
@@ -1928,22 +1901,18 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   const renderJournal = () => {
     jrListEl.innerHTML = '';
     if (!pin.journal.length) {
-      jrListEl.innerHTML = `<p class="hint-text">Nenhuma anotação no diário ainda.</p>`;
+      jrListEl.innerHTML = '<p class="hint-text">Nenhuma anotação no diário ainda.</p>';
       return;
     }
     pin.journal.forEach((entry, idx) => {
       const card = document.createElement('div');
       card.className = 'journal-entry-card';
-      card.innerHTML = `
-        <div class="journal-entry-head">
-          <div>
-            <strong></strong>
-            <span class="mini-badge"></span>
-          </div>
-          <button type="button" class="mini-btn jr-del-btn" title="Excluir anotação">${getUiIcon('trash', 13)}</button>
-        </div>
-        <p class="journal-entry-body"></p>
-      `;
+      card.innerHTML =
+        '<div class="journal-entry-head">' +
+          '<div><strong></strong><span class="mini-badge"></span></div>' +
+          '<button type="button" class="mini-btn jr-del-btn" title="Excluir anotação">' + getUiIcon('trash', 13) + '</button>' +
+        '</div>' +
+        '<p class="journal-entry-body"></p>';
       card.querySelector('strong').textContent = entry.title || 'Anotação';
       const dateBadge = card.querySelector('.mini-badge');
       if (entry.date?.trim()) dateBadge.textContent = entry.date;
@@ -1965,7 +1934,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     const body = document.getElementById('jr-body').value.trim();
     if (!title && !body) { showToast('Escreva um título ou anotação para salvar no diário.', 'error'); return; }
     pin.journal.unshift({
-      id: `jr_${Date.now()}`,
+      id: 'jr_' + Date.now(),
       title: title || 'Anotação de Campanha',
       date: date || new Date().toLocaleDateString('pt-BR'),
       body
@@ -2026,7 +1995,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   const pfDiagPrev = document.getElementById('pf-dialogue-prev');
   const pfDiagStatus = document.getElementById('pf-dialogue-status');
   const renderPfDialogue = () => {
-    pfDiagPrev.innerHTML = dialogueUrl ? `<img src="${dialogueUrl}" alt="" />` : `<span class="thumb-empty">RETRATO</span>`;
+    pfDiagPrev.innerHTML = dialogueUrl ? '<img src="' + dialogueUrl + '" alt="" />' : '<span class="thumb-empty">RETRATO</span>';
     pfDiagStatus.textContent = dialogueUrl
       ? 'Retrato ativo (transparência .png preservada).'
       : 'Usado nas caixas de conversa e no avatar do personagem.';
@@ -2048,7 +2017,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       renderPfDialogue();
       syncHeaderVisuals();
       persistPlayer({ dialogueImageId: media.id }, [media.id]);
-      showToast(`Retrato atualizado (${formatBytes(media.compressedSize)}).`);
+      showToast('Retrato atualizado (' + formatBytes(media.compressedSize) + ').');
     } catch {
       showToast('Erro ao processar imagem para conversa.', 'error');
     }
@@ -2063,11 +2032,11 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
   const renderPfSprites = () => {
     for (const dir of ['front', 'back', 'left', 'right']) {
-      const box = document.getElementById(`pf-sp-prev-${dir}`);
+      const box = document.getElementById('pf-sp-prev-' + dir);
       if (!box) continue;
       box.innerHTML = spriteUrls[dir]
-        ? `<img src="${spriteUrls[dir]}" alt="" />`
-        : `<span class="thumb-empty">${dir.toUpperCase()}</span>`;
+        ? '<img src="' + spriteUrls[dir] + '" alt="" />'
+        : '<span class="thumb-empty">' + dir.toUpperCase() + '</span>';
     }
   };
   renderPfSprites();
@@ -2102,15 +2071,25 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       renderPfSprites();
       syncHeaderVisuals();
       persistPlayer({ sprites: { ...pin.sprites } }, [media.id]);
-      showToast(`Sprite (${pendingDir}) atualizado (${formatBytes(media.compressedSize)}).`);
+      showToast('Sprite (' + pendingDir + ') atualizado (' + formatBytes(media.compressedSize) + ').');
     } catch {
       showToast('Erro ao processar sprite.', 'error');
     }
   };
 
-  const onStatsEvent = () => sheetHandle.syncExternalStats();
+  const onStatsEvent = () => {
+    sheetHandle.syncExternalStats();
+    renderBodyDoll();
+  };
+  const onBagUpdated = (ev) => {
+    if (ev.detail?.pinId === pin.id) {
+      renderInventoryAndBody();
+      persistPlayer();
+    }
+  };
   window.addEventListener('vtt:remote-sync', onStatsEvent);
   window.addEventListener('vtt:pin-stats-changed', onStatsEvent);
+  window.addEventListener('vtt:bag-updated', onBagUpdated);
 
   const close = setupPopupWindowBehavior({
     root,
@@ -2120,6 +2099,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     onExtraCleanup: () => {
       window.removeEventListener('vtt:remote-sync', onStatsEvent);
       window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
+      window.removeEventListener('vtt:bag-updated', onBagUpdated);
       tempUrls.forEach((u) => URL.revokeObjectURL(u));
     }
   });
@@ -2137,7 +2117,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     delBtn.onclick = async () => {
       const ok = await showModalConfirm({
         title: 'Excluir Personagem',
-        message: `Remover "${pin.name}" (incluindo ficha, mochila e diário) deste mapa?`,
+        message: 'Remover "' + pin.name + '" (incluindo ficha, mochila e diário) deste mapa?',
         confirmText: 'Excluir'
       });
       if (ok) {
@@ -2145,7 +2125,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         if (state.selectedPinId === pin.id) setSelectedPin(null);
         removePin(sceneId, pin.id);
         board.requestRender();
-        showToast(`"${pin.name}" removido.`);
+        showToast('"' + pin.name + '" removido.');
       }
     };
   }
@@ -2167,53 +2147,47 @@ export async function openNpcSheetPopup({ pin, sceneId, board }) {
 
   const combatPos = getPinCombatIndex(sceneId, pin.id);
   const roleLabel = pin.roleTag === 'enemy' ? 'Inimigo' : pin.roleTag === 'ally' ? 'Aliado' : 'NPC';
+  const pinColor = pin.color || '#ef4444';
   let npcSecretRoll = isGM;
 
   root.classList.remove('minimized');
-  root.innerHTML = `
-    <div class="modal-card player-hub-card">
-      <div class="pin-viewer-header player-hub-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">
-        <div class="pin-avatar" style="border-color:${pin.color || '#ef4444'}; background:${pin.color || '#ef4444'}22;">
-          ${
-            spriteUrl
-              ? `<img src="${spriteUrl}" alt="" />`
-              : `<span class="pin-avatar-svg" style="color:${pin.color || '#ef4444'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`
-          }
-        </div>
-        <div class="pin-viewer-title">
-          <h3 id="npc-sh-name"></h3>
-          <div class="pin-badges">
-            <span class="mini-badge">${roleLabel}</span>
-            <span class="mini-badge" id="npc-sh-class-badge"></span>
-            <span class="mini-badge">${DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)'}</span>
-            ${combatPos > 0 ? `<span class="mini-badge badge-lock">Combate #${combatPos}</span>` : ''}
-          </div>
-        </div>
-        <div class="player-hub-win-controls">
-          <button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">${getUiIcon('minus', 14)}</button>
-          <button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">${getUiIcon('close', 14)}</button>
-        </div>
-      </div>
+  root.innerHTML =
+    '<div class="modal-card player-hub-card">' +
+      '<div class="pin-viewer-header player-hub-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">' +
+        '<div class="pin-avatar" style="border-color:' + pinColor + '; background:' + pinColor + '22;">' +
+          (spriteUrl
+            ? '<img src="' + spriteUrl + '" alt="" />'
+            : '<span class="pin-avatar-svg" style="color:' + pinColor + '">' + getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28) + '</span>') +
+        '</div>' +
+        '<div class="pin-viewer-title">' +
+          '<h3 id="npc-sh-name"></h3>' +
+          '<div class="pin-badges">' +
+            '<span class="mini-badge">' + roleLabel + '</span>' +
+            '<span class="mini-badge" id="npc-sh-class-badge"></span>' +
+            '<span class="mini-badge">' + (DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)') + '</span>' +
+            (combatPos > 0 ? '<span class="mini-badge badge-lock">Combate #' + combatPos + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="player-hub-win-controls">' +
+          '<button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 14) + '</button>' +
+          '<button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">' + getUiIcon('close', 14) + '</button>' +
+        '</div>' +
+      '</div>' +
 
-      ${
-        isGM
-          ? `<label class="chat-secret-row npc-secret-bar">
-               <input type="checkbox" id="npc-sh-secret" checked />
-               <span>Rolar dados deste NPC ocultos no chat (visível só para o Mestre)</span>
-             </label>`
-          : ''
-      }
+      (isGM
+        ? '<label class="chat-secret-row npc-secret-bar">' +
+            '<input type="checkbox" id="npc-sh-secret" checked />' +
+            '<span>Rolar dados deste NPC ocultos no chat (visível só para o Mestre)</span>' +
+          '</label>'
+        : '') +
 
-      <div class="modal-scroll-body">
-        <div id="npc-sheet-mount"></div>
-      </div>
+      '<div class="modal-scroll-body"><div id="npc-sheet-mount"></div></div>' +
 
-      <div class="modal-actions modal-actions-spread">
-        <button type="button" class="btn btn-secondary btn-sm" id="npc-sh-open-profile">${getUiIcon('settings', 13)}<span>Perfil / Sprites</span></button>
-        <button type="button" class="btn btn-primary btn-sm" id="pl-hub-close">Fechar</button>
-      </div>
-    </div>
-  `;
+      '<div class="modal-actions modal-actions-spread">' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="npc-sh-open-profile">' + getUiIcon('settings', 13) + '<span>Perfil / Sprites</span></button>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="pl-hub-close">Fechar</button>' +
+      '</div>' +
+    '</div>';
 
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
@@ -2221,7 +2195,7 @@ export async function openNpcSheetPopup({ pin, sceneId, board }) {
   document.getElementById('npc-sh-name').textContent = pin.name || 'NPC';
   const syncNpcHeader = () => {
     const cls = pin.sheet.className?.trim() || 'Ficha 5e';
-    document.getElementById('npc-sh-class-badge').textContent = `${cls} • ND/Nv ${pin.sheet.level || 1}`;
+    document.getElementById('npc-sh-class-badge').textContent = cls + ' • ND/Nv ' + (pin.sheet.level || 1);
   };
   syncNpcHeader();
 
@@ -2288,75 +2262,68 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
   let frontSpriteUrl = null;
 
   const sizeOptions = Object.entries(DND_SIZES)
-    .map(([key, spec]) => `<option value="${key}">${spec.label}</option>`)
+    .map(([key, spec]) => '<option value="' + key + '">' + spec.label + '</option>')
     .join('');
 
-  root.innerHTML = `
-    <div class="modal-card quick-create-card">
-      <div class="pin-viewer-header">
-        <div class="pin-avatar doc-avatar">
-          <span class="pin-avatar-svg" style="color:var(--accent-bright)">${getUiIcon('user', 24)}</span>
-        </div>
-        <div class="pin-viewer-title">
-          <h3>Novo Personagem</h3>
-          <div class="pin-badges">
-            <span class="mini-badge">Criação Rápida • Ficha 5e pronta</span>
-          </div>
-        </div>
-      </div>
+  root.innerHTML =
+    '<div class="modal-card quick-create-card">' +
+      '<div class="pin-viewer-header">' +
+        '<div class="pin-avatar doc-avatar">' +
+          '<span class="pin-avatar-svg" style="color:var(--accent-bright)">' + getUiIcon('user', 24) + '</span>' +
+        '</div>' +
+        '<div class="pin-viewer-title">' +
+          '<h3>Novo Personagem</h3>' +
+          '<div class="pin-badges"><span class="mini-badge">Criação Rápida • Ficha 5e pronta</span></div>' +
+        '</div>' +
+      '</div>' +
 
-      <div class="modal-scroll-body">
-        <div class="field-grid-2">
-          <label class="field">
-            <span>Nome do Personagem</span>
-            <input class="modal-input" id="pl-cr-name" type="text" placeholder="Ex.: Lyra / Kaelen" />
-          </label>
-          <label class="field">
-            <span>Tamanho (D&D 5e)</span>
-            <select id="pl-cr-size" class="modal-select">${sizeOptions}</select>
-          </label>
-        </div>
+      '<div class="modal-scroll-body">' +
+        '<div class="field-grid-2">' +
+          '<label class="field">' +
+            '<span>Nome do Personagem</span>' +
+            '<input class="modal-input" id="pl-cr-name" type="text" placeholder="Ex.: Lyra / Kaelen" />' +
+          '</label>' +
+          '<label class="field">' +
+            '<span>Tamanho (D&D 5e)</span>' +
+            '<select id="pl-cr-size" class="modal-select">' + sizeOptions + '</select>' +
+          '</label>' +
+        '</div>' +
 
-        <label class="field field-inline">
-          <span>Cor do Pin</span>
-          <input type="color" id="pl-cr-color" />
-        </label>
+        '<label class="field field-inline">' +
+          '<span>Cor do Pin</span>' +
+          '<input type="color" id="pl-cr-color" />' +
+        '</label>' +
 
-        <div class="quick-media-grid">
-          <div class="quick-media-slot">
-            <div class="sprite-preview doc-thumb-checkered" id="pl-cr-diag-prev">
-              <span class="thumb-empty">RETRATO</span>
-            </div>
-            <span class="sprite-label">Imagem para Conversa (opcional)</span>
-            <div class="sprite-actions">
-              <button type="button" class="btn btn-primary btn-sm" id="pl-cr-diag-up">Subir</button>
-              <button type="button" class="btn btn-danger-ghost btn-sm" id="pl-cr-diag-clr" title="Remover">${getUiIcon('close', 12)}</button>
-            </div>
-            <input type="file" id="pl-cr-diag-file" accept="image/png,image/webp,image/jpeg,image/*" hidden />
-          </div>
+        '<div class="quick-media-grid">' +
+          '<div class="quick-media-slot">' +
+            '<div class="sprite-preview doc-thumb-checkered" id="pl-cr-diag-prev"><span class="thumb-empty">RETRATO</span></div>' +
+            '<span class="sprite-label">Imagem para Conversa (opcional)</span>' +
+            '<div class="sprite-actions">' +
+              '<button type="button" class="btn btn-primary btn-sm" id="pl-cr-diag-up">Subir</button>' +
+              '<button type="button" class="btn btn-danger-ghost btn-sm" id="pl-cr-diag-clr" title="Remover">' + getUiIcon('close', 12) + '</button>' +
+            '</div>' +
+            '<input type="file" id="pl-cr-diag-file" accept="image/png,image/webp,image/jpeg,image/*" hidden />' +
+          '</div>' +
 
-          <div class="quick-media-slot">
-            <div class="sprite-preview doc-thumb-checkered" id="pl-cr-sp-prev">
-              <span class="thumb-empty">FRENTE</span>
-            </div>
-            <span class="sprite-label">Sprite do Mapa (opcional)</span>
-            <div class="sprite-actions">
-              <button type="button" class="btn btn-primary btn-sm" id="pl-cr-sp-up">Subir</button>
-              <button type="button" class="btn btn-danger-ghost btn-sm" id="pl-cr-sp-clr" title="Remover">${getUiIcon('close', 12)}</button>
-            </div>
-            <input type="file" id="pl-cr-sp-file" accept="image/*" hidden />
-          </div>
-        </div>
+          '<div class="quick-media-slot">' +
+            '<div class="sprite-preview doc-thumb-checkered" id="pl-cr-sp-prev"><span class="thumb-empty">FRENTE</span></div>' +
+            '<span class="sprite-label">Sprite do Mapa (opcional)</span>' +
+            '<div class="sprite-actions">' +
+              '<button type="button" class="btn btn-primary btn-sm" id="pl-cr-sp-up">Subir</button>' +
+              '<button type="button" class="btn btn-danger-ghost btn-sm" id="pl-cr-sp-clr" title="Remover">' + getUiIcon('close', 12) + '</button>' +
+            '</div>' +
+            '<input type="file" id="pl-cr-sp-file" accept="image/*" hidden />' +
+          '</div>' +
+        '</div>' +
 
-        <p class="hint-text">Vida, CA, atributos, macros, outros 3 sprites e descrição ficam editáveis direto no pop-up assim que o personagem entrar no mapa.</p>
-      </div>
+        '<p class="hint-text">Classe, raça, CA automática, atributos, equipamentos, macros e sprites ficam editáveis direto no pop-up assim que o personagem entrar no mapa.</p>' +
+      '</div>' +
 
-      <div class="modal-actions">
-        <button type="button" class="btn btn-secondary" id="pl-cr-cancel">Cancelar</button>
-        <button type="button" class="btn btn-primary" id="pl-cr-save">${getUiIcon('plus', 14)}<span>Criar e Abrir Ficha</span></button>
-      </div>
-    </div>
-  `;
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn btn-secondary" id="pl-cr-cancel">Cancelar</button>' +
+        '<button type="button" class="btn btn-primary" id="pl-cr-save">' + getUiIcon('plus', 14) + '<span>Criar e Abrir Ficha</span></button>' +
+      '</div>' +
+    '</div>';
 
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
@@ -2365,7 +2332,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
   const sizeSelect = document.getElementById('pl-cr-size');
   const colorInput = document.getElementById('pl-cr-color');
 
-  nameInput.value = `Jogador ${(getSceneById(sceneId)?.pins?.length || 0) + 1}`;
+  nameInput.value = 'Jogador ' + ((getSceneById(sceneId)?.pins?.length || 0) + 1);
   sizeSelect.value = 'medium';
   colorInput.value = '#2563eb';
   attachColorPicker(colorInput);
@@ -2376,7 +2343,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
   document.getElementById('pl-cr-diag-clr').onclick = () => {
     draftDialogueId = null;
     dialogueUrl = null;
-    diagPrev.innerHTML = `<span class="thumb-empty">RETRATO</span>`;
+    diagPrev.innerHTML = '<span class="thumb-empty">RETRATO</span>';
   };
   diagFile.onchange = async (e) => {
     const file = e.target.files?.[0];
@@ -2388,8 +2355,8 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
       draftDialogueId = media.id;
       dialogueUrl = URL.createObjectURL(media.blob);
       tempUrls.push(dialogueUrl);
-      diagPrev.innerHTML = `<img src="${dialogueUrl}" alt="" />`;
-      showToast(`Retrato pronto (${formatBytes(media.compressedSize)}).`);
+      diagPrev.innerHTML = '<img src="' + dialogueUrl + '" alt="" />';
+      showToast('Retrato pronto (' + formatBytes(media.compressedSize) + ').');
     } catch {
       showToast('Erro ao processar retrato.', 'error');
     }
@@ -2401,7 +2368,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
   document.getElementById('pl-cr-sp-clr').onclick = () => {
     draftFrontSpriteId = null;
     frontSpriteUrl = null;
-    spPrev.innerHTML = `<span class="thumb-empty">FRENTE</span>`;
+    spPrev.innerHTML = '<span class="thumb-empty">FRENTE</span>';
   };
   spFile.onchange = async (e) => {
     const file = e.target.files?.[0];
@@ -2413,8 +2380,8 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
       draftFrontSpriteId = media.id;
       frontSpriteUrl = URL.createObjectURL(media.blob);
       tempUrls.push(frontSpriteUrl);
-      spPrev.innerHTML = `<img src="${frontSpriteUrl}" alt="" />`;
-      showToast(`Sprite pronto (${formatBytes(media.compressedSize)}).`);
+      spPrev.innerHTML = '<img src="' + frontSpriteUrl + '" alt="" />';
+      showToast('Sprite pronto (' + formatBytes(media.compressedSize) + ').');
     } catch {
       showToast('Erro ao processar sprite.', 'error');
     }
@@ -2450,7 +2417,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
       y: spawnY,
       hp: 20,
       maxHp: 20,
-      ac: 14,
+      ac: 10,
       macros: [],
       sheet: createDefaultDnd5eSheet(),
       hidden: false
@@ -2466,7 +2433,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
 
     close();
     board.requestRender();
-    showToast(`Personagem "${created?.name || 'Jogador'}" pronto!`);
+    showToast('Personagem "' + (created?.name || 'Jogador') + '" pronto!');
 
     if (created) {
       openPlayerHub({ pin: created, sceneId, board, initialTab: 'sheet' });
@@ -2505,42 +2472,36 @@ export async function openPlayerJoinModal({ sceneId, board }) {
     }
   }
 
-  root.innerHTML = `
-    <div class="modal-card modal-card-wide">
-      <div class="pin-viewer-header">
-        <div class="pin-avatar doc-avatar">
-          <span class="pin-avatar-svg" style="color:var(--accent-bright)">${getUiIcon('user', 26)}</span>
-        </div>
-        <div class="pin-viewer-title">
-          <h3>Seu Personagem na Mesa</h3>
-          <div class="pin-badges">
-            <span class="mini-badge">Ficha D&D 5e • Inventário • Diário</span>
-          </div>
-        </div>
-      </div>
+  root.innerHTML =
+    '<div class="modal-card modal-card-wide">' +
+      '<div class="pin-viewer-header">' +
+        '<div class="pin-avatar doc-avatar">' +
+          '<span class="pin-avatar-svg" style="color:var(--accent-bright)">' + getUiIcon('user', 26) + '</span>' +
+        '</div>' +
+        '<div class="pin-viewer-title">' +
+          '<h3>Seu Personagem na Mesa</h3>' +
+          '<div class="pin-badges"><span class="mini-badge">Ficha D&D 5e • Inventário • Diário</span></div>' +
+        '</div>' +
+      '</div>' +
 
-      <div class="modal-scroll-body">
-        <div class="mp-card">
-          <div class="dnd-card-title">${getUiIcon('plus', 14)}<span>Criar Novo Personagem</span></div>
-          <p class="hint-text">Crie seu Pin em poucos segundos com Ficha 5e automática, mochila, diário e edição de sprites direto no pop-up.</p>
-          <button type="button" class="btn btn-primary" id="pl-join-create">${getUiIcon('plus', 14)}<span>Criar Novo Personagem</span></button>
-        </div>
+      '<div class="modal-scroll-body">' +
+        '<div class="mp-card">' +
+          '<div class="dnd-card-title">' + getUiIcon('plus', 14) + '<span>Criar Novo Personagem</span></div>' +
+          '<p class="hint-text">Crie seu Pin em poucos segundos com Ficha 5e automática, mochila, diário e edição de sprites direto no pop-up.</p>' +
+          '<button type="button" class="btn btn-primary" id="pl-join-create">' + getUiIcon('plus', 14) + '<span>Criar Novo Personagem</span></button>' +
+        '</div>' +
+        (existingPlayers.length
+          ? '<div class="mp-card">' +
+              '<div class="dnd-card-title">' + getUiIcon('users', 14) + '<span>Ou assumir um Personagem já no mapa</span></div>' +
+              '<div id="pl-join-list" class="bag-items-list"></div>' +
+            '</div>'
+          : '') +
+      '</div>' +
 
-        ${
-          existingPlayers.length
-            ? `<div class="mp-card">
-                 <div class="dnd-card-title">${getUiIcon('users', 14)}<span>Ou assumir um Personagem já no mapa</span></div>
-                 <div id="pl-join-list" class="bag-items-list"></div>
-               </div>`
-            : ''
-        }
-      </div>
-
-      <div class="modal-actions">
-        <button type="button" class="btn btn-secondary" id="pl-join-close">Ver Mapa Primeiro</button>
-      </div>
-    </div>
-  `;
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn btn-secondary" id="pl-join-close">Ver Mapa Primeiro</button>' +
+      '</div>' +
+    '</div>';
 
   const close = () => {
     tempUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -2555,25 +2516,22 @@ export async function openPlayerJoinModal({ sceneId, board }) {
       const row = document.createElement('div');
       row.className = 'scene-item';
       const url = thumbs.get(p.id);
-      row.innerHTML = `
-        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-          <div class="pin-avatar" style="width:36px;height:36px;border-color:${p.color || '#2563eb'};">
-            ${url ? `<img src="${url}" alt="" />` : `<span class="pin-avatar-svg" style="color:${p.color || '#2563eb'}">${getIconMarkup(p.iconId || getDefaultIconForPin(p), 18)}</span>`}
-          </div>
-          <div class="macro-row-info">
-            <strong></strong>
-            <span class="hint-text"></span>
-          </div>
-        </div>
-        <button type="button" class="btn btn-primary btn-sm pl-claim-btn">Assumir</button>
-      `;
+      const pColor = p.color || '#2563eb';
+      row.innerHTML =
+        '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+          '<div class="pin-avatar" style="width:36px;height:36px;border-color:' + pColor + ';">' +
+            (url ? '<img src="' + url + '" alt="" />' : '<span class="pin-avatar-svg" style="color:' + pColor + '">' + getIconMarkup(p.iconId || getDefaultIconForPin(p), 18) + '</span>') +
+          '</div>' +
+          '<div class="macro-row-info"><strong></strong><span class="hint-text"></span></div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-primary btn-sm pl-claim-btn">Assumir</button>';
       row.querySelector('strong').textContent = p.name || 'Personagem';
-      const cls = p.sheet?.className?.trim() ? `${p.sheet.className} • Nv ${p.sheet.level || 1}` : 'Personagem Jogador';
+      const cls = p.sheet?.className?.trim() ? p.sheet.className + ' • Nv ' + (p.sheet.level || 1) : 'Personagem Jogador';
       row.querySelector('.hint-text').textContent = cls;
       row.querySelector('.pl-claim-btn').onclick = () => {
         setActivePlayerPin(p.id);
         close();
-        showToast(`Você assumiu "${p.name}".`);
+        showToast('Você assumiu "' + p.name + '".');
         openPlayerHub({ pin: p, sceneId: scene.id, board });
       };
       listEl.appendChild(row);
