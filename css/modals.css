@@ -6547,4 +6547,131 @@ body[data-role="gm"] .topbar .player-only {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+/* =========================================================
+   SISTEMA DE LUZ — ETAPA 2 (VISÃO NO ESCURO & ACENDER LUZ)
+   ========================================================= */
+.dnd-dv-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.dnd-dv-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dnd-dv-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+
+.dnd-dv-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dnd-dv-auto-status {
+  font-size: 11px !important;
+  font-weight: 600;
+}
+
+.dnd-dv-auto-status.is-dv-on {
+  color: #38bdf8;
+}
+
+[data-theme="light"] .dnd-dv-auto-status.is-dv-on {
+  color: #0369a1;
+}
+
+.dnd-dv-manual-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dnd-dv-chk-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dnd-dv-range {
+  width: 52px !important;
+  height: 24px !important;
+  padding: 1px 5px !important;
+  font-size: 11.5px !important;
+  text-align: center;
+}
+
+.dnd-dv-preset {
+  padding: 2px 5px !important;
+  font-size: 10px !important;
+  height: 22px !important;
+}
+
+/* Botões de Acender / Apagar no Corpo, Mochila e Barra Flutuante */
+.bs-light-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  font-size: 9.5px;
+  font-weight: 700;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--input-bg);
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.bs-light-btn.is-lit,
+.bag-light-btn.is-lit,
+.float-pill.float-light-on {
+  background: rgba(251, 191, 36, 0.2) !important;
+  border-color: #f59e0b !important;
+  color: #fbbf24 !important;
+}
+
+[data-theme="light"] .bs-light-btn.is-lit,
+[data-theme="light"] .bag-light-btn.is-lit,
+[data-theme="light"] .float-pill.float-light-on {
+  background: rgba(245, 158, 11, 0.16) !important;
+  border-color: #d97706 !important;
+  color: #b45309 !important;
+}
+
+.bag-lit-badge {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.2);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+[data-theme="light"] .bag-lit-badge {
+  color: #b45309;
+}
+
+.bag-item-row.is-lit-row {
+  border-color: rgba(245, 158, 11, 0.45) !important;
+}
 /* FIM DO MODALS.CSS */
