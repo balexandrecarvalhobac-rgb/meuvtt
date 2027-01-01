@@ -34,6 +34,7 @@ import { openPlayerEditor, openPlayerHub, openPlayerJoinModal, openNpcSheetPopup
 import { initMultiplayer, openMultiplayerModal } from './multiplayer.js';
 import { initChat } from './chat.js';
 import { openCatalogModal } from './catalog.js';
+import { openPinCatalogModal, syncPinCatalogSidebar } from './pinCatalog.js';
 import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
 import { getUiIcon } from './icons.js';
 
@@ -249,13 +250,29 @@ export function initUI(board) {
     btnMultiplayer.onclick = () => openMultiplayerModal();
   }
     initChat();
-  sidebar.querySelectorAll('[data-catalog-tab]').forEach((btn) => {
+    sidebar.querySelectorAll('[data-catalog-tab]').forEach((btn) => {
     btn.onclick = () =>
       openCatalogModal({
         board,
         initialTab: btn.dataset.catalogTab || 'weapon'
       });
   });
+
+  const btnOpenPinCat = document.getElementById('btn-open-pin-catalog');
+  if (btnOpenPinCat) {
+    btnOpenPinCat.onclick = () => openPinCatalogModal({ board });
+  }
+  sidebar.querySelectorAll('[data-pin-cat-filter]').forEach((btn) => {
+    btn.onclick = () =>
+      openPinCatalogModal({
+        board,
+        initialCategory: btn.dataset.pinCatFilter || 'all'
+      });
+  });
+  const btnNewPinAlbum = document.getElementById('btn-side-new-pin-album');
+  if (btnNewPinAlbum) {
+    btnNewPinAlbum.onclick = () => openPinCatalogModal({ board, openAlbumForm: true });
+  }
   initMultiplayer(board);
 
     const findOwnedPlayerPin = () => {
@@ -631,6 +648,7 @@ export function initUI(board) {
     if (customCatCountEl) {
       customCatCountEl.textContent = String((state.customCatalog || []).length);
     }
+    syncPinCatalogSidebar(board);
       if (inventoryCountBadge) {
       inventoryCountBadge.textContent = String((state.inventory || []).length);
     }
