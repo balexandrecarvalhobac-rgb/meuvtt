@@ -41,6 +41,7 @@ export const state = {
   lastMovedPlayerId: null,
     activePlayerPinId: null,
     combat: { order: [], turnIndex: 0, round: 1, started: false },
+  targets: {},
   inventory: [],
   customCatalog: [],
   catalogImages: {},
@@ -92,9 +93,13 @@ export function hydrateProject(data) {
       : { order: [], turnIndex: 0, round: 1, started: false };
     state.inventory = Array.isArray(data.inventory) ? data.inventory : [];
     state.customCatalog = Array.isArray(data.customCatalog) ? data.customCatalog : [];
-  state.catalogImages =
+    state.catalogImages =
     data.catalogImages && typeof data.catalogImages === 'object'
       ? { ...data.catalogImages }
+      : {};
+  state.targets =
+    data.targets && typeof data.targets === 'object'
+      ? { ...data.targets }
       : {};
   } else {
     const initial = createDefaultScene('Mapa Principal');
@@ -163,6 +168,7 @@ export function getSerializableProject() {
     inventory: state.inventory,
     customCatalog: state.customCatalog || [],
     catalogImages: state.catalogImages || {},
+    targets: state.targets || {},
     scenes: state.scenes,
     sheets: state.sheets
   };
@@ -280,6 +286,14 @@ export function removePin(sceneId, pinId) {
   if (!pin) return;
 
     scene.pins = scene.pins.filter((p) => p.id !== pinId);
+
+    if (state.targets && typeof state.targets === 'object') {
+    for (const [key, t] of Object.entries(state.targets)) {
+      if (t && t.sceneId === sceneId && t.targetPinId === pinId) {
+        delete state.targets[key];
+      }
+    }
+  }
 
   if (Array.isArray(state.combat?.order) && state.combat.order.length > 0) {
     state.combat.order = state.combat.order.filter(
@@ -444,6 +458,8 @@ export function nextCombatTurn() {
   if (nextIdx === 0) {
     state.combat.round = Math.max(1, Number(state.combat.round) || 1) + 1;
   }
+  // Limpa todas as miras ao passar o turno
+  state.targets = {};
   notify('combat');
 }
 
@@ -452,6 +468,7 @@ export function clearCombat() {
   state.combat.turnIndex = 0;
   state.combat.round = 1;
   state.combat.started = false;
+  state.targets = {};
   notify('combat');
 }
 export function addDocumentPin(sceneId, config) {
@@ -602,4 +619,81 @@ export function setCatalogItemImage(itemId, mediaId) {
     if (custom) custom.imageId = mediaId || null;
   }
   notify('catalog');
+}
+export function getCurrentTargetKey() {
+  if (state.role === 'gm') return 'gm';
+  if (state.activePlayerPinId) return state.activePlayerPinId;
+  const nick = (localStorage.getItem('vtt_net_nick') || 'player').trim().toLowerCase();
+  return 'player_' + nick;
+}
+
+export function getCombatTarget(sourceKey = null) {
+  const key = sourceKey || getCurrentTargetKey();
+  const entry = state.targets?.[key];
+  if (!entry) return null;
+  const scene = getSceneById(entry.sceneId);
+  const pin = scene?.pins?.find((p) => p.id === entry.targetPinId);
+  if (!pin) return null;
+  return { ...entry, pin };
+}
+
+export function getTargetsOnPin(sceneId, pinId) {
+  if (!state.targets || typeof state.targets !== 'object') return [];
+  return Object.entries(state.targets)
+    .filter(([, t]) => t && t.sceneId === sceneId && t.targetPinId === pinId)
+    .map(([sourceKey, t]) => ({ sourceKey, ...t }));
+}
+
+export function toggleCombatTarget(sceneId, targetPinId, meta = {}) {
+  if (!state.targets || typeof state.targets !== 'object') state.targets = {};
+  const key = meta.sourceKey || getCurrentTargetKey();
+  const current = state.targets[key];
+
+  if (current && current.sceneId === sceneId && current.targetPinId === targetPinId) {
+    delete state.targets[key];
+    notify('target');
+    window.dispatchEvent(new CustomEvent('vtt:target-changed', { detail: { sourceKey: key, target: null } }));
+    return null;
+  }
+
+  const next = {
+    sceneId,
+    targetPinId,
+    color: meta.color || (state.role === 'gm' ? '#ef4444' : '#38bdf8'),
+    label: meta.label || (state.role === 'gm' ? 'Mestre' : 'Jogador')
+  };
+  state.targets[key] = next;
+  notify('target');
+  window.dispatchEvent(new CustomEvent('vtt:target-changed', { detail: { sourceKey: key, target: next } }));
+  return next;
+}
+
+/**
+ * Aplica dano seguindo D&D 5e (PHB p. 198): consome HP Temporário primeiro, depois HP Atual.
+ */
+export function applyDamageToPin(sceneId, pinId, rawDamage) {
+  const scene = getSceneById(sceneId);
+  const pin = scene?.pins?.find((p) => p.id === pinId);
+  if (!pin) return null;
+
+  const dmg = Math.max(0, Math.floor(Number(rawDamage) || 0));
+  const curTemp = Math.max(0, Number(pin.sheet?.tempHp) || 0);
+  const absorbed = Math.min(curTemp, dmg);
+  const hpLoss = dmg - absorbed;
+
+  if (pin.sheet && absorbed > 0) {
+    pin.sheet.tempHp = curTemp - absorbed;
+  }
+  const curHp = Math.max(0, Number(pin.hp) || 0);
+  pin.hp = Math.max(0, curHp - hpLoss);
+
+  notify('pins');
+  return {
+    applied: dmg,
+    absorbed,
+    hpLoss,
+    newHp: pin.hp,
+    maxHp: Math.max(1, Number(pin.maxHp) || 1),
+    ac: Number(pin.ac ?? 10)
+  };
 }
