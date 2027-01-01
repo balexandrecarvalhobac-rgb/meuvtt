@@ -28,6 +28,15 @@ import { DND_SIZES } from './npcs.js';
 import { openDocumentViewer } from './documents.js';
 import { rollD20ToChat, rollFormulaToChat, rollMacroToChat } from './chat.js';
 import {
+  DND_RACES,
+  DND_CLASSES,
+  getClassById,
+  getRaceById,
+  getSubclassById,
+  resolveSheetClassAndRace,
+  computeStrictDnd5eAc
+} from './dnd5e.js';
+import {
   BODY_SLOTS,
   ensureEquipmentMap,
   getItemHands,
@@ -80,8 +89,12 @@ export const DND_SKILLS = [
 export function createDefaultDnd5eSheet() {
   return {
     system: 'dnd5e-2014',
+    classId: '',
     className: '',
+    subclassId: '',
+    subclassName: '',
     level: 1,
+    raceId: '',
     race: '',
     background: '',
     alignment: '',
@@ -91,6 +104,8 @@ export function createDefaultDnd5eSheet() {
     hitDice: '1d8',
     inspiration: false,
     initMisc: 0,
+    autoAc: true,
+    acMiscBonus: 0,
     abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
     saves: { str: false, dex: false, con: false, int: false, wis: false, cha: false },
     skills: {},
@@ -105,10 +120,16 @@ export function ensureDndSheetData(pin) {
   if (!pin.sheet) {
     pin.sheet = def;
   } else {
-    pin.sheet.abilities = { ...def.abilities, ...(pin.sheet.abilities || {}) };
-    pin.sheet.saves = { ...def.saves, ...(pin.sheet.saves || {}) };
-    pin.sheet.skills = { ...(pin.sheet.skills || {}) };
-    pin.sheet.deathSaves = { ...def.deathSaves, ...(pin.sheet.deathSaves || {}) };
+    pin.sheet = {
+      ...def,
+      ...pin.sheet,
+      abilities: { ...def.abilities, ...(pin.sheet.abilities || {}) },
+      saves: { ...def.saves, ...(pin.sheet.saves || {}) },
+      skills: { ...(pin.sheet.skills || {}) },
+      deathSaves: { ...def.deathSaves, ...(pin.sheet.deathSaves || {}) }
+    };
+    if (pin.sheet.autoAc === undefined) pin.sheet.autoAc = true;
+    resolveSheetClassAndRace(pin.sheet);
   }
   if (!Array.isArray(pin.macros)) pin.macros = [];
 }
@@ -227,24 +248,58 @@ function mountDnd5eSheet({
 }) {
   ensureDndSheetData(pin);
 
+  const classOptionsHtml =
+    '<option value="">— Selecione a Classe —</option>' +
+    DND_CLASSES.map((c) => '<option value="' + c.id + '">' + c.name + '</option>').join('');
+
+  const raceOptionsHtml =
+    '<option value="">— Selecione a Raça —</option>' +
+    DND_RACES.map((r) => '<option value="' + r.id + '">' + r.name + '</option>').join('');
+
   container.innerHTML = `
     <div class="dnd-header-grid">
-      <label class="field">
-        <span>${isNpc ? 'Tipo / Papel' : 'Classe'}</span>
-        <input class="modal-input" id="sh-class" type="text" placeholder="${isNpc ? 'Ex.: Chefe / Bandido' : 'Ex.: Guerreiro'}" />
-      </label>
-      <label class="field">
-        <span>${isNpc ? 'Nível / ND' : 'Nível'}</span>
-        <input class="modal-input" id="sh-level" type="number" min="1" max="20" />
-      </label>
-      <label class="field">
-        <span>${isNpc ? 'Criatura / Raça' : 'Raça'}</span>
-        <input class="modal-input" id="sh-race" type="text" placeholder="${isNpc ? 'Ex.: Humanoide / Morto-Vivo' : 'Ex.: Meio-Elfo'}" />
-      </label>
-      <label class="field">
-        <span>${isNpc ? 'Facção / Origem' : 'Antecedente'}</span>
-        <input class="modal-input" id="sh-bg" type="text" placeholder="${isNpc ? 'Ex.: Culto / Guarda' : 'Ex.: Soldado'}" />
-      </label>
+      ${
+        isNpc
+          ? `<label class="field">
+               <span>Tipo / Papel</span>
+               <input class="modal-input" id="sh-class" type="text" placeholder="Ex.: Chefe / Bandido" />
+             </label>
+             <label class="field">
+               <span>Nível / ND</span>
+               <input class="modal-input" id="sh-level" type="number" min="1" max="20" />
+             </label>
+             <label class="field">
+               <span>Criatura / Raça</span>
+               <input class="modal-input" id="sh-race" type="text" placeholder="Ex.: Humanoide / Morto-Vivo" />
+             </label>
+             <label class="field">
+               <span>Facção / Origem</span>
+               <input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Culto / Guarda" />
+             </label>`
+          : `<label class="field">
+               <span>Classe (D&D 5e 2014)</span>
+               <select class="modal-select" id="sh-class-select">${classOptionsHtml}</select>
+               <input class="modal-input dnd-custom-inline hidden" id="sh-class-custom" type="text" placeholder="Nome da classe personalizada" />
+             </label>
+             <label class="field">
+               <span id="sh-subclass-label">Subclasse (Livro Principal)</span>
+               <select class="modal-select" id="sh-subclass-select"></select>
+               <input class="modal-input dnd-custom-inline hidden" id="sh-subclass-custom" type="text" placeholder="Nome da subclasse personalizada" />
+             </label>
+             <label class="field">
+               <span>Raça (D&D 5e 2014)</span>
+               <select class="modal-select" id="sh-race-select">${raceOptionsHtml}</select>
+               <input class="modal-input dnd-custom-inline hidden" id="sh-race-custom" type="text" placeholder="Nome da raça personalizada" />
+             </label>
+             <label class="field">
+               <span>Nível</span>
+               <input class="modal-input" id="sh-level" type="number" min="1" max="20" />
+             </label>
+             <label class="field">
+               <span>Antecedente</span>
+               <input class="modal-input" id="sh-bg" type="text" placeholder="Ex.: Soldado, Acólito, Criminoso" />
+             </label>`
+      }
       <label class="field">
         <span>Tendência</span>
         <input class="modal-input" id="sh-align" type="text" placeholder="Ex.: Neutro e Bom" />
@@ -260,8 +315,15 @@ function mountDnd5eSheet({
         <span class="dnd-stat-label">Proficiência</span>
         <strong class="dnd-stat-big" id="sh-prof-val">+2</strong>
       </div>
-      <div class="dnd-stat-box">
-        <span class="dnd-stat-label">CA</span>
+      <div class="dnd-stat-box dnd-ac-box">
+        <div class="dnd-ac-head-row">
+          <span class="dnd-stat-label">CA</span>
+          ${
+            !isNpc
+              ? '<button type="button" class="dnd-auto-ac-pill" id="sh-ac-auto-toggle" title="Alternar CA Automática (rastreia armadura, classe e raça) / Manual">Auto</button>'
+              : ''
+          }
+        </div>
         <input class="dnd-stat-input" id="sh-ac" type="number" min="0" max="99" />
       </div>
       <button type="button" class="dnd-stat-box dnd-stat-roll" id="sh-init-roll" title="Rolar Iniciativa no Chat">
@@ -281,6 +343,25 @@ function mountDnd5eSheet({
         <input type="checkbox" id="sh-inspiration" />
       </label>
     </div>
+
+    ${
+      !isNpc
+        ? `<div class="dnd-ac-rule-box" id="sh-ac-rule-box">
+             <div class="dnd-ac-rule-top">
+               <div class="dnd-ac-rule-info">
+                 <strong id="sh-ac-formula-lbl">CA Automática</strong>
+                 <span class="hint-text" id="sh-ac-prof-lbl"></span>
+               </div>
+               <label class="dnd-ac-misc-wrap" title="Bônus extra de CA (ex.: Estilo Defesa +1, Escudo da Fé +2)">
+                 <span>+Extra</span>
+                 <input type="number" id="sh-ac-misc" min="-10" max="20" value="0" />
+               </label>
+             </div>
+             <div id="sh-ac-alerts" class="dnd-ac-alerts"></div>
+             <div id="sh-race-trait-line" class="dnd-race-trait-line"></div>
+           </div>`
+        : ''
+    }
 
     <div class="dnd-hp-panel">
       <div class="dnd-hp-inputs">
@@ -358,9 +439,7 @@ function mountDnd5eSheet({
   `;
 
   const q = (sel) => container.querySelector(sel);
-  const shClass = q('#sh-class');
   const shLevel = q('#sh-level');
-  const shRace = q('#sh-race');
   const shBg = q('#sh-bg');
   const shAlign = q('#sh-align');
   const shXp = q('#sh-xp');
@@ -374,9 +453,7 @@ function mountDnd5eSheet({
   const shProfText = q('#sh-proficiencies');
   const shFeatures = q('#sh-features');
 
-  shClass.value = pin.sheet.className || '';
   shLevel.value = pin.sheet.level || 1;
-  shRace.value = pin.sheet.race || '';
   shBg.value = pin.sheet.background || '';
   shAlign.value = pin.sheet.alignment || '';
   shXp.value = pin.sheet.xp || 0;
@@ -389,6 +466,245 @@ function mountDnd5eSheet({
   shHitDice.value = pin.sheet.hitDice || '1d8';
   shProfText.value = pin.sheet.proficiencies || '';
   shFeatures.value = pin.sheet.features || '';
+
+  const emitSheetStats = () => {
+    window.dispatchEvent(
+      new CustomEvent('vtt:pin-stats-changed', {
+        detail: {
+          sceneId,
+          pinId: pin.id,
+          hp: pin.hp,
+          maxHp: pin.maxHp,
+          ac: pin.ac
+        }
+      })
+    );
+  };
+
+  // Rastreamento Automático Estrito da CA (apenas para Jogadores)
+  const syncAutoAc = (shouldPersist = false) => {
+    if (isNpc) return;
+    const acData = computeStrictDnd5eAc(pin);
+    const isAuto = pin.sheet.autoAc !== false;
+
+    const autoBtn = q('#sh-ac-auto-toggle');
+    if (autoBtn) {
+      autoBtn.textContent = isAuto ? 'Auto' : 'Manual';
+      autoBtn.classList.toggle('is-auto', isAuto);
+    }
+    shAc.readOnly = isAuto;
+    shAc.classList.toggle('is-auto-locked', isAuto);
+
+    const formulaLbl = q('#sh-ac-formula-lbl');
+    if (formulaLbl) {
+      formulaLbl.textContent =
+        (isAuto ? 'CA ' + acData.total : 'CA Manual (' + (pin.ac ?? 10) + ') • Regra: ' + acData.total) +
+        ' = ' +
+        acData.formulaText;
+    }
+
+    const profLbl = q('#sh-ac-prof-lbl');
+    if (profLbl) {
+      profLbl.textContent =
+        'Regra ativa: ' + acData.sourceLabel + ' • Proficiências: ' + acData.proficiencies.label;
+    }
+
+    const alertsBox = q('#sh-ac-alerts');
+    if (alertsBox) {
+      alertsBox.innerHTML = '';
+      acData.warnings.forEach((w) => {
+        const div = document.createElement('div');
+        div.className = 'dnd-rule-alert is-warn';
+        div.textContent = '⚠ ' + w;
+        alertsBox.appendChild(div);
+      });
+      acData.notes.forEach((n) => {
+        const div = document.createElement('div');
+        div.className = 'dnd-rule-alert is-note';
+        div.textContent = '• ' + n;
+        alertsBox.appendChild(div);
+      });
+    }
+
+    const traitLine = q('#sh-race-trait-line');
+    if (traitLine) {
+      const raceObj = getRaceById(pin.sheet.raceId);
+      traitLine.textContent = raceObj && raceObj.id !== 'custom' ? raceObj.name + ': ' + raceObj.traits : '';
+      traitLine.style.display = traitLine.textContent ? '' : 'none';
+    }
+
+    if (isAuto && Number(pin.ac) !== acData.total) {
+      pin.ac = acData.total;
+      shAc.value = acData.total;
+      if (shouldPersist) {
+        onPersist({ ac: acData.total });
+        emitSheetStats();
+      }
+    } else if (isAuto) {
+      shAc.value = acData.total;
+    }
+  };
+
+  if (isNpc) {
+    const shClass = q('#sh-class');
+    const shRace = q('#sh-race');
+    shClass.value = pin.sheet.className || '';
+    shRace.value = pin.sheet.race || '';
+    shClass.oninput = () => { pin.sheet.className = shClass.value; onHeaderRefresh?.(); onPersist(); };
+    shRace.oninput = () => { pin.sheet.race = shRace.value; onPersist(); };
+  } else {
+    const clsSel = q('#sh-class-select');
+    const clsCust = q('#sh-class-custom');
+    const subSel = q('#sh-subclass-select');
+    const subCust = q('#sh-subclass-custom');
+    const subLbl = q('#sh-subclass-label');
+    const raceSel = q('#sh-race-select');
+    const raceCust = q('#sh-race-custom');
+    const acMiscInp = q('#sh-ac-misc');
+    const acAutoBtn = q('#sh-ac-auto-toggle');
+
+    const populateSubclasses = () => {
+      const clsObj = getClassById(pin.sheet.classId);
+      if (subLbl) {
+        subLbl.textContent =
+          clsObj && !clsObj.isCustom
+            ? clsObj.subclassTitle + ' (Nv ' + clsObj.subclassLevel + ')'
+            : 'Subclasse';
+      }
+
+      if (!clsObj) {
+        subSel.innerHTML = '<option value="">— Escolha uma Classe primeiro —</option>';
+        subSel.disabled = true;
+        subCust.classList.add('hidden');
+        return;
+      }
+
+      subSel.disabled = false;
+      if (clsObj.isCustom) {
+        subSel.innerHTML =
+          '<option value="">— Sem subclasse —</option>' +
+          '<option value="custom">Personalizada...</option>';
+      } else {
+        subSel.innerHTML =
+          '<option value="">— Selecione (' + clsObj.subclassTitle + ') —</option>' +
+          clsObj.subclasses.map((s) => '<option value="' + s.id + '">' + s.name + '</option>').join('') +
+          '<option value="custom">Personalizada...</option>';
+      }
+
+      const valid =
+        pin.sheet.subclassId === 'custom' ||
+        (clsObj.subclasses || []).some((s) => s.id === pin.sheet.subclassId);
+      subSel.value = valid ? pin.sheet.subclassId : '';
+      subCust.classList.toggle('hidden', subSel.value !== 'custom');
+      subCust.value = pin.sheet.subclassName || '';
+    };
+
+    clsSel.value = pin.sheet.classId || '';
+    clsCust.value = pin.sheet.className || '';
+    clsCust.classList.toggle('hidden', clsSel.value !== 'custom');
+
+    raceSel.value = pin.sheet.raceId || '';
+    raceCust.value = pin.sheet.race || '';
+    raceCust.classList.toggle('hidden', raceSel.value !== 'custom');
+
+    acMiscInp.value = pin.sheet.acMiscBonus || 0;
+    populateSubclasses();
+
+    clsSel.onchange = () => {
+      const nextId = clsSel.value;
+      pin.sheet.classId = nextId;
+      pin.sheet.subclassId = '';
+      pin.sheet.subclassName = '';
+
+      const clsObj = getClassById(nextId);
+      clsCust.classList.toggle('hidden', nextId !== 'custom');
+
+      if (clsObj && !clsObj.isCustom) {
+        pin.sheet.className = clsObj.name;
+        const lv = Math.max(1, Number(pin.sheet.level) || 1);
+        pin.sheet.hitDice = lv + 'd' + clsObj.hitDie;
+        shHitDice.value = pin.sheet.hitDice;
+
+        DND_ABILITIES.forEach((ab) => {
+          pin.sheet.saves[ab.key] = clsObj.saves.includes(ab.key);
+        });
+        recalcSheetDom();
+      } else if (!nextId) {
+        pin.sheet.className = '';
+      } else {
+        pin.sheet.className = clsCust.value.trim() || 'Personalizada';
+      }
+
+      populateSubclasses();
+      onHeaderRefresh?.();
+      syncAutoAc(true);
+      onPersist({ ac: pin.ac });
+    };
+
+    clsCust.oninput = () => {
+      pin.sheet.className = clsCust.value;
+      onHeaderRefresh?.();
+      onPersist();
+    };
+
+    subSel.onchange = () => {
+      const sid = subSel.value;
+      pin.sheet.subclassId = sid;
+      subCust.classList.toggle('hidden', sid !== 'custom');
+      const subObj = getSubclassById(pin.sheet.classId, sid);
+      if (subObj) {
+        pin.sheet.subclassName = subObj.name;
+      } else if (sid === 'custom') {
+        pin.sheet.subclassName = subCust.value.trim();
+      } else {
+        pin.sheet.subclassName = '';
+      }
+      onHeaderRefresh?.();
+      syncAutoAc(true);
+      onPersist({ ac: pin.ac });
+    };
+
+    subCust.oninput = () => {
+      pin.sheet.subclassName = subCust.value;
+      onHeaderRefresh?.();
+      onPersist();
+    };
+
+    raceSel.onchange = () => {
+      const rid = raceSel.value;
+      pin.sheet.raceId = rid;
+      raceCust.classList.toggle('hidden', rid !== 'custom');
+      const rObj = getRaceById(rid);
+      if (rObj && rid !== 'custom') {
+        pin.sheet.race = rObj.name;
+        pin.sheet.speed = rObj.speed;
+        shSpeed.value = rObj.speed;
+      } else if (!rid) {
+        pin.sheet.race = '';
+      } else {
+        pin.sheet.race = raceCust.value.trim();
+      }
+      syncAutoAc(true);
+      onPersist({ ac: pin.ac });
+    };
+
+    raceCust.oninput = () => {
+      pin.sheet.race = raceCust.value;
+      onPersist();
+    };
+
+    acMiscInp.oninput = () => {
+      pin.sheet.acMiscBonus = Math.trunc(Number(acMiscInp.value) || 0);
+      syncAutoAc(true);
+      onPersist({ ac: pin.ac });
+    };
+
+    acAutoBtn.onclick = () => {
+      pin.sheet.autoAc = !(pin.sheet.autoAc !== false);
+      syncAutoAc(true);
+      onPersist({ ac: pin.ac });
+    };
+  }
 
   const rollWithPin = (label, bonus) => {
     rollD20ToChat({
@@ -411,15 +727,17 @@ function mountDnd5eSheet({
       <input class="dnd-ab-score" id="sh-score-${ab.key}" type="number" min="1" max="30" />
     `;
     abGrid.appendChild(card);
-    const input = card.querySelector(`#sh-score-${ab.key}`);
+    const input = card.querySelector('#sh-score-' + ab.key);
     input.value = pin.sheet.abilities[ab.key] ?? 10;
     input.oninput = () => {
       pin.sheet.abilities[ab.key] = Math.max(1, Math.min(30, Number(input.value) || 10));
       recalcSheetDom();
+      renderEquippedAttacks();
+      syncAutoAc(true);
       onPersist();
     };
-    card.querySelector(`#sh-mod-${ab.key}`).onclick = () => {
-      rollWithPin(`Atributo: ${ab.label}`, calcMod(pin.sheet.abilities[ab.key]));
+    card.querySelector('#sh-mod-' + ab.key).onclick = () => {
+      rollWithPin('Atributo: ' + ab.label, calcMod(pin.sheet.abilities[ab.key]));
     };
   });
 
@@ -436,15 +754,15 @@ function mountDnd5eSheet({
       </button>
     `;
     savesList.appendChild(row);
-    row.querySelector(`#sh-save-prof-${ab.key}`).onclick = () => {
+    row.querySelector('#sh-save-prof-' + ab.key).onclick = () => {
       pin.sheet.saves[ab.key] = !pin.sheet.saves[ab.key];
       recalcSheetDom();
       onPersist();
     };
-    row.querySelector(`#sh-save-roll-${ab.key}`).onclick = () => {
+    row.querySelector('#sh-save-roll-' + ab.key).onclick = () => {
       const pb = calcProfBonus(pin.sheet.level);
       const total = calcMod(pin.sheet.abilities[ab.key]) + (pin.sheet.saves[ab.key] ? pb : 0);
-      rollWithPin(`Resistência (${ab.short})`, total);
+      rollWithPin('Resistência (' + ab.short + ')', total);
     };
   });
 
@@ -462,30 +780,30 @@ function mountDnd5eSheet({
       </button>
     `;
     skillsList.appendChild(row);
-    row.querySelector(`#sh-sk-prof-${sk.key}`).onclick = () => {
+    row.querySelector('#sh-sk-prof-' + sk.key).onclick = () => {
       const cur = Number(pin.sheet.skills[sk.key] || 0);
       pin.sheet.skills[sk.key] = (cur + 1) % 3;
       recalcSheetDom();
       onPersist();
     };
-    row.querySelector(`#sh-sk-roll-${sk.key}`).onclick = () => {
+    row.querySelector('#sh-sk-roll-' + sk.key).onclick = () => {
       const pb = calcProfBonus(pin.sheet.level);
       const rank = Number(pin.sheet.skills[sk.key] || 0);
       const total = calcMod(pin.sheet.abilities[sk.ab]) + pb * rank;
-      rollWithPin(`${sk.label} (${abShortMap[sk.ab]})`, total);
+      rollWithPin(sk.label + ' (' + abShortMap[sk.ab] + ')', total);
     };
   });
 
   // Testes contra a morte
   const renderDeathSaves = () => {
     for (const kind of ['success', 'fail']) {
-      const box = q(`#sh-ds-${kind}`);
+      const box = q('#sh-ds-' + kind);
       box.innerHTML = '';
       const count = Number(pin.sheet.deathSaves[kind] || 0);
       for (let i = 1; i <= 3; i++) {
         const dot = document.createElement('button');
         dot.type = 'button';
-        dot.className = `death-dot ${kind} ${i <= count ? 'filled' : ''}`;
+        dot.className = 'death-dot ' + kind + (i <= count ? ' filled' : '');
         dot.onclick = () => {
           pin.sheet.deathSaves[kind] = count === i ? i - 1 : i;
           renderDeathSaves();
@@ -519,18 +837,18 @@ function mountDnd5eSheet({
   q('#sh-hitdice-roll').onclick = () => {
     const raw = (shHitDice.value || '1d8').trim();
     const conMod = calcMod(pin.sheet.abilities.con);
-    const formula = /[+-]\d+$/.test(raw) ? raw : `${raw}${conMod === 0 ? '' : fmtSigned(conMod)}`;
+    const formula = /[+-]\d+$/.test(raw) ? raw : raw + (conMod === 0 ? '' : fmtSigned(conMod));
     const rolled = rollFormulaToChat({
       speaker: pin.name || 'Personagem',
       color: pin.color || '#2563eb',
-      label: `Dado de Vida (${formula})`,
+      label: 'Dado de Vida (' + formula + ')',
       formula,
       secret: getSecret()
     });
     if (!rolled) showToast('Use uma fórmula válida de Dado de Vida (ex.: 1d10).', 'error');
   };
 
-  const recalcSheetDom = () => {
+  function recalcSheetDom() {
     const pb = calcProfBonus(pin.sheet.level);
     q('#sh-prof-val').textContent = fmtSigned(pb);
 
@@ -540,12 +858,12 @@ function mountDnd5eSheet({
 
     DND_ABILITIES.forEach((ab) => {
       const mod = calcMod(pin.sheet.abilities[ab.key]);
-      q(`#sh-mod-${ab.key}`).textContent = fmtSigned(mod);
+      q('#sh-mod-' + ab.key).textContent = fmtSigned(mod);
 
       const isSaveProf = Boolean(pin.sheet.saves[ab.key]);
       const saveTotal = mod + (isSaveProf ? pb : 0);
-      q(`#sh-save-val-${ab.key}`).textContent = fmtSigned(saveTotal);
-      q(`#sh-save-prof-${ab.key}`).classList.toggle('is-prof', isSaveProf);
+      q('#sh-save-val-' + ab.key).textContent = fmtSigned(saveTotal);
+      q('#sh-save-prof-' + ab.key).classList.toggle('is-prof', isSaveProf);
     });
 
     let percTotal = 0;
@@ -553,14 +871,14 @@ function mountDnd5eSheet({
       const rank = Number(pin.sheet.skills[sk.key] || 0);
       const total = calcMod(pin.sheet.abilities[sk.ab]) + pb * rank;
       if (sk.key === 'perception') percTotal = total;
-      q(`#sh-sk-val-${sk.key}`).textContent = fmtSigned(total);
-      const kDot = q(`#sh-sk-prof-${sk.key}`);
+      q('#sh-sk-val-' + sk.key).textContent = fmtSigned(total);
+      const kDot = q('#sh-sk-prof-' + sk.key);
       kDot.classList.toggle('is-prof', rank === 1);
       kDot.classList.toggle('is-expert', rank === 2);
     });
 
     q('#sh-passive-perc').textContent = String(10 + percTotal);
-  };
+  }
   recalcSheetDom();
 
   q('#sh-init-roll').onclick = () => {
@@ -568,14 +886,21 @@ function mountDnd5eSheet({
     rollWithPin('Iniciativa', initTotal);
   };
 
-  shClass.oninput = () => { pin.sheet.className = shClass.value; onHeaderRefresh?.(); onPersist(); };
   shLevel.oninput = () => {
     pin.sheet.level = Math.max(1, Math.min(20, Number(shLevel.value) || 1));
+    if (!isNpc) {
+      const clsObj = getClassById(pin.sheet.classId);
+      if (clsObj && !clsObj.isCustom) {
+        pin.sheet.hitDice = pin.sheet.level + 'd' + clsObj.hitDie;
+        shHitDice.value = pin.sheet.hitDice;
+      }
+    }
     onHeaderRefresh?.();
     recalcSheetDom();
+    renderEquippedAttacks();
+    syncAutoAc(true);
     onPersist();
   };
-  shRace.oninput = () => { pin.sheet.race = shRace.value; onPersist(); };
   shBg.oninput = () => { pin.sheet.background = shBg.value; onPersist(); };
   shAlign.oninput = () => { pin.sheet.alignment = shAlign.value; onPersist(); };
   shXp.oninput = () => { pin.sheet.xp = Math.max(0, Number(shXp.value) || 0); onPersist(); };
@@ -586,25 +911,13 @@ function mountDnd5eSheet({
   shProfText.oninput = () => { pin.sheet.proficiencies = shProfText.value; onPersist(); };
   shFeatures.oninput = () => { pin.sheet.features = shFeatures.value; onPersist(); };
 
-  const emitSheetStats = () => {
-    window.dispatchEvent(
-      new CustomEvent('vtt:pin-stats-changed', {
-        detail: {
-          sceneId,
-          pinId: pin.id,
-          hp: pin.hp,
-          maxHp: pin.maxHp,
-          ac: pin.ac
-        }
-      })
-    );
-  };
-
   shAc.oninput = () => {
+    if (!isNpc && pin.sheet.autoAc !== false) return;
     const ac = Math.max(0, Number(shAc.value) || 10);
     pin.ac = ac;
     onPersist({ ac });
     emitSheetStats();
+    if (!isNpc) syncAutoAc(false);
   };
   shHp.oninput = () => {
     const maxHp = Math.max(1, Number(pin.maxHp) || 1);
@@ -624,8 +937,8 @@ function mountDnd5eSheet({
     emitSheetStats();
   };
 
-    // Ataques Automáticos (itens no Corpo Humano + itens marcados como Equipados na mochila)
-  const renderEquippedAttacks = () => {
+  // Ataques Automáticos (Corpo Humano + Equipados na mochila)
+  function renderEquippedAttacks() {
     const eqBox = q('#sh-equipped-attacks');
     if (!eqBox) return;
     eqBox.innerHTML = '';
@@ -652,10 +965,10 @@ function mountDnd5eSheet({
       row.querySelector('.macro-roll-btn').onclick = () => triggerEquippedItemAttack(pin, it);
       eqBox.appendChild(row);
     });
-  };
+  }
   renderEquippedAttacks();
 
-  // Ataques & Macros manuais (integrados ao Chat 3D)
+  // Ataques & Macros manuais
   const renderAttackMacros = () => {
     const box = q('#sh-attacks-list');
     if (!box) return;
@@ -708,32 +1021,13 @@ function mountDnd5eSheet({
     onPersist();
   };
 
-  // Atualiza bônus das armas equipadas sempre que atributo ou nível mudar
-  const origRecalc = recalcSheetDom;
-  const refreshAllSheet = () => {
-    origRecalc();
-    renderEquippedAttacks();
-  };
-  DND_ABILITIES.forEach((ab) => {
-    const inp = q('#sh-score-' + ab.key);
-    if (inp) {
-      const prevHandler = inp.oninput;
-      inp.oninput = () => {
-        prevHandler?.();
-        renderEquippedAttacks();
-      };
-    }
-  });
-  const prevLvlHandler = shLevel.oninput;
-  shLevel.oninput = () => {
-    prevLvlHandler?.();
-    renderEquippedAttacks();
-  };
+  syncAutoAc(true);
 
-    return {
+  return {
     refreshEquippedAttacks() {
       renderEquippedAttacks();
       renderAttackMacros();
+      syncAutoAc(true);
     },
     syncExternalStats() {
       const live = getSceneById(sceneId)?.pins?.find((p) => p.id === pin.id);
@@ -744,6 +1038,7 @@ function mountDnd5eSheet({
       if (document.activeElement !== shHp) shHp.value = live.hp ?? 20;
       if (document.activeElement !== shMaxHp) shMaxHp.value = live.maxHp ?? 20;
       if (document.activeElement !== shAc) shAc.value = live.ac ?? 12;
+      syncAutoAc(false);
     }
   };
 }
@@ -1146,7 +1441,9 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
 
     document.getElementById('pl-hub-name').textContent = pin.name || 'Personagem';
     const cls = pin.sheet.className?.trim() || 'Sem classe';
-    document.getElementById('pl-hub-class-badge').textContent = `${cls} • Nv ${pin.sheet.level || 1}`;
+    const sub = pin.sheet.subclassName?.trim();
+    document.getElementById('pl-hub-class-badge').textContent =
+      cls + (sub ? ' (' + sub + ')' : '') + ' • Nv ' + (pin.sheet.level || 1);
     document.getElementById('pl-hub-size-badge').textContent = DND_SIZES[pin.sizeKey]?.label || 'Médio (1,5m)';
   };
   syncHeaderVisuals();
@@ -1366,13 +1663,33 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       else bodyMainEl.appendChild(card);
     });
 
-    const acInfo = computeEquippedAc(pin);
-    if (acInfo.hasArmorOrBonus) {
-      bodyAcBarEl.innerHTML = `
-        <span class="hint-text">${getUiIcon('shield', 13)} CA pelos equipamentos: <strong>${acInfo.total}</strong> (${acInfo.armorName}${acInfo.bonusAc ? ' ' + (acInfo.bonusAc > 0 ? '+' : '') + acInfo.bonusAc : ''})</span>
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-eq-ac">Aplicar CA ${acInfo.total}</button>
-      `;
-      bodyAcBarEl.querySelector('#btn-apply-eq-ac').onclick = () => {
+        const acInfo = computeEquippedAc(pin);
+    const isAutoAc = pin.sheet?.autoAc !== false;
+    const warnHtml = acInfo.warnings?.length
+      ? '<div class="dnd-ac-alerts">' +
+        acInfo.warnings.map((w) => '<div class="dnd-rule-alert is-warn">⚠ ' + w + '</div>').join('') +
+        '</div>'
+      : '';
+
+    bodyAcBarEl.innerHTML = `
+      <div class="body-ac-summary-row">
+        <span class="hint-text">
+          ${getUiIcon('shield', 13)}
+          <strong>CA ${acInfo.total}</strong> (${acInfo.formulaText})
+        </span>
+        ${
+          isAutoAc
+            ? '<span class="dnd-auto-ac-pill is-auto">Rastreio Auto</span>'
+            : '<button type="button" class="btn btn-secondary btn-sm" id="btn-apply-eq-ac">Aplicar CA ' + acInfo.total + '</button>'
+        }
+      </div>
+      <span class="hint-text">Proficiências da classe/raça: <strong>${acInfo.proficiencies.label}</strong></span>
+      ${warnHtml}
+    `;
+
+    const applyBtn = bodyAcBarEl.querySelector('#btn-apply-eq-ac');
+    if (applyBtn) {
+      applyBtn.onclick = () => {
         pin.ac = acInfo.total;
         persistPlayer({ ac: acInfo.total });
         window.dispatchEvent(
@@ -1382,9 +1699,6 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         );
         showToast('CA atualizada para ' + acInfo.total + '.');
       };
-    } else {
-      bodyAcBarEl.innerHTML =
-        '<span class="hint-text">Tudo que estiver no Corpo Humano conta automaticamente como equipado.</span>';
     }
   };
 
