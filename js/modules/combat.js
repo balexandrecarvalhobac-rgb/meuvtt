@@ -10,10 +10,13 @@ import {
   togglePinCombat,
   getPinCombatIndex,
   nextCombatTurn,
-  clearCombat,
-  setSelectedPin
+    clearCombat,
+  setSelectedPin,
+  getPinTurnMovement,
+  resetPinTurnMovement
 } from '../core/state.js';
 import { getUiIcon } from './icons.js';
+import { getPinSpeedInfo, formatMeters } from './movement.js';
 import { showToast } from './ui.js';
 import { rollD20ToChat } from './chat.js';
 import { getRollRuleModifiers } from './dnd5e.js';
@@ -172,7 +175,35 @@ export function renderCombatTrackerHud(board) {
 
   const activeEntry = state.combat.order[state.combat.turnIndex] || state.combat.order[0];
   const activePinId = activeEntry?.pinId || null;
-  const roundNum = Math.max(1, Number(state.combat?.round) || 1);
+    const roundNum = Math.max(1, Number(state.combat?.round) || 1);
+  const activePin = list.find((c) => c.pin.id === activePinId)?.pin || null;
+
+  let movePillHtml = '';
+  const canSeeActiveMove = Boolean(
+    activePin && (isGM || activePin.id === state.activePlayerPinId)
+  );
+  if (canSeeActiveMove) {
+    const used = getPinTurnMovement(scene.id, activePin.id);
+    const sp = getPinSpeedInfo(activePin);
+    const dashLim = sp.effective * 2;
+    const zoneCls =
+      used > dashLim + 0.05
+        ? ' is-red'
+        : used > sp.effective + 0.05
+        ? ' is-orange'
+        : ' is-blue';
+    const limitTxt = used > sp.effective + 0.05 ? formatMeters(dashLim) : formatMeters(sp.effective);
+    const zoneLbl =
+      used > dashLim + 0.05 ? 'Além' : used > sp.effective + 0.05 ? 'Disparada' : 'Desloc.';
+
+    movePillHtml =
+      '<div class="combat-move-pill glass' + zoneCls + '" title="Deslocamento gasto neste turno">' +
+        '<span>' + zoneLbl + ': <strong>' + formatMeters(used) + '</strong> / ' + limitTxt + '</span>' +
+        (isGM && used > 0
+          ? '<button type="button" class="combat-move-reset" id="combat-move-reset" title="Zerar deslocamento deste turno">↺</button>'
+          : '') +
+      '</div>';
+  }
 
   hud.classList.remove('hidden');
   hud.innerHTML =
@@ -183,12 +214,15 @@ export function renderCombatTrackerHud(board) {
         ? '<button type="button" class="combat-end-btn" id="combat-end-btn" title="Encerrar combate">' + getUiIcon('close', 12) + '</button>'
         : '') +
     '</div>' +
-    (isGM
+    (isGM || movePillHtml
       ? '<div class="combat-arrow-wrap">' +
-          '<button type="button" class="combat-next-arrow glass" id="combat-next-btn" title="Passar para o próximo turno">' +
-            '<span>Próximo</span>' +
-            getUiIcon('chevronRight', 15) +
-          '</button>' +
+          movePillHtml +
+          (isGM
+            ? '<button type="button" class="combat-next-arrow glass" id="combat-next-btn" title="Passar para o próximo turno">' +
+                '<span>Próximo</span>' +
+                getUiIcon('chevronRight', 15) +
+              '</button>'
+            : '') +
         '</div>'
       : '');
 
@@ -223,6 +257,15 @@ export function renderCombatTrackerHud(board) {
     nextBtn.onclick = (e) => {
       e.stopPropagation();
       advanceCombatTurn(board || boundBoard);
+    };
+  }
+
+    const resetMoveBtn = hud.querySelector('#combat-move-reset');
+  if (resetMoveBtn && activePin) {
+    resetMoveBtn.onclick = (e) => {
+      e.stopPropagation();
+      resetPinTurnMovement(activePin.id);
+      showToast('Deslocamento de ' + (activePin.name || 'Personagem') + ' zerado neste turno.');
     };
   }
 
