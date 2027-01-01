@@ -33,7 +33,8 @@ import {
   getSubclassById,
   resolveSheetClassAndRace,
   computeStrictDnd5eAc,
-  getRollRuleModifiers
+  getRollRuleModifiers,
+  mountDamageAffinitiesPanel
 } from './dnd5e.js';
 import {
   BODY_SLOTS,
@@ -2279,14 +2280,16 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
           '</label>'
         : '') +
 
-      '<div class="modal-tabs" role="tablist" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));">' +
+            '<div class="modal-tabs" role="tablist" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));">' +
         '<button type="button" class="modal-tab ' + (initialTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
         '<button type="button" class="modal-tab ' + (initialTab === 'inventory' ? 'active' : '') + '" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
+        '<button type="button" class="modal-tab ' + (initialTab === 'affinities' ? 'active' : '') + '" data-tab="affinities">' + getUiIcon('shield', 14) + '<span>Resistências</span></button>' +
       '</div>' +
 
       '<div class="modal-scroll-body">' +
         '<div class="tab-pane ' + (initialTab === 'sheet' ? 'active' : '') + '" data-pane="sheet" id="npc-sheet-mount"></div>' +
         '<div class="tab-pane ' + (initialTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="npc-inv-mount"></div>' +
+        '<div class="tab-pane ' + (initialTab === 'affinities' ? 'active' : '') + '" data-pane="affinities" id="npc-aff-mount"></div>' +
       '</div>' +
 
       '<div class="modal-actions modal-actions-spread">' +
@@ -2345,7 +2348,7 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
   });
 
   // 2. Subaba Inventário & Corpo Humano (idêntica aos jogadores)
-  const invHandle = mountInventoryAndBody({
+    const invHandle = mountInventoryAndBody({
     container: document.getElementById('npc-inv-mount'),
     pin,
     sceneId,
@@ -2355,6 +2358,12 @@ export async function openNpcSheetPopup({ pin, sceneId, board, initialTab = 'she
     getSecret: () => npcSecretRoll && state.role === 'gm',
     onPersist: (extra) => persistNpc(extra),
     onAfterChange: () => sheetHandle.refreshEquippedAttacks?.()
+  });
+
+  mountDamageAffinitiesPanel({
+    container: document.getElementById('npc-aff-mount'),
+    pin,
+    onPersist: (extra) => persistNpc(extra)
   });
 
   const onStatsEvent = () => {
