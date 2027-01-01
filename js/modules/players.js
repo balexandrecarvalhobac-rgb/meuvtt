@@ -56,6 +56,8 @@ import {
   computeItemAttackStats,
   computeEquippedAc,
   triggerEquippedItemAttack,
+  isHealingConsumableItem,
+  useHealingConsumableItem,
   openCatalogModal
 } from './catalog.js';
 
@@ -1333,6 +1335,7 @@ export function mountDnd5eSheet({
       pin.ac = live.ac;
       if (document.activeElement !== shHp) shHp.value = live.hp ?? 20;
       if (document.activeElement !== shMaxHp) shMaxHp.value = live.maxHp ?? 20;
+      if (document.activeElement !== shTempHp && live.sheet) shTempHp.value = live.sheet.tempHp ?? 0;
       if (document.activeElement !== shAc) shAc.value = live.ac ?? 12;
       syncAutoAc(false);
     }
@@ -1770,8 +1773,9 @@ export function mountInventoryAndBody({
             ')">' + getUiIcon('user', 12) + '</button>'
           : '';
 
-                const inHand = isItemInHand(it);
+                        const inHand = isItemInHand(it);
         const isLitNow = Boolean(it.lit && inHand);
+        const isHealPotion = isHealingConsumableItem(it);
         const row = document.createElement('div');
         row.className = 'scene-item bag-item-row' + (equipped ? ' is-equipped' : '') + (isLitNow ? ' is-lit-row' : '');
         row.innerHTML =
@@ -1789,7 +1793,9 @@ export function mountInventoryAndBody({
               ? '<button type="button" class="mini-btn bag-light-btn' + (isLitNow ? ' is-lit' : '') + (!inHand ? ' is-hand-locked' : '') + '" title="' +
                   (isLitNow ? 'Apagar luz' : inHand ? 'Acender ' + it.name : 'Equipe em uma das mãos para acender') + '">' + FLAME_ICON_SVG + '</button>'
               : '') +
-            (equipped && attackable
+            (isHealPotion
+              ? '<button type="button" class="btn btn-primary btn-sm bag-use-potion-btn" title="Beber (ou dar ao aliado mirado) — cura automaticamente e consome 1 unidade">' + getUiIcon('heart', 12) + '<span>Usar</span></button>'
+              : equipped && attackable
               ? '<button type="button" class="btn btn-primary btn-sm bag-atk-btn" title="Atacar no Chat 3D">' + getUiIcon('swords', 12) + '<span>Atacar</span></button>'
               : '') +
             '<button type="button" class="mini-btn bag-toggle-eq ' + (equipped ? 'active' : '') + '" title="' + eqTitle + '">' +
@@ -1810,10 +1816,24 @@ export function mountInventoryAndBody({
           bagLightBtn.onclick = () => toggleBagItemLight(it);
         }
 
+        const usePotionBtn = row.querySelector('.bag-use-potion-btn');
+        if (usePotionBtn) {
+          usePotionBtn.onclick = () =>
+            useHealingConsumableItem(pin, it, {
+              sceneId,
+              secret: getSecret(),
+              onConsumed: () => {
+                renderInventoryAndBody();
+                onPersist();
+              }
+            });
+        }
+
         const bagAtkBtn = row.querySelector('.bag-atk-btn');
         if (bagAtkBtn) {
           bagAtkBtn.onclick = () =>
             triggerEquippedItemAttack(pin, it, {
+              sceneId,
               manualMode: getRollMode(),
               secret: getSecret()
             });
