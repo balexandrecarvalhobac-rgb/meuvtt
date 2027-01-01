@@ -16,7 +16,7 @@ import {
   hasActiveFollowers,
     syncGmPinFloatBar
 } from './npcs.js';
-import { drawEquippedWeaponOrbs } from './catalog.js';
+import { drawEquippedWeaponOrbs, bindWeaponOrbInteractions } from './catalog.js';
 
 export class BoardEngine {
   constructor(canvas, { onCameraChange, onCellHover, onPinClick, onPinMoved, onPlacePin } = {}) {
@@ -47,6 +47,7 @@ export class BoardEngine {
     this._bindEvents();
     this._setupResize();
     window.addEventListener('vtt:catalog-image-updated', () => this.requestRender());
+    bindWeaponOrbInteractions(this.canvas, () => this.requestRender());
   }
 
   _setupResize() {
