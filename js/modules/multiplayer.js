@@ -155,8 +155,23 @@ function collectMediaIdsPriority(project) {
       }
     }
   }
-  for (const item of project?.inventory || []) {
+    for (const item of project?.inventory || []) {
     add(item.imageId);
+  }
+  if (project?.catalogImages && typeof project.catalogImages === 'object') {
+    for (const mid of Object.values(project.catalogImages)) {
+      add(mid);
+    }
+  }
+  for (const item of project?.customCatalog || []) {
+    add(item.imageId);
+  }
+  for (const scene of ordered) {
+    for (const pin of scene.pins || []) {
+      for (const bagItem of pin.bag?.items || []) {
+        add(bagItem.imageId);
+      }
+    }
   }
   return ids;
 }
@@ -264,6 +279,7 @@ function scheduleGuestSync(reason) {
         ac: p.ac,
         sheet: p.sheet,
         bag: p.bag,
+        equipment: p.equipment || null,
         journal: p.journal,
         macros: p.macros
       }));
@@ -549,6 +565,7 @@ function handleHostIncoming(conn, msg) {
             ac: Number(pData.ac ?? 12),
             sheet: pData.sheet || null,
             bag: pData.bag || { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] },
+            equipment: pData.equipment || null,
             journal: Array.isArray(pData.journal) ? pData.journal : [],
             macros: Array.isArray(pData.macros) ? pData.macros : [],
             hidden: false
@@ -571,6 +588,7 @@ function handleHostIncoming(conn, msg) {
           target.ac = pData.ac;
           if (pData.sheet) target.sheet = pData.sheet;
           if (pData.bag) target.bag = pData.bag;
+          if (pData.equipment) target.equipment = pData.equipment;
           if (pData.journal) target.journal = pData.journal;
           if (pData.macros) target.macros = pData.macros;
         }
@@ -1138,7 +1156,7 @@ export function initMultiplayer(board) {
   net.board = board;
   updateTopbarBadge();
 
-    subscribe((reason) => {
+    subscribe((_st, reason) => {
     if (net.isApplyingRemote || net.status !== 'online') return;
     if (reason === 'selection' || reason === 'role' || reason === 'camera') return;
 
