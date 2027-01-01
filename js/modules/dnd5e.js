@@ -817,5 +817,230 @@ export function getRollRuleModifiers(pin, ctx = {}) {
     situationalHints
   };
 }
+// ========================================================
+// RESISTÊNCIAS, FRAQUEZAS E IMUNIDADES (13 TIPOS D&D 5e)
+// ========================================================
+export const DND_DAMAGE_TYPES = [
+  { key: 'cortante',   label: 'Cortante',   group: 'Danos Físicos',        aliases: ['cortante', 'corte', 'slashing'] },
+  { key: 'perfurante', label: 'Perfurante', group: 'Danos Físicos',        aliases: ['perfurante', 'perfuracao', 'piercing'] },
+  { key: 'concussao',  label: 'Concussão',  group: 'Danos Físicos',        aliases: ['concussao', 'contundente', 'impacto', 'esmagamento', 'bludgeoning'] },
+  { key: 'acido',      label: 'Ácido',      group: 'Elementos & Mágicos',  aliases: ['acido', 'acid'] },
+  { key: 'eletrico',   label: 'Elétrico',   group: 'Elementos & Mágicos',  aliases: ['eletrico', 'eletricidade', 'relampago', 'raio', 'lightning'] },
+  { key: 'energetico', label: 'Energético', group: 'Elementos & Mágicos',  aliases: ['energetico', 'energia', 'forca', 'force'] },
+  { key: 'fogo',       label: 'Fogo',       group: 'Elementos & Mágicos',  aliases: ['fogo', 'flamejante', 'chama', 'igneo', 'fire'] },
+  { key: 'frio',       label: 'Frio',       group: 'Elementos & Mágicos',  aliases: ['frio', 'gelo', 'gelido', 'congelante', 'cold'] },
+  { key: 'necrotico',  label: 'Necrótico',  group: 'Elementos & Mágicos',  aliases: ['necrotico', 'trevas', 'escuridao', 'necrotic'] },
+  { key: 'psiquico',   label: 'Psíquico',   group: 'Elementos & Mágicos',  aliases: ['psiquico', 'mental', 'psychic'] },
+  { key: 'radiante',   label: 'Radiante',   group: 'Elementos & Mágicos',  aliases: ['radiante', 'luz', 'sagrado', 'divino', 'radiant'] },
+  { key: 'trovejante', label: 'Trovejante', group: 'Elementos & Mágicos',  aliases: ['trovejante', 'trovao', 'sonico', 'thunder'] },
+  { key: 'veneno',     label: 'Veneno',     group: 'Elementos & Mágicos',  aliases: ['veneno', 'venenoso', 'toxico', 'poison'] }
+];
+
+export function matchDamageType(rawText) {
+  const norm = normalizeText(rawText);
+  if (!norm) return null;
+  const tokens = norm.split(/[\s,/•()+-]+/).filter(Boolean);
+
+  for (const dt of DND_DAMAGE_TYPES) {
+    if (dt.aliases.some((al) => tokens.includes(al))) return dt;
+  }
+  for (const dt of DND_DAMAGE_TYPES) {
+    if (dt.aliases.some((al) => al.length >= 4 && norm.includes(al))) return dt;
+  }
+  return null;
+}
+
+/**
+ * Calcula automaticamente o dano final com base na subaba Resistências & Fraquezas do alvo.
+ * Se o alvo tiver a subaba configurada e o tipo de dano for reconhecido, retorna autoResolved: true.
+ */
+export function resolveTargetDamageAffinity(pin, damageTypeText, baseDamage) {
+  const base = Math.max(0, Math.floor(Number(baseDamage) || 0));
+  const map =
+    pin?.damageAffinities && typeof pin.damageAffinities === 'object'
+      ? pin.damageAffinities
+      : {};
+
+  const hasConfig = Object.values(map).some(
+    (v) => v === 'resist' || v === 'weak' || v === 'immune'
+  );
+  const matched = matchDamageType(damageTypeText);
+
+  if (!hasConfig || !matched) {
+    return {
+      autoResolved: false,
+      hasConfig,
+      matchedType: matched,
+      affinity: 'normal',
+      mode: 'full',
+      finalDamage: base,
+      label: ''
+    };
+  }
+
+  const aff = map[matched.key] || 'normal';
+  if (aff === 'resist') {
+    return {
+      autoResolved: true,
+      hasConfig: true,
+      matchedType: matched,
+      affinity: 'resist',
+      mode: 'half',
+      finalDamage: Math.floor(base / 2),
+      label: 'Resistência a ' + matched.label + ' (½)'
+    };
+  }
+  if (aff === 'weak') {
+    return {
+      autoResolved: true,
+      hasConfig: true,
+      matchedType: matched,
+      affinity: 'weak',
+      mode: 'double',
+      finalDamage: base * 2,
+      label: 'Fraqueza a ' + matched.label + ' (2×)'
+    };
+  }
+  if (aff === 'immune') {
+    return {
+      autoResolved: true,
+      hasConfig: true,
+      matchedType: matched,
+      affinity: 'immune',
+      mode: 'immune',
+      finalDamage: 0,
+      label: 'Imunidade a ' + matched.label + ' (0 PV)'
+    };
+  }
+
+  return {
+    autoResolved: true,
+    hasConfig: true,
+    matchedType: matched,
+    affinity: 'normal',
+    mode: 'full',
+    finalDamage: base,
+    label: matched.label + ' (Dano Normal)'
+  };
+}
+
+/**
+ * Monta a subaba "Resistências & Fraquezas" para qualquer Pin NPC / Inimigo.
+ */
+export function mountDamageAffinitiesPanel({ container, pin, onPersist }) {
+  if (!container || !pin) return;
+  if (!pin.damageAffinities || typeof pin.damageAffinities !== 'object') {
+    pin.damageAffinities = {};
+  }
+
+  const states = [
+    ['normal', 'Normal'],
+    ['resist', 'Resist. ½'],
+    ['weak',   'Fraq. 2×'],
+    ['immune', 'Imune 0']
+  ];
+
+  const render = () => {
+    const map = pin.damageAffinities;
+    const resistList = [];
+    const weakList = [];
+    const immuneList = [];
+
+    DND_DAMAGE_TYPES.forEach((dt) => {
+      const v = map[dt.key];
+      if (v === 'resist') resistList.push(dt.label);
+      else if (v === 'weak') weakList.push(dt.label);
+      else if (v === 'immune') immuneList.push(dt.label);
+    });
+
+    const hasAny = resistList.length + weakList.length + immuneList.length > 0;
+    const groups = ['Danos Físicos', 'Elementos & Mágicos'];
+
+    const groupsHtml = groups
+      .map((grpName) => {
+        const rows = DND_DAMAGE_TYPES.filter((dt) => dt.group === grpName)
+          .map((dt) => {
+            const cur = map[dt.key] || 'normal';
+            const btns = states
+              .map(
+                ([val, lbl]) =>
+                  '<button type="button" class="aff-opt-btn aff-' +
+                  val +
+                  (cur === val ? ' active' : '') +
+                  '" data-dtype="' +
+                  dt.key +
+                  '" data-val="' +
+                  val +
+                  '">' +
+                  lbl +
+                  '</button>'
+              )
+              .join('');
+
+            return (
+              '<div class="aff-row' + (cur !== 'normal' ? ' is-marked' : '') + '">' +
+                '<span class="aff-type-name">' + dt.label + '</span>' +
+                '<div class="aff-btn-group">' + btns + '</div>' +
+              '</div>'
+            );
+          })
+          .join('');
+
+        return (
+          '<div class="dnd-card aff-group-card">' +
+            '<div class="dnd-card-title">' + grpName + '</div>' +
+            '<div class="aff-rows-list">' + rows + '</div>' +
+          '</div>'
+        );
+      })
+      .join('');
+
+    container.innerHTML =
+      '<div class="dnd-card aff-summary-card">' +
+        '<div class="dnd-card-title dnd-title-spread">' +
+          '<span>Resistências, Fraquezas & Imunidades (Só Mestre)</span>' +
+          (hasAny
+            ? '<button type="button" class="btn btn-danger-ghost btn-sm" id="aff-clear-all">Limpar tudo</button>'
+            : '') +
+        '</div>' +
+        '<p class="hint-text">' +
+          (hasAny
+            ? 'Configurado! Ao receber ataques com tipo de dano, o sistema já calcula automaticamente sem mostrar os botões manuais de ½ e 2×.'
+            : 'Nenhuma marcada ainda. Enquanto estiver vazio, os botões manuais de ½ (Resistência) e 2× (Fraqueza) aparecem na hora do ataque.') +
+        '</p>' +
+        (hasAny
+          ? '<div class="aff-summary-pills">' +
+              (resistList.length ? '<span class="aff-sum-pill is-resist">Resist. ½: ' + resistList.join(', ') + '</span>' : '') +
+              (weakList.length ? '<span class="aff-sum-pill is-weak">Fraq. 2×: ' + weakList.join(', ') + '</span>' : '') +
+              (immuneList.length ? '<span class="aff-sum-pill is-immune">Imune 0: ' + immuneList.join(', ') + '</span>' : '') +
+            '</div>'
+          : '') +
+      '</div>' +
+      groupsHtml;
+
+    container.querySelectorAll('.aff-opt-btn').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.dataset.dtype;
+        const val = btn.dataset.val;
+        if (val === 'normal') delete pin.damageAffinities[key];
+        else pin.damageAffinities[key] = val;
+        render();
+        onPersist?.({ damageAffinities: { ...pin.damageAffinities } });
+      };
+    });
+
+    const clearBtn = container.querySelector('#aff-clear-all');
+    if (clearBtn) {
+      clearBtn.onclick = () => {
+        pin.damageAffinities = {};
+        render();
+        onPersist?.({ damageAffinities: {} });
+      };
+    }
+  };
+
+  render();
+  return { refresh: render };
+}
 // FIM DO DND5E.JS
 
