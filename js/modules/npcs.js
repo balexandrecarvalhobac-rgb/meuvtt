@@ -67,6 +67,8 @@ import {
   getPreferredSlotForItem
 } from './catalog.js';
 
+import { dropLightItemToScene } from './lighting.js';
+
 const FLOAT_FLAME_SVG =
   '<svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<path d="M12 2c.5 4-3 6.2-3 10a5 5 0 0 0 10 0c0-3.2-2.2-5.6-3.5-7-.2 1.6-1 2.7-2 3.2.2-2.1-.3-4.3-1.5-6.2z"/>' +
@@ -612,16 +614,16 @@ export function syncGmPinFloatBar(board) {
   );
     const macros = isCharacterPin && !isPlayerTargetableNpc && Array.isArray(pin.macros) ? pin.macros : [];
   const macrosSig = macros.map((m) => m.name + '|' + m.formula + '|' + m.damage).join(';');
+    const eqHands = pin.equipment || {};
+  const handItemIds = new Set([eqHands.rightHand, eqHands.leftHand].filter(Boolean));
   const lightItems =
     isCharacterPin && !isPlayerTargetableNpc && Array.isArray(pin.bag?.items)
-      ? pin.bag.items.filter((it) => Boolean(getItemLightConfig(it)))
+      ? pin.bag.items.filter((it) => handItemIds.has(it.id) && Boolean(getItemLightConfig(it)))
       : [];
-  const litLightItems = lightItems.filter(
-    (it) => Boolean(it.lit) && ((it.slotType || 'bag') === 'bag' || isItemEquipped(pin, it))
-  );
+  const litLightItems = lightItems.filter((it) => Boolean(it.lit));
   const hasLitCone = litLightItems.some((it) => getItemLightConfig(it)?.shape === 'cone');
   const lightSig =
-    lightItems.length + ':' + litLightItems.map((it) => it.id + (it.hooded ? 'h' : '')).join(',') + ':' + (pin.lightAngle ?? '');
+    lightItems.map((it) => it.id).join(',') + ':' + litLightItems.map((it) => it.id + (it.hooded ? 'h' : '')).join(',') + ':' + (pin.lightAngle ?? '');
 
   const sig =
     state.role + '|' + (pin.type || 'local') + '|' + (pin.roleTag || '') + '|' +
@@ -680,17 +682,17 @@ export function syncGmPinFloatBar(board) {
           '</button>'
         : '';
 
-            const lightBtnHtml =
+                  const lightBtnHtml =
         lightItems.length > 0
           ? '<button type="button" class="float-pill ' + (litLightItems.length > 0 ? 'float-light-on' : '') + '" id="fp-light-btn" title="' +
-              (litLightItems.length > 0 ? 'Apagar fonte de luz' : 'Acender fonte de luz (' + lightItems[0].name + ')') + '">' +
+              (litLightItems.length > 0 ? 'Apagar fonte de luz na mão' : 'Acender ' + lightItems[0].name + ' na mão') + '">' +
               FLOAT_FLAME_SVG + '<span>' + (litLightItems.length > 0 ? 'Acesa' : 'Luz') + '</span>' +
             '</button>' +
             (hasLitCone
               ? '<button type="button" class="float-btn" id="fp-light-rot-btn" title="Girar feixe da lanterna em 45°">↻</button>'
-              : '')
+              : '') +
+            '<button type="button" class="float-pill" id="fp-light-drop-btn" title="Soltar no chão do cenário (mantém iluminando ao redor)"><span>Soltar</span></button>'
           : '';
-
       const combatBtnHtml = isGM
         ? '<button type="button" class="float-pill ' + (combatPos > 0 ? 'float-combat-on' : '') + '" id="fp-combat-btn" title="' +
             (combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate') + '">' +
@@ -799,7 +801,7 @@ export function syncGmPinFloatBar(board) {
         }
       };
 
-                  const fpLightBtn = bar.querySelector('#fp-light-btn');
+                        const fpLightBtn = bar.querySelector('#fp-light-btn');
       if (fpLightBtn) {
         fpLightBtn.onclick = (e) => {
           e.stopPropagation();
@@ -808,20 +810,8 @@ export function syncGmPinFloatBar(board) {
             updatePin(scene.id, pin.id, { bag: pin.bag, equipment: pin.equipment });
             showToast('Fonte de luz apagada.');
           } else {
-            const candidate =
-              lightItems.find((it) => isItemEquipped(pin, it)) || lightItems[0];
+            const candidate = lightItems[0];
             if (!candidate) return;
-            const isBagOnly = (candidate.slotType || 'bag') === 'bag';
-            if (!isBagOnly && !isItemEquipped(pin, candidate)) {
-              const pref = getPreferredSlotForItem(pin, candidate);
-              if (pref) {
-                const res = equipItemToBodySlot(pin, candidate.id, pref);
-                if (!res.ok) {
-                  showToast(res.reason || 'Equipe a fonte de luz no corpo primeiro.', 'error');
-                  return;
-                }
-              }
-            }
             candidate.lit = true;
             updatePin(scene.id, pin.id, { bag: pin.bag, equipment: pin.equipment });
             showToast('"' + candidate.name + '" acesa (' + formatLightLabel(getItemLightConfig(candidate)) + ')!');
@@ -842,6 +832,16 @@ export function syncGmPinFloatBar(board) {
           const next = (cur + 45) % 360;
           updatePin(scene.id, pin.id, { lightAngle: next });
           board.requestRender();
+        };
+      }
+
+      const fpLightDropBtn = bar.querySelector('#fp-light-drop-btn');
+      if (fpLightDropBtn) {
+        fpLightDropBtn.onclick = (e) => {
+          e.stopPropagation();
+          const candidate = litLightItems[0] || lightItems[0];
+          if (!candidate) return;
+          dropLightItemToScene({ pin, sceneId: scene.id, item: candidate, board });
         };
       }
 
