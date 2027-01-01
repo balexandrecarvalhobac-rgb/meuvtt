@@ -36,6 +36,7 @@ import { initChat } from './chat.js';
 import { openCatalogModal } from './catalog.js';
 import { openPinCatalogModal, syncPinCatalogSidebar } from './pinCatalog.js';
 import { bindLightingSidebar, syncLightingSidebar } from './lighting.js';
+import { bindSpellsSidebar, syncSpellsSidebar } from './spells.js';
 import { attachColorPicker, syncAllColorPickers } from './colorpicker.js';
 import { getUiIcon } from './icons.js';
 
@@ -275,6 +276,7 @@ export function initUI(board) {
     btnNewPinAlbum.onclick = () => openPinCatalogModal({ board, openAlbumForm: true });
   }
   bindLightingSidebar(board);
+  bindSpellsSidebar(board);
   initMultiplayer(board);
 
     const findOwnedPlayerPin = () => {
@@ -650,8 +652,9 @@ export function initUI(board) {
     if (customCatCountEl) {
       customCatCountEl.textContent = String((state.customCatalog || []).length);
     }
-        syncPinCatalogSidebar(board);
+    syncPinCatalogSidebar(board);
     syncLightingSidebar(board);
+    syncSpellsSidebar();
       if (inventoryCountBadge) {
       inventoryCountBadge.textContent = String((state.inventory || []).length);
     }
