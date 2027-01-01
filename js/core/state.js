@@ -581,6 +581,7 @@ export function addPlayerPin(sceneId, config) {
     sheet: config.sheet || null,
     bag: config.bag || { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] },
     journal: Array.isArray(config.journal) ? config.journal : [],
+    accessPin: String(config.accessPin || '').trim(),
     hidden: false
   };
 
