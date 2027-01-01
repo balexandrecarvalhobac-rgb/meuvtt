@@ -796,6 +796,8 @@ export function addPlayerPin(sceneId, config) {
     sheet: config.sheet || null,
     bag: config.bag || { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] },
     journal: Array.isArray(config.journal) ? config.journal : [],
+    spells: Array.isArray(config.spells) ? [...config.spells] : [],
+    spellbook: config.spellbook || null,
     accessPin: String(config.accessPin || '').trim(),
     hidden: false
   };
@@ -1151,10 +1153,12 @@ export function spawnPinFromCatalogTemplate(sceneId, templateId, position = null
 
   let createdPin = null;
 
-  if (tpl.category === 'player') {
+    if (tpl.category === 'player') {
     createdPin = addPlayerPin(sceneId, cfg);
     if (createdPin) {
       if (cloned.equipment) createdPin.equipment = deepCloneSafe(cloned.equipment);
+      if (Array.isArray(cloned.spells)) createdPin.spells = deepCloneSafe(cloned.spells);
+      if (cloned.spellbook) createdPin.spellbook = deepCloneSafe(cloned.spellbook);
       if (cloned.damageAffinities) {
         createdPin.damageAffinities = deepCloneSafe(cloned.damageAffinities);
       }
@@ -1167,6 +1171,8 @@ export function spawnPinFromCatalogTemplate(sceneId, templateId, position = null
       if (cloned.sheet) createdPin.sheet = deepCloneSafe(cloned.sheet);
       if (cloned.bag) createdPin.bag = deepCloneSafe(cloned.bag);
       if (cloned.equipment) createdPin.equipment = deepCloneSafe(cloned.equipment);
+      if (Array.isArray(cloned.spells)) createdPin.spells = deepCloneSafe(cloned.spells);
+      if (cloned.spellbook) createdPin.spellbook = deepCloneSafe(cloned.spellbook);
       notify('pins');
     }
   } else if (tpl.category === 'document') {
