@@ -1872,9 +1872,13 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
                 '<select id="pf-size" class="modal-select">' + sizeOptions + '</select>' +
               '</label>' +
             '</div>' +
-            '<label class="field field-inline">' +
+              '<label class="field field-inline">' +
               '<span>Cor do Pin</span>' +
               '<input type="color" id="pf-color" />' +
+            '</label>' +
+            '<label class="field">' +
+              '<span>Senha do Personagem (opcional — protege ao trocar de aparelho)</span>' +
+              '<input class="modal-input" id="pf-access-pin" type="text" maxlength="16" autocomplete="off" placeholder="Ex.: 1234 (deixe vazio para livre)" />' +
             '</label>' +
           '</div>' +
 
@@ -2052,12 +2056,21 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   const pfColor = document.getElementById('pf-color');
   const pfDesc = document.getElementById('pf-desc');
   const pfGmNotes = document.getElementById('pf-gm-notes');
+  const pfAccessPin = document.getElementById('pf-access-pin');
 
   pfName.value = pin.name || '';
   pfSize.value = pin.sizeKey || 'medium';
   pfColor.value = pin.color || '#2563eb';
   pfDesc.value = pin.description || '';
   if (pfGmNotes) pfGmNotes.value = pin.gmNotes || '';
+  if (pfAccessPin) {
+    pfAccessPin.value = pin.accessPin || '';
+    pfAccessPin.oninput = () => {
+      const nextPass = pfAccessPin.value.trim();
+      pin.accessPin = nextPass;
+      persistPlayer({ accessPin: nextPass });
+    };
+  }
 
   attachColorPicker(pfColor);
 
@@ -2180,15 +2193,58 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     sheetHandle.syncExternalStats();
     invHandle.renderBodyDoll();
   };
-  const onBagUpdated = (ev) => {
+    const onBagUpdated = (ev) => {
     if (ev.detail?.pinId === pin.id) {
       invHandle.renderInventoryAndBody();
       persistPlayer();
     }
   };
+
+  let hubClosed = false;
+  const onMediaArrived = async (ev) => {
+    const arrivedId = ev.detail?.id;
+    if (!arrivedId || hubClosed) return;
+    let updated = false;
+
+    if (pin.dialogueImageId === arrivedId) {
+      const u = await getMediaPreviewUrl(arrivedId);
+      if (u) {
+        if (hubClosed) {
+          URL.revokeObjectURL(u);
+          return;
+        }
+        dialogueUrl = u;
+        tempUrls.push(u);
+        renderPfDialogue();
+        updated = true;
+      }
+    }
+
+    for (const dir of ['front', 'back', 'left', 'right']) {
+      if (pin.sprites?.[dir] === arrivedId) {
+        const u = await getMediaPreviewUrl(arrivedId);
+        if (u) {
+          if (hubClosed) {
+            URL.revokeObjectURL(u);
+            return;
+          }
+          spriteUrls[dir] = u;
+          tempUrls.push(u);
+          renderPfSprites();
+          updated = true;
+        }
+      }
+    }
+
+    if (updated && !hubClosed) {
+      syncHeaderVisuals();
+    }
+  };
+
   window.addEventListener('vtt:remote-sync', onStatsEvent);
   window.addEventListener('vtt:pin-stats-changed', onStatsEvent);
   window.addEventListener('vtt:bag-updated', onBagUpdated);
+  window.addEventListener('vtt:media-arrived', onMediaArrived);
 
   const close = setupPopupWindowBehavior({
     root,
@@ -2196,9 +2252,11 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     board,
     isGM,
     onExtraCleanup: () => {
+      hubClosed = true;
       window.removeEventListener('vtt:remote-sync', onStatsEvent);
       window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
       window.removeEventListener('vtt:bag-updated', onBagUpdated);
+      window.removeEventListener('vtt:media-arrived', onMediaArrived);
       tempUrls.forEach((u) => URL.revokeObjectURL(u));
     }
   });
@@ -2443,9 +2501,14 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
           '</label>' +
         '</div>' +
 
-        '<label class="field field-inline">' +
+          '<label class="field field-inline">' +
           '<span>Cor do Pin</span>' +
           '<input type="color" id="pl-cr-color" />' +
+        '</label>' +
+
+        '<label class="field">' +
+          '<span>Senha do Personagem (opcional)</span>' +
+          '<input class="modal-input" id="pl-cr-pass" type="text" maxlength="16" autocomplete="off" placeholder="Ex.: 1234 — protege ao trocar de aparelho" />' +
         '</label>' +
 
         '<div class="quick-media-grid">' +
@@ -2574,6 +2637,7 @@ export async function openPlayerEditor({ mode = 'create', sceneId, pin = null, p
       ac: 10,
       macros: [],
       sheet: createDefaultDnd5eSheet(),
+      accessPin: (document.getElementById('pl-cr-pass')?.value || '').trim(),
       hidden: false
     });
 
@@ -2657,7 +2721,34 @@ export async function openPlayerJoinModal({ sceneId, board }) {
       '</div>' +
     '</div>';
 
+    let joinClosed = false;
+  const avatarBoxes = new Map();
+
+  const onJoinMediaArrived = async (ev) => {
+    const arrivedId = ev.detail?.id;
+    if (!arrivedId || joinClosed) return;
+    for (const p of existingPlayers) {
+      const imgId = p.dialogueImageId || p.sprites?.front || p.sprites?.right || p.sprites?.left || p.sprites?.back;
+      if (imgId === arrivedId) {
+        const box = avatarBoxes.get(p.id);
+        if (!box) continue;
+        const u = await getMediaPreviewUrl(arrivedId);
+        if (u) {
+          if (joinClosed) {
+            URL.revokeObjectURL(u);
+            return;
+          }
+          tempUrls.push(u);
+          box.innerHTML = '<img src="' + u + '" alt="" />';
+        }
+      }
+    }
+  };
+  window.addEventListener('vtt:media-arrived', onJoinMediaArrived);
+
   const close = () => {
+    joinClosed = true;
+    window.removeEventListener('vtt:media-arrived', onJoinMediaArrived);
     tempUrls.forEach((u) => URL.revokeObjectURL(u));
     root.classList.add('hidden');
     root.setAttribute('aria-hidden', 'true');
@@ -2667,6 +2758,14 @@ export async function openPlayerJoinModal({ sceneId, board }) {
   const listEl = document.getElementById('pl-join-list');
   if (listEl) {
     existingPlayers.forEach((p) => {
+      const expectedPass = String(p.accessPin || '').trim();
+      const hasPass = expectedPass.length > 0;
+
+      const wrap = document.createElement('div');
+      wrap.style.display = 'flex';
+      wrap.style.flexDirection = 'column';
+      wrap.style.gap = '6px';
+
       const row = document.createElement('div');
       row.className = 'scene-item';
       const url = thumbs.get(p.id);
@@ -2678,17 +2777,74 @@ export async function openPlayerJoinModal({ sceneId, board }) {
           '</div>' +
           '<div class="macro-row-info"><strong></strong><span class="hint-text"></span></div>' +
         '</div>' +
-        '<button type="button" class="btn btn-primary btn-sm pl-claim-btn">Assumir</button>';
+        '<button type="button" class="btn btn-primary btn-sm pl-claim-btn">' +
+          (hasPass ? getUiIcon('lock', 12) + '<span>Assumir</span>' : 'Assumir') +
+        '</button>';
+
+      avatarBoxes.set(p.id, row.querySelector('.pin-avatar'));
       row.querySelector('strong').textContent = p.name || 'Personagem';
       const cls = p.sheet?.className?.trim() ? p.sheet.className + ' • Nv ' + (p.sheet.level || 1) : 'Personagem Jogador';
-      row.querySelector('.hint-text').textContent = cls;
-      row.querySelector('.pl-claim-btn').onclick = () => {
+      row.querySelector('.hint-text').textContent = cls + (hasPass ? ' • Protegido por senha' : '');
+
+      const claimNow = () => {
         setActivePlayerPin(p.id);
         close();
         showToast('Você assumiu "' + p.name + '".');
         openPlayerHub({ pin: p, sceneId: scene.id, board });
       };
-      listEl.appendChild(row);
+
+      const passBox = document.createElement('div');
+      passBox.className = 'hidden';
+      passBox.style.display = 'flex';
+      passBox.style.gap = '6px';
+      passBox.style.alignItems = 'center';
+      passBox.style.padding = '6px 8px';
+      passBox.style.borderRadius = '8px';
+      passBox.style.background = 'var(--input-bg)';
+      passBox.style.border = '1px solid var(--border-subtle)';
+      passBox.innerHTML =
+        '<input class="modal-input pl-pass-inp" type="password" maxlength="16" autocomplete="off" placeholder="Digite a senha do personagem" style="flex:1;min-width:0;" />' +
+        '<button type="button" class="btn btn-primary btn-sm pl-pass-ok">Entrar</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm pl-pass-cancel">Cancelar</button>';
+
+      const passInp = passBox.querySelector('.pl-pass-inp');
+      const verifyPass = () => {
+        if (passInp.value.trim() === expectedPass) {
+          claimNow();
+        } else {
+          showToast('Senha incorreta para "' + (p.name || 'Personagem') + '".', 'error');
+          passInp.focus();
+          passInp.select();
+        }
+      };
+
+      passBox.querySelector('.pl-pass-ok').onclick = verifyPass;
+      passBox.querySelector('.pl-pass-cancel').onclick = () => {
+        passInp.value = '';
+        passBox.classList.add('hidden');
+      };
+      passInp.onkeydown = (e) => {
+        if (e.key === 'Enter') verifyPass();
+      };
+
+      row.querySelector('.pl-claim-btn').onclick = () => {
+        if (!hasPass) {
+          claimNow();
+          return;
+        }
+        const willOpen = passBox.classList.contains('hidden');
+        listEl.querySelectorAll('.pl-pass-box').forEach((b) => b.classList.add('hidden'));
+        if (willOpen) {
+          passBox.classList.remove('hidden');
+          passInp.value = '';
+          passInp.focus();
+        }
+      };
+
+      passBox.classList.add('pl-pass-box');
+      wrap.appendChild(row);
+      wrap.appendChild(passBox);
+      listEl.appendChild(wrap);
     });
   }
 
