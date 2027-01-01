@@ -27,6 +27,7 @@ import { showToast, showModalConfirm, showModalPrompt } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
 import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin, getUiIcon } from './icons.js';
 import { rollMacroToChat } from './chat.js';
+import { togglePinInCombatWithInitiative, renderCombatTrackerHud } from './combat.js';
 import {
   mountDnd5eSheet,
   mountInventoryAndBody,
@@ -343,6 +344,35 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
       ctx.fillText('#' + combatPos, bx, by + br * 0.04);
     }
 
+        // 3.5. Estrela dourada em cima do token que está na vez do turno
+    if (isCurrentTurn) {
+      const starR = Math.max(8, cell * 0.22);
+      const starInner = starR * 0.44;
+      const sx = pin.x;
+      const sy = barY - starR - cell * 0.12;
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(250, 204, 21, 0.9)';
+      ctx.shadowBlur = Math.max(8, cell * 0.2);
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+        const r = i % 2 === 0 ? starR : starInner;
+        const pxStar = sx + Math.cos(ang) * r;
+        const pyStar = sy + Math.sin(ang) * r;
+        if (i === 0) ctx.moveTo(pxStar, pyStar);
+        else ctx.lineTo(pxStar, pyStar);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#facc15';
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = Math.max(1.2, cell * 0.025);
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // 4. Nome abaixo da base
     const displayName = (pin.recruited ? '★ ' : '') + (pin.name || 'Criatura');
     const fs = cell * 0.17;
@@ -604,12 +634,11 @@ export function syncGmPinFloatBar(board) {
         }
       };
 
-      const combatBtn = bar.querySelector('#fp-combat-btn');
+            const combatBtn = bar.querySelector('#fp-combat-btn');
       if (combatBtn) {
         combatBtn.onclick = (e) => {
           e.stopPropagation();
-          const added = togglePinCombat(scene.id, pin.id);
-          showToast(added ? pin.name + ' entrou no combate!' : pin.name + ' saiu do combate.');
+          togglePinInCombatWithInitiative(scene.id, pin, board);
         };
       }
 
