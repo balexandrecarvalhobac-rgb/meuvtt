@@ -25,7 +25,8 @@ import { openPinViewer, openPinEditor } from './modules/pins.js';
 import { openNpcViewer, openNpcEditor } from './modules/npcs.js';
 import { openDocumentViewer, openDocumentEditor } from './modules/documents.js';
 import { openPlayerHub, openPlayerEditor, openPlayerJoinModal } from './modules/players.js';
-import { initDashboard, openDashboard } from './modules/dashboard.js';
+import { inimport { initDashboard, openDashboard } from './modules/dashboard.js';
+import { handleCatalogPlacement } from './modules/pinCatalog.js';
 let saveTimer = null;
 
 function scheduleAutoSave() {
@@ -53,8 +54,9 @@ async function bootstrap() {
         ? `Célula: Col ${cell.col}, Lin ${cell.row}`
         : 'Célula: —';
     },
-                onPlacePin: (mode, worldPos) => {
+      onPlacePin: (mode, worldPos) => {
       if (ui) ui.syncPlacementUI(null);
+      if (handleCatalogPlacement(mode, worldPos, board)) return;
       const scene = getActiveScene();
       if (!scene) return;
       if (mode === 'player') {
