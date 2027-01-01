@@ -19,8 +19,33 @@ import {
   canPinBeHidden,
   isPinHiddenForRole,
   togglePinHidden,
-  isOwnPlayerPin
+  isOwnPlayerPin,
+  getCombatTarget,
+  getTargetsOnPin,
+  toggleCombatTarget
 } from '../core/state.js';
+
+const TARGET_ICON_SVG =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="7"></circle>' +
+    '<line x1="12" y1="2" x2="12" y2="6"></line>' +
+    '<line x1="12" y1="18" x2="12" y2="22"></line>' +
+    '<line x1="2" y1="12" x2="6" y2="12"></line>' +
+    '<line x1="18" y1="12" x2="22" y2="12"></line>' +
+  '</svg>';
+
+function getMyTargetMeta() {
+  if (state.role === 'gm') {
+    return { color: '#ef4444', label: 'Mestre' };
+  }
+  const sc = getActiveScene();
+  const mine = sc?.pins?.find((p) => p.id === state.activePlayerPinId);
+  if (mine) {
+    return { color: mine.color || '#38bdf8', label: mine.name || 'Jogador' };
+  }
+  const nick = (localStorage.getItem('vtt_net_nick') || 'Jogador').trim() || 'Jogador';
+  return { color: '#38bdf8', label: nick };
+}
 import { compressImage, formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm, showModalPrompt } from './ui.js';
@@ -373,6 +398,62 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
       ctx.restore();
     }
 
+        // 3.6. Retícula visual de Mira no token alvo
+    const pinTargets = getTargetsOnPin(scene.id, pin.id);
+    if (pinTargets.length > 0) {
+      const tCol = pinTargets[0].color || '#ef4444';
+      const retRx = baseRx * 1.24;
+      const retRy = baseRy * 1.24;
+      const tick = Math.max(5, cell * 0.16);
+
+      ctx.save();
+      ctx.shadowColor = tCol;
+      ctx.shadowBlur = Math.max(6, cell * 0.16);
+      ctx.strokeStyle = tCol;
+      ctx.lineWidth = Math.max(1.8, cell * 0.036);
+
+      ctx.beginPath();
+      ctx.setLineDash([cell * 0.12, cell * 0.08]);
+      ctx.ellipse(pin.x, pin.y, retRx, retRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(pin.x - retRx - tick * 0.4, pin.y);
+      ctx.lineTo(pin.x - retRx + tick * 0.7, pin.y);
+      ctx.moveTo(pin.x + retRx - tick * 0.7, pin.y);
+      ctx.lineTo(pin.x + retRx + tick * 0.4, pin.y);
+      ctx.moveTo(pin.x, pin.y - retRy - tick * 0.4);
+      ctx.lineTo(pin.x, pin.y - retRy + tick * 0.7);
+      ctx.moveTo(pin.x, pin.y + retRy - tick * 0.7);
+      ctx.lineTo(pin.x, pin.y + retRy + tick * 0.4);
+      ctx.stroke();
+
+      // Etiqueta discreta "ALVO" acima/à esquerda da barra de vida
+      const tagFs = Math.max(8, cell * 0.13);
+      ctx.font = '800 ' + tagFs + 'px Inter, system-ui, sans-serif';
+      const tTxt = pinTargets.length > 1 ? 'ALVO ×' + pinTargets.length : 'ALVO';
+      const tW = ctx.measureText(tTxt).width + tagFs * 1.1;
+      const tH = tagFs * 1.5;
+      const tX = barX - tW - cell * 0.08;
+      const tY = barY + (barH - tH) / 2;
+
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.roundRect(tX, tY, tW, tH, tH / 2);
+      ctx.fillStyle = 'rgba(15, 18, 26, 0.92)';
+      ctx.fill();
+      ctx.strokeStyle = tCol;
+      ctx.lineWidth = Math.max(1, cell * 0.02);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tTxt, tX + tW / 2, tY + tH / 2 + tagFs * 0.04);
+      ctx.restore();
+    }
+
     // 4. Nome abaixo da base
     const displayName = (pin.recruited ? '★ ' : '') + (pin.name || 'Criatura');
     const fs = cell * 0.17;
@@ -483,7 +564,9 @@ export function syncGmPinFloatBar(board) {
       ? (scene.pins || []).find((p) => p.id === state.selectedPinId)
       : null;
 
-  const pin = isGM ? rawPin : isOwnPlayerPin(rawPin) ? rawPin : null;
+    const isPlayerTargetableNpc =
+    !isGM && rawPin && rawPin.type === 'npc' && rawPin.roleTag !== 'player';
+  const pin = isGM ? rawPin : isOwnPlayerPin(rawPin) || isPlayerTargetableNpc ? rawPin : null;
   if (!pin) {
     bar.classList.add('hidden');
     bar.dataset.pinId = '';
@@ -511,11 +594,16 @@ export function syncGmPinFloatBar(board) {
   const isHidden = hideable && Boolean(pin.hidden);
   const combatPos = isGM && isCharacterPin ? getPinCombatIndex(scene.id, pin.id) : 0;
   const isTurn = combatPos > 0 && state.combat.turnIndex === combatPos - 1;
-  const macros = isCharacterPin && Array.isArray(pin.macros) ? pin.macros : [];
+  const myTarget = getCombatTarget();
+  const isTargetedByMe = Boolean(
+    myTarget && myTarget.sceneId === scene.id && myTarget.targetPinId === pin.id
+  );
+  const macros = isCharacterPin && !isPlayerTargetableNpc && Array.isArray(pin.macros) ? pin.macros : [];
   const macrosSig = macros.map((m) => m.name + '|' + m.formula + '|' + m.damage).join(';');
   const sig =
     state.role + '|' + (pin.type || 'local') + '|' + (pin.roleTag || '') + '|' +
-    pin.hp + '/' + pin.maxHp + '/' + pin.ac + '|' + combatPos + '|' + isTurn + '|' +
+    (isPlayerTargetableNpc ? 'npc-min' : pin.hp + '/' + pin.maxHp + '/' + pin.ac) + '|' +
+    combatPos + '|' + isTurn + '|' + isTargetedByMe + '|' +
     isHidden + '|' + Boolean(pin.isOpen) + '|' + macrosSig;
 
   if (bar.dataset.pinId !== pin.id || bar.dataset.sig !== sig) {
@@ -536,7 +624,39 @@ export function syncGmPinFloatBar(board) {
           '</button>'
         : '';
 
-    if (isCharacterPin) {
+        if (isPlayerTargetableNpc) {
+      // Visão Jogador clicando em NPC/Inimigo: apenas Mirar + Ver info (sem HP/CA)
+      bar.innerHTML =
+        '<button type="button" class="float-pill ' + (isTargetedByMe ? 'float-target-on' : '') + '" id="fp-target-btn" title="' +
+          (isTargetedByMe ? 'Remover mira deste alvo' : 'Marcar como alvo dos seus ataques') + '">' +
+          TARGET_ICON_SVG + '<span>' + (isTargetedByMe ? 'Tirar Mira' : 'Mirar') + '</span>' +
+        '</button>' +
+        '<button type="button" class="float-pill" id="fp-open-btn" title="Ver descrição / recrutar">' +
+          getUiIcon('open', 14) + '<span>Ver</span>' +
+        '</button>' +
+        '<button type="button" class="float-btn" id="fp-close-bar-btn" title="Fechar barra">' +
+          getUiIcon('close', 13) +
+        '</button>';
+
+      bar.querySelector('#fp-target-btn').onclick = (e) => {
+        e.stopPropagation();
+        const res = toggleCombatTarget(scene.id, pin.id, getMyTargetMeta());
+        showToast(res ? 'Alvo marcado: ' + (pin.name || 'Criatura') : 'Mira removida.');
+        board.requestRender();
+      };
+      bar.querySelector('#fp-close-bar-btn').onclick = (e) => {
+        e.stopPropagation();
+        setSelectedPin(null);
+        board.requestRender();
+      };
+    } else if (isCharacterPin) {
+      const targetBtnHtml = isGM
+        ? '<button type="button" class="float-pill ' + (isTargetedByMe ? 'float-target-on' : '') + '" id="fp-target-btn" title="' +
+            (isTargetedByMe ? 'Remover mira deste alvo' : 'Marcar como alvo do próximo ataque do Mestre') + '">' +
+            TARGET_ICON_SVG + '<span>' + (isTargetedByMe ? 'Mirado' : 'Mirar') + '</span>' +
+          '</button>'
+        : '';
+
       const combatBtnHtml = isGM
         ? '<button type="button" class="float-pill ' + (combatPos > 0 ? 'float-combat-on' : '') + '" id="fp-combat-btn" title="' +
             (combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate') + '">' +
@@ -573,10 +693,20 @@ export function syncGmPinFloatBar(board) {
           getUiIcon('shield', 14) + '<span>' + pin.ac + '</span>' +
         '</button>' +
         macrosBtnHtml +
+        targetBtnHtml +
         combatBtnHtml +
         hideBtnHtml +
         rightControlsHtml;
 
+      const targetBtn = bar.querySelector('#fp-target-btn');
+      if (targetBtn) {
+        targetBtn.onclick = (e) => {
+          e.stopPropagation();
+          const res = toggleCombatTarget(scene.id, pin.id, getMyTargetMeta());
+          showToast(res ? 'Alvo marcado: ' + (pin.name || 'Personagem') : 'Mira removida.');
+          board.requestRender();
+        };
+      }
       const emitStatsSync = () => {
         const latest = getSceneById(scene.id)?.pins?.find((p) => p.id === pin.id) || pin;
         window.dispatchEvent(
