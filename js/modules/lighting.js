@@ -2675,13 +2675,21 @@ export function hitTestLightingOpening(worldX, worldY, scene, zoom) {
   return null;
 }
 
+let activeOpeningPopoverClose = null;
+
+function closeWallOpeningPopover() {
+  if (typeof activeOpeningPopoverClose === 'function') {
+    activeOpeningPopoverClose();
+  }
+}
+
 export function handleLightingOpeningClick(opening, scene, board, shiftKey = false) {
   if (!opening || !scene) return;
   const lbl = opening.type === 'door' ? 'Porta' : 'Janela';
 
   if (state.role !== 'gm') {
     if (opening.locked) {
-      showToast(lbl + ' está trancada pelo Mestre.', 'error');
+      showToast(lbl + ' trancada.', 'error');
       return;
     }
     const nextOpen = !opening.open;
@@ -2692,6 +2700,7 @@ export function handleLightingOpeningClick(opening, scene, board, shiftKey = fal
   }
 
   if (shiftKey) {
+    closeWallOpeningPopover();
     const nextOpen = !opening.open;
     updateActiveLightingWall(opening.id, {
       open: nextOpen,
@@ -2702,62 +2711,105 @@ export function handleLightingOpeningClick(opening, scene, board, shiftKey = fal
     return;
   }
 
-  openWallOpeningModal({ opening, sceneId: scene.id, board });
+  openWallOpeningPopover({ opening, sceneId: scene.id, board });
 }
 
-function openWallOpeningModal({ opening, sceneId, board }) {
-  const root = document.getElementById('modal-root');
-  if (!root) return;
+function getOrCreateOpeningPopoverEl() {
+  let el = document.getElementById('wall-opening-popover');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'wall-opening-popover';
+    el.className = 'wall-opening-popover glass hidden';
+    el.setAttribute('aria-hidden', 'true');
+    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+function openWallOpeningPopover({ opening, sceneId, board }) {
+  closeWallOpeningPopover();
+  const pop = getOrCreateOpeningPopoverEl();
+
+  const TRASH_SVG =
+    '<svg class="ui-svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+
+  const positionNearOpening = (live) => {
+    const mx = (live.x1 + live.x2) / 2;
+    const my = (live.y1 + live.y2) / 2;
+    const rect = board?.canvas?.getBoundingClientRect();
+    const screenPt = board?.worldToScreen ? board.worldToScreen(mx, my) : { x: 200, y: 200 };
+    const anchorX = (rect ? rect.left : 0) + screenPt.x;
+    const anchorY = (rect ? rect.top : 0) + screenPt.y;
+
+    const w = pop.offsetWidth || 206;
+    const h = pop.offsetHeight || 72;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, Math.round(anchorX - w / 2)));
+    let top = Math.round(anchorY - h - 18);
+    if (top < 62) top = Math.min(window.innerHeight - h - 8, Math.round(anchorY + 18));
+
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+  };
+
+  const onOutsideDown = (e) => {
+    if (!pop.contains(e.target)) close();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') close();
+  };
 
   const close = () => {
-    root.classList.add('hidden');
-    root.setAttribute('aria-hidden', 'true');
-    root.innerHTML = '';
+    window.removeEventListener('pointerdown', onOutsideDown);
+    window.removeEventListener('keydown', onKeyDown);
+    pop.classList.add('hidden');
+    pop.setAttribute('aria-hidden', 'true');
+    pop.innerHTML = '';
+    if (activeOpeningPopoverClose === close) activeOpeningPopoverClose = null;
   };
+  activeOpeningPopoverClose = close;
 
   const render = () => {
     const scene = getSceneById(sceneId);
     const live = normalizeSceneLighting(scene?.lighting).walls.find((w) => w.id === opening.id);
-    if (!live) {
+    if (!live || state.role !== 'gm') {
       close();
       return;
     }
 
-    const isDoor = live.type === 'door';
-    const lbl = isDoor ? 'Porta' : 'Janela';
+    const lbl = live.type === 'door' ? 'Porta' : 'Janela';
     const isOpen = Boolean(live.open);
     const isLocked = Boolean(live.locked);
+    const statusTxt = isLocked ? 'Trancada' : isOpen ? 'Aberta' : 'Fechada';
+    const statusCls = isLocked ? 'is-locked' : isOpen ? 'is-open' : 'is-closed';
 
-    root.innerHTML =
-      '<div class="modal-card">' +
-        '<h3>' + lbl + '</h3>' +
-        '<div class="pin-badges" style="margin-bottom:4px;">' +
-          '<span class="mini-badge ' + (isOpen ? 'badge-ally' : '') + '">' +
-            (isOpen ? 'Aberta • Feixe de luz liberado' : 'Fechada • Bloqueia luz') +
-          '</span>' +
-          (isLocked ? '<span class="mini-badge badge-lock">Trancada para jogadores</span>' : '') +
+    pop.innerHTML =
+      '<div class="wo-pop-head">' +
+        '<div class="wo-pop-title">' +
+          '<strong>' + lbl + '</strong>' +
+          '<span class="wo-pop-status ' + statusCls + '">' + statusTxt + '</span>' +
         '</div>' +
-        '<div class="btn-row" style="flex-wrap:wrap;">' +
-          '<button type="button" class="btn btn-primary btn-sm" id="wo-toggle-open">' +
-            (isOpen ? 'Fechar ' + lbl : 'Abrir ' + lbl) +
-          '</button>' +
-          '<button type="button" class="btn ' + (isLocked ? 'btn-danger-ghost' : 'btn-secondary') + ' btn-sm" id="wo-toggle-lock">' +
-            (isLocked ? 'Destrancar' : 'Trancar') +
-          '</button>' +
-        '</div>' +
-        '<p class="hint-text" style="margin:0;">Dica no PC: <strong>Shift + clique</strong> na ' + lbl.toLowerCase() + ' abre/fecha direto.</p>' +
-        '<div class="modal-actions modal-actions-spread">' +
-          '<button type="button" class="btn btn-danger-ghost btn-sm" id="wo-delete">Excluir</button>' +
-          '<button type="button" class="btn btn-secondary btn-sm" id="wo-close">Fechar</button>' +
-        '</div>' +
+        '<button type="button" class="mini-btn wo-pop-x" id="wo-close" title="Fechar">✕</button>' +
+      '</div>' +
+      '<div class="wo-pop-actions">' +
+        '<button type="button" class="btn ' + (isOpen ? 'btn-secondary' : 'btn-primary') + ' btn-sm" id="wo-toggle-open">' +
+          (isOpen ? 'Fechar' : 'Abrir') +
+        '</button>' +
+        '<button type="button" class="btn ' + (isLocked ? 'btn-danger-ghost' : 'btn-secondary') + ' btn-sm" id="wo-toggle-lock">' +
+          (isLocked ? 'Destrancar' : 'Trancar') +
+        '</button>' +
+        '<button type="button" class="mini-btn wo-pop-del" id="wo-delete" title="Excluir ' + lbl.toLowerCase() + '">' +
+          TRASH_SVG +
+        '</button>' +
       '</div>';
 
-    root.classList.remove('hidden');
-    root.setAttribute('aria-hidden', 'false');
+    pop.classList.remove('hidden');
+    pop.setAttribute('aria-hidden', 'false');
+    positionNearOpening(live);
 
-    document.getElementById('wo-close').onclick = close;
+    pop.querySelector('#wo-close').onclick = close;
 
-    document.getElementById('wo-toggle-open').onclick = () => {
+    pop.querySelector('#wo-toggle-open').onclick = () => {
       const nextOpen = !live.open;
       updateActiveLightingWall(live.id, {
         open: nextOpen,
@@ -2767,7 +2819,7 @@ function openWallOpeningModal({ opening, sceneId, board }) {
       render();
     };
 
-    document.getElementById('wo-toggle-lock').onclick = () => {
+    pop.querySelector('#wo-toggle-lock').onclick = () => {
       const nextLocked = !live.locked;
       updateActiveLightingWall(live.id, {
         locked: nextLocked,
@@ -2777,7 +2829,7 @@ function openWallOpeningModal({ opening, sceneId, board }) {
       render();
     };
 
-    document.getElementById('wo-delete').onclick = () => {
+    pop.querySelector('#wo-delete').onclick = () => {
       removeActiveLightingWall(live.id);
       close();
       if (board) board.requestRender();
@@ -2786,5 +2838,12 @@ function openWallOpeningModal({ opening, sceneId, board }) {
   };
 
   render();
+
+  setTimeout(() => {
+    if (activeOpeningPopoverClose === close) {
+      window.addEventListener('pointerdown', onOutsideDown);
+      window.addEventListener('keydown', onKeyDown);
+    }
+  }, 0);
 }
 // FIM DO LIGHTING.JS
