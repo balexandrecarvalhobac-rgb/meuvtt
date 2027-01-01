@@ -64,7 +64,6 @@ function getOrderedCombatants(scene) {
     return list;
   }
 
-  // Fallback usando getPinCombatIndex caso state.combat use outra estrutura
   const indexed = [];
   scene.pins.forEach((pin) => {
     const pos = getPinCombatIndex(scene.id, pin.id);
@@ -101,8 +100,7 @@ function sortCombatOrderByInitiative(scene, keepActivePinId = null) {
     });
   }
 
-  // Durante a montagem inicial do combate (antes de clicar em "Próximo"),
-  // a estrela sempre fica no 1º da iniciativa (índice 0).
+  // Antes do Mestre clicar em "Próximo", a estrela sempre fica no #1 da iniciativa (índice 0)
   const hasAdvancedManually = Boolean(state.combat?.hasAdvancedTurn);
   if (hasAdvancedManually && keepActivePinId) {
     const newIdx = arr.findIndex((e) => getEntryPinId(e) === keepActivePinId);
@@ -180,6 +178,7 @@ export function togglePinInCombatWithInitiative(sceneId, pin, board) {
     } else if (state.combat) {
       state.combat.turnIndex = 0;
       state.combat.round = 1;
+      state.combat.hasAdvancedTurn = false;
     }
     showToast((pin.name || 'Personagem') + ' saiu do combate.');
   }
@@ -252,7 +251,6 @@ export function renderCombatTrackerHud(board) {
   const list = getOrderedCombatants(scene);
   const isGM = state.role === 'gm';
 
-  // Jogadores não veem inimigos ocultos na barra
   const visibleList = isGM
     ? list
     : list.filter(({ pin }) => !(pin.hidden && pin.type !== 'player'));
