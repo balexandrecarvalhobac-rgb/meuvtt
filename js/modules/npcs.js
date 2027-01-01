@@ -52,6 +52,7 @@ import { showToast, showModalConfirm, showModalPrompt } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
 import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin, getUiIcon } from './icons.js';
 import { rollMacroToChat } from './chat.js';
+import { mountDamageAffinitiesPanel } from './dnd5e.js';
 import { togglePinInCombatWithInitiative, renderCombatTrackerHud } from './combat.js';
 import {
   mountDnd5eSheet,
@@ -889,11 +890,12 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
   const activeTab = isGM ? initialTab : 'overview';
   let npcSecretRoll = isGM;
 
-  const tabsHtml = isGM
-    ? '<div class="modal-tabs" role="tablist">' +
+    const tabsHtml = isGM
+    ? '<div class="modal-tabs modal-tabs-4" role="tablist">' +
         '<button type="button" class="modal-tab ' + (activeTab === 'overview' ? 'active' : '') + '" data-tab="overview">' + getUiIcon('user', 14) + '<span>Resumo</span></button>' +
         '<button type="button" class="modal-tab ' + (activeTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
         '<button type="button" class="modal-tab ' + (activeTab === 'inventory' ? 'active' : '') + '" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
+        '<button type="button" class="modal-tab ' + (activeTab === 'affinities' ? 'active' : '') + '" data-tab="affinities">' + getUiIcon('shield', 14) + '<span>Resistências</span></button>' +
       '</div>' +
       '<label class="chat-secret-row npc-secret-bar">' +
         '<input type="checkbox" id="npc-v-secret" checked />' +
@@ -945,9 +947,10 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
             ? '<div class="macro-viewer-section"><span class="cp-label">Macros / Habilidades</span><div class="macro-roll-list" id="npc-view-macros"></div></div>'
             : '') +
         '</div>' +
-        (isGM
+                (isGM
           ? '<div class="tab-pane ' + (activeTab === 'sheet' ? 'active' : '') + '" data-pane="sheet" id="npc-v-sheet-mount"></div>' +
-            '<div class="tab-pane ' + (activeTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="npc-v-inv-mount"></div>'
+            '<div class="tab-pane ' + (activeTab === 'inventory' ? 'active' : '') + '" data-pane="inventory" id="npc-v-inv-mount"></div>' +
+            '<div class="tab-pane ' + (activeTab === 'affinities' ? 'active' : '') + '" data-pane="affinities" id="npc-v-aff-mount"></div>'
           : '') +
       '</div>' +
 
@@ -1053,10 +1056,16 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
       getRollMode: () => sheetHandle.getRollMode?.() || 'normal',
       getSecret: () => npcSecretRoll && state.role === 'gm',
       onPersist: (extra) => persistNpc(extra),
-      onAfterChange: () => {
+        onAfterChange: () => {
         sheetHandle.refreshEquippedAttacks?.();
         syncHeaderBadges();
       }
+    });
+
+    mountDamageAffinitiesPanel({
+      container: document.getElementById('npc-v-aff-mount'),
+      pin,
+      onPersist: (extra) => persistNpc(extra)
     });
 
     onStatsEvent = () => {
@@ -1163,7 +1172,8 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       items: []
     }),
     equipment: deepCloneSafe(isEdit ? pin.equipment : null, undefined),
-    macros: deepCloneSafe(isEdit && Array.isArray(pin.macros) ? pin.macros : [], [])
+    macros: deepCloneSafe(isEdit && Array.isArray(pin.macros) ? pin.macros : [], []),
+    damageAffinities: deepCloneSafe(isEdit ? pin.damageAffinities : null, {})
   };
 
   const tempUrls = [];
@@ -1202,10 +1212,11 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
     '<div class="modal-card modal-card-wide">' +
       '<h3>' + (isEdit ? 'Editar Pin Personagem / Inimigo' : 'Novo Pin Personagem / Inimigo') + '</h3>' +
 
-      '<div class="modal-tabs" role="tablist">' +
+        '<div class="modal-tabs modal-tabs-4" role="tablist">' +
         '<button type="button" class="modal-tab active" data-tab="general">' + getUiIcon('user', 14) + '<span>Geral & Sprites</span></button>' +
         '<button type="button" class="modal-tab" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
         '<button type="button" class="modal-tab" data-tab="inventory">' + getUiIcon('backpack', 14) + '<span>Inventário</span></button>' +
+        '<button type="button" class="modal-tab" data-tab="affinities">' + getUiIcon('shield', 14) + '<span>Resistências</span></button>' +
       '</div>' +
 
       '<div class="modal-scroll-body">' +
@@ -1272,8 +1283,11 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
         '<!-- SUBABA 2: Ficha 5e (igual à dos jogadores) -->' +
         '<div class="tab-pane" data-pane="sheet" id="npc-ed-sheet-mount"></div>' +
 
-        '<!-- SUBABA 3: Inventário & Corpo Humano (igual ao dos jogadores) -->' +
+          '<!-- SUBABA 3: Inventário & Corpo Humano (igual ao dos jogadores) -->' +
         '<div class="tab-pane" data-pane="inventory" id="npc-ed-inv-mount"></div>' +
+
+        '<!-- SUBABA 4: Resistências & Fraquezas (Só Mestre) -->' +
+        '<div class="tab-pane" data-pane="affinities" id="npc-ed-aff-mount"></div>' +
       '</div>' +
 
       '<div class="modal-actions modal-actions-spread">' +
@@ -1356,7 +1370,15 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
     onPersist: (extra = {}) => {
       Object.assign(draftPin, extra);
     },
-    onAfterChange: () => sheetHandle.refreshEquippedAttacks?.()
+        onAfterChange: () => sheetHandle.refreshEquippedAttacks?.()
+  });
+
+  mountDamageAffinitiesPanel({
+    container: document.getElementById('npc-ed-aff-mount'),
+    pin: draftPin,
+    onPersist: (extra = {}) => {
+      Object.assign(draftPin, extra);
+    }
   });
 
   // Renderização dos 4 slots de sprites
@@ -1454,6 +1476,7 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
       bag: draftPin.bag,
       equipment: draftPin.equipment,
       macros: (draftPin.macros || []).map((m) => ({ ...m })),
+      damageAffinities: { ...(draftPin.damageAffinities || {}) },
       recruitable: recruitCheck.checked,
       ...(recruitCheck.checked ? {} : { recruited: false }),
       ...(roleTagSelect.value === 'player' ? { hidden: false } : {})
@@ -1469,10 +1492,11 @@ export async function openNpcEditor({ mode = 'create', sceneId, pin = null, posi
         y: position?.y ?? 300
       });
       if (created) {
-        updatePin(sceneId, created.id, {
+      updatePin(sceneId, created.id, {
           sheet: payload.sheet,
           bag: payload.bag,
-          equipment: payload.equipment
+          equipment: payload.equipment,
+          damageAffinities: payload.damageAffinities
         });
         setSelectedPin(created.id);
       }
