@@ -6795,4 +6795,19 @@ body[data-role="gm"] .topbar .player-only {
 .light-draw-banner {
   border-color: #a855f7 !important;
 }
+/* =========================================================
+   LUZ OBRIGATÓRIA NA MÃO & SOLTAR NO CENÁRIO
+   ========================================================= */
+.bag-light-btn.is-hand-locked {
+  opacity: 0.42;
+}
+
+.bs-drop-btn {
+  border-color: rgba(245, 158, 11, 0.45) !important;
+  color: #fbbf24 !important;
+}
+
+[data-theme="light"] .bs-drop-btn {
+  color: #b45309 !important;
+}
 /* FIM DO MODALS.CSS */
