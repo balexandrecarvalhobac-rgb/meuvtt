@@ -7936,4 +7936,341 @@ body[data-role="gm"] .topbar .player-only {
   color: var(--text-strong);
   font-weight: 600;
 }
+/* =========================================================
+   REFORMA ENXUTA — ETAPA 1 (CASCA DO POP-UP + FICHA 5e)
+   ========================================================= */
+.player-hub-popup {
+  width: min(496px, calc(100vw - 16px));
+}
+
+.player-hub-card {
+  gap: 6px !important;
+  padding: 9px 10px !important;
+}
+
+.hub-compact-header {
+  padding-bottom: 5px !important;
+  gap: 8px !important;
+  align-items: center !important;
+}
+
+.hub-compact-header .pin-avatar {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 9px !important;
+}
+
+.hub-compact-header .pin-viewer-title {
+  gap: 2px !important;
+}
+
+.hub-compact-header .pin-viewer-title h3 {
+  font-size: 13.5px !important;
+  line-height: 1.15 !important;
+}
+
+.player-hub-card .modal-tabs {
+  gap: 3px !important;
+  padding: 2px !important;
+}
+
+.player-hub-card .modal-tab {
+  padding: 5px 6px !important;
+  font-size: 11px !important;
+  gap: 4px !important;
+}
+
+.player-hub-card .modal-scroll-body {
+  padding-right: 3px !important;
+}
+
+.player-hub-card .tab-pane.active {
+  gap: 6px !important;
+}
+
+.player-hub-card .dnd-card {
+  padding: 7px 8px !important;
+  gap: 5px !important;
+}
+
+.player-hub-card .dnd-card-title {
+  font-size: 11.5px !important;
+  margin-bottom: 2px !important;
+}
+
+.npc-secret-bar {
+  padding: 3px 8px !important;
+  font-size: 10.5px !important;
+}
+
+/* Barra compacta de Vida + Descanso */
+.dnd-hp-compact {
+  padding: 7px 8px !important;
+  gap: 6px !important;
+}
+
+.dnd-hp-top-grid {
+  display: grid;
+  grid-template-columns: minmax(112px, 1.2fr) minmax(52px, 0.55fr) minmax(94px, 0.95fr) auto;
+  gap: 6px;
+  align-items: end;
+}
+
+.dnd-hp-pair,
+.dnd-hp-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dnd-mini-lbl {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.dnd-hp-slash-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.dnd-hp-slash-row .modal-input,
+.dnd-hp-mini-field .modal-input {
+  height: 28px !important;
+  padding: 2px 5px !important;
+  font-size: 12px !important;
+  font-weight: 700;
+  text-align: center;
+  min-width: 0;
+}
+
+.dnd-hp-slash {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.dnd-hd-field .dnd-inline-roll {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.dnd-hp-rest-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dnd-hp-rest-actions .btn {
+  height: 28px !important;
+  padding: 0 8px !important;
+  font-size: 11px !important;
+}
+
+.dnd-death-toggle-btn {
+  height: 28px !important;
+  width: 28px !important;
+  font-size: 13px !important;
+}
+
+.dnd-death-toggle-btn.active {
+  border-color: rgba(239, 68, 68, 0.7) !important;
+  color: #f87171 !important;
+}
+
+.dnd-hp-compact .dnd-death-row {
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border-subtle);
+  gap: 8px;
+}
+
+/* Tira compacta de 6 Vitais */
+.dnd-vitals-compact {
+  display: grid !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+}
+
+.dnd-vitals-compact .dnd-stat-box {
+  padding: 4px 4px !important;
+  gap: 1px !important;
+  min-height: 44px;
+}
+
+.dnd-vitals-compact .dnd-stat-label {
+  font-size: 9px !important;
+}
+
+.dnd-vitals-compact .dnd-stat-big {
+  font-size: 14px !important;
+}
+
+.dnd-vitals-compact .dnd-stat-input {
+  font-size: 13px !important;
+  height: 20px !important;
+  padding: 0 !important;
+}
+
+.dnd-vitals-compact .dnd-auto-ac-pill {
+  font-size: 8.5px !important;
+  padding: 1px 4px !important;
+}
+
+/* Barra fina de status (CA / Visão / Modo de Teste) */
+.dnd-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dnd-status-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.dnd-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dnd-meta-pill:hover {
+  border-color: var(--accent-bright);
+  color: var(--text-strong);
+}
+
+.dnd-meta-pill.is-on {
+  border-color: rgba(129, 140, 248, 0.55);
+  color: #a5b4fc;
+}
+
+[data-theme="light"] .dnd-meta-pill.is-on {
+  color: #4338ca;
+}
+
+.dnd-status-bar .dnd-roll-mode-group {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.dnd-status-bar .dnd-roll-mode-btn {
+  padding: 3px 7px !important;
+  font-size: 10.5px !important;
+  height: 24px;
+}
+
+/* 6 Atributos compactos */
+.dnd-abilities-compact {
+  display: grid !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+}
+
+.dnd-abilities-compact .dnd-ability-card {
+  padding: 5px 3px !important;
+  gap: 2px !important;
+}
+
+.dnd-abilities-compact .dnd-ab-short {
+  font-size: 9.5px !important;
+}
+
+.dnd-abilities-compact .dnd-ab-mod {
+  font-size: 14px !important;
+  padding: 2px 4px !important;
+  min-width: 34px !important;
+}
+
+.dnd-abilities-compact .dnd-ab-score {
+  font-size: 11px !important;
+  height: 20px !important;
+  width: 38px !important;
+  padding: 0 2px !important;
+}
+
+/* Salvaguardas 3x2 e Perícias em 2 colunas */
+.dnd-saves-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 3px 5px !important;
+}
+
+.dnd-skills-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 2px 6px !important;
+}
+
+.dnd-saves-grid .dnd-check-row,
+.dnd-skills-grid .dnd-check-row {
+  gap: 4px !important;
+  padding: 1px 0 !important;
+}
+
+.dnd-saves-grid .dnd-check-roll,
+.dnd-skills-grid .dnd-check-roll {
+  padding: 2px 5px !important;
+  font-size: 11px !important;
+  min-height: 22px;
+}
+
+.dnd-skills-grid .dnd-sk-ab {
+  font-size: 9.5px !important;
+}
+
+.dnd-attacks-card .dnd-quick-atk {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dnd-extra-details {
+  padding: 6px 8px !important;
+}
+
+.dnd-extra-details summary {
+  font-size: 11.5px !important;
+  font-weight: 700;
+}
+
+@media (max-width: 500px) {
+  .dnd-hp-top-grid {
+    grid-template-columns: 1fr 64px;
+  }
+  .dnd-hp-rest-actions {
+    justify-content: flex-end;
+  }
+  .dnd-vitals-compact {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  .dnd-abilities-compact {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  .dnd-saves-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .dnd-skills-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
 /* FIM DO MODALS.CSS */
