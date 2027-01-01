@@ -34,7 +34,8 @@ import {
   getRaceById,
   getSubclassById,
   resolveSheetClassAndRace,
-  computeStrictDnd5eAc
+  computeStrictDnd5eAc,
+  getRollRuleModifiers
 } from './dnd5e.js';
 import {
   BODY_SLOTS,
@@ -404,6 +405,14 @@ function mountDnd5eSheet({
       '</div>' +
     '</div>' +
 
+        '<div class="dnd-roll-mode-bar">' +
+      '<span class="dnd-roll-mode-lbl">Modo do Teste:</span>' +
+      '<div class="dnd-roll-mode-group">' +
+        '<button type="button" class="dnd-roll-mode-btn active" data-rmode="normal">Normal</button>' +
+        '<button type="button" class="dnd-roll-mode-btn" data-rmode="adv">Vantagem</button>' +
+        '<button type="button" class="dnd-roll-mode-btn" data-rmode="dis">Desvantagem</button>' +
+      '</div>' +
+    '</div>' +
     '<div class="dnd-abilities-grid" id="sh-abilities-grid"></div>' +
 
     '<div class="dnd-columns-2">' +
@@ -705,15 +714,82 @@ function mountDnd5eSheet({
     };
   }
 
-  const rollWithPin = (label, bonus) => {
+    let sheetRollMode = 'normal';
+  container.querySelectorAll('.dnd-roll-mode-btn').forEach((btn) => {
+    btn.onclick = () => {
+      sheetRollMode = btn.dataset.rmode || 'normal';
+      container.querySelectorAll('.dnd-roll-mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    };
+  });
+
+  const rollWithPin = (label, bonus, ruleCtx = {}) => {
+    let advMode = sheetRollMode;
+    let finalLabel = label;
+
+    if (!isNpc) {
+      const mods = getRollRuleModifiers(pin, { ...ruleCtx, manualMode: sheetRollMode });
+      advMode = mods.effectiveMode;
+
+      if (mods.cancelled) {
+        finalLabel += ' (Normal: Vantagem anulou Desvantagem)';
+        showToast('Vantagem e Desvantagem se anularam (' + mods.disReasons.join(' + ') + ') → Rolagem Normal.');
+      } else if (mods.hasAutoDis && advMode === 'dis') {
+        finalLabel += ' — ' + mods.autoDisReasons.join(' + ');
+        showToast('Desvantagem aplicada automaticamente: ' + mods.autoDisReasons.join(' + '));
+      } else if (mods.situationalHints.length > 0 && advMode === 'normal') {
+        showToast(mods.situationalHints[0]);
+      }
+    }
+
     rollD20ToChat({
       speaker: pin.name || 'Personagem',
       color: pin.color || '#2563eb',
-      label,
+      label: finalLabel,
       bonus,
+      advMode,
       secret: getSecret()
     });
   };
+
+  // Marca visualmente na Ficha todos os testes que estão sob Desvantagem automática
+  function syncRollRuleBadges() {
+    if (isNpc) return;
+
+    const applyBadge = (el, ruleCtx, defaultTitle) => {
+      if (!el) return;
+      const mods = getRollRuleModifiers(pin, { ...ruleCtx, manualMode: 'normal' });
+      el.classList.toggle('dnd-has-auto-dis', mods.hasAutoDis);
+      const oldTag = el.querySelector('.dnd-auto-dis-tag');
+      if (oldTag) oldTag.remove();
+
+      if (mods.hasAutoDis) {
+        const tag = document.createElement('span');
+        tag.className = 'dnd-auto-dis-tag';
+        tag.textContent = 'DESV';
+        el.appendChild(tag);
+        el.title = 'Desvantagem automática: ' + mods.autoDisReasons.join(' + ');
+      } else if (mods.situationalHints.length > 0) {
+        el.title = defaultTitle + ' • ' + mods.situationalHints[0];
+      } else {
+        el.title = defaultTitle;
+      }
+    };
+
+    applyBadge(q('#sh-init-roll'), { kind: 'initiative', ability: 'dex' }, 'Rolar Iniciativa no Chat');
+
+    DND_ABILITIES.forEach((ab) => {
+      applyBadge(q('#sh-mod-' + ab.key), { kind: 'ability', ability: ab.key }, 'Rolar teste de ' + ab.label);
+      applyBadge(q('#sh-save-roll-' + ab.key), { kind: 'save', ability: ab.key }, 'Rolar resistência de ' + ab.label);
+    });
+
+    DND_SKILLS.forEach((sk) => {
+      applyBadge(
+        q('#sh-sk-roll-' + sk.key),
+        { kind: 'skill', ability: sk.ab, skillKey: sk.key },
+        'Rolar ' + sk.label
+      );
+    });
+  }
 
   // 6 Atributos
   const abGrid = q('#sh-abilities-grid');
@@ -735,7 +811,10 @@ function mountDnd5eSheet({
       onPersist();
     };
     card.querySelector('#sh-mod-' + ab.key).onclick = () => {
-      rollWithPin('Atributo: ' + ab.label, calcMod(pin.sheet.abilities[ab.key]));
+      rollWithPin('Atributo: ' + ab.label, calcMod(pin.sheet.abilities[ab.key]), {
+        kind: 'ability',
+        ability: ab.key
+      });
     };
   });
 
@@ -759,7 +838,10 @@ function mountDnd5eSheet({
     row.querySelector('#sh-save-roll-' + ab.key).onclick = () => {
       const pb = calcProfBonus(pin.sheet.level);
       const total = calcMod(pin.sheet.abilities[ab.key]) + (pin.sheet.saves[ab.key] ? pb : 0);
-      rollWithPin('Resistência (' + ab.short + ')', total);
+      rollWithPin('Resistência (' + ab.short + ')', total, {
+        kind: 'save',
+        ability: ab.key
+      });
     };
   });
 
@@ -786,10 +868,13 @@ function mountDnd5eSheet({
       const pb = calcProfBonus(pin.sheet.level);
       const rank = Number(pin.sheet.skills[sk.key] || 0);
       const total = calcMod(pin.sheet.abilities[sk.ab]) + pb * rank;
-      rollWithPin(sk.label + ' (' + abShortMap[sk.ab] + ')', total);
+      rollWithPin(sk.label + ' (' + abShortMap[sk.ab] + ')', total, {
+        kind: 'skill',
+        ability: sk.ab,
+        skillKey: sk.key
+      });
     };
   });
-
   // Testes contra a morte
   const renderDeathSaves = () => {
     for (const kind of ['success', 'fail']) {
@@ -877,9 +962,9 @@ function mountDnd5eSheet({
   }
   recalcSheetDom();
 
-  q('#sh-init-roll').onclick = () => {
+    q('#sh-init-roll').onclick = () => {
     const initTotal = calcMod(pin.sheet.abilities.dex) + (Number(pin.sheet.initMisc) || 0);
-    rollWithPin('Iniciativa', initTotal);
+    rollWithPin('Iniciativa', initTotal, { kind: 'initiative', ability: 'dex' });
   };
 
   shLevel.oninput = () => {
@@ -944,20 +1029,32 @@ function mountDnd5eSheet({
     const equippedWeapons = bagItems.filter((it) => isItemEquipped(pin, it) && canItemAttack(it));
     if (!equippedWeapons.length) return;
 
-    equippedWeapons.forEach((it) => {
+        equippedWeapons.forEach((it) => {
       const stats = computeItemAttackStats(it, pin);
       const locLabel = getItemEquippedLocationLabel(pin, it.id);
+      const atkMods = stats.isPureEffect
+        ? { hasAutoDis: false, autoDisReasons: [] }
+        : getRollRuleModifiers(pin, { kind: 'attack', ability: stats.usedAbility, item: it });
       const row = document.createElement('div');
       row.className = 'macro-roll-wrap equipped-atk-row';
       row.innerHTML =
-        '<button type="button" class="macro-roll-btn equipped-atk-btn" title="Atacar / Rolar no Chat 3D">' +
-          '<strong>' + getUiIcon('swords', 14) + '<span></span><em class="eq-origin-pill"></em></strong>' +
+        '<button type="button" class="macro-roll-btn equipped-atk-btn' + (atkMods.hasAutoDis ? ' dnd-has-auto-dis' : '') + '">' +
+          '<strong>' +
+            getUiIcon('swords', 14) +
+            '<span></span>' +
+            '<em class="eq-origin-pill"></em>' +
+            (atkMods.hasAutoDis ? '<em class="dnd-auto-dis-tag">DESV</em>' : '') +
+          '</strong>' +
           '<span class="macro-formula-lbl"></span>' +
         '</button>';
-      row.querySelector('.macro-roll-btn strong span').textContent = it.name;
+      const btn = row.querySelector('.macro-roll-btn');
+      btn.title = atkMods.hasAutoDis
+        ? 'Desvantagem automática: ' + atkMods.autoDisReasons.join(' + ')
+        : 'Atacar / Rolar no Chat 3D';
+      btn.querySelector('strong span').textContent = it.name;
       row.querySelector('.eq-origin-pill').textContent = locLabel || 'Mochila';
       row.querySelector('.macro-formula-lbl').textContent = stats.summary || 'Atacar';
-      row.querySelector('.macro-roll-btn').onclick = () => triggerEquippedItemAttack(pin, it);
+      btn.onclick = () => triggerEquippedItemAttack(pin, it, { manualMode: sheetRollMode });
       eqBox.appendChild(row);
     });
   }
@@ -1015,13 +1112,38 @@ function mountDnd5eSheet({
     onPersist();
   };
 
-  syncAutoAc(true);
+    const origSyncAutoAc = syncAutoAc;
+  const syncAcAndRules = (shouldPersist = false) => {
+    origSyncAutoAc(shouldPersist);
+    syncRollRuleBadges();
+    renderEquippedAttacks();
+  };
+
+  if (!isNpc) {
+    const clsSel2 = q('#sh-class-select');
+    const subSel2 = q('#sh-subclass-select');
+    const raceSel2 = q('#sh-race-select');
+    [clsSel2, subSel2, raceSel2].forEach((el) => {
+      if (!el) return;
+      const prev = el.onchange;
+      el.onchange = () => {
+        prev?.();
+        syncRollRuleBadges();
+        renderEquippedAttacks();
+      };
+    });
+  }
+
+  syncAcAndRules(true);
 
   return {
+    getRollMode() {
+      return sheetRollMode;
+    },
     refreshEquippedAttacks() {
       renderEquippedAttacks();
       renderAttackMacros();
-      syncAutoAc(true);
+      syncAcAndRules(true);
     },
     syncExternalStats() {
       const live = getSceneById(sceneId)?.pins?.find((p) => p.id === pin.id);
@@ -1634,7 +1756,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
         if (atkBtn) {
           atkBtn.onclick = (e) => {
             e.stopPropagation();
-            triggerEquippedItemAttack(pin, item);
+            triggerEquippedItemAttack(pin, item, { manualMode: sheetHandle.getRollMode?.() || 'normal' });
           };
         }
       }
