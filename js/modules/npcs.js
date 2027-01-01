@@ -626,8 +626,12 @@ export function syncGmPinFloatBar(board) {
       : [];
   const litLightItems = lightItems.filter((it) => Boolean(it.lit));
   const hasLitCone = litLightItems.some((it) => getItemLightConfig(it)?.shape === 'cone');
+    const activeSpellLight = isCharacterPin && !isPlayerTargetableNpc && pin.spellLight ? pin.spellLight : null;
   const lightSig =
-    lightItems.map((it) => it.id).join(',') + ':' + litLightItems.map((it) => it.id + (it.hooded ? 'h' : '')).join(',') + ':' + (pin.lightAngle ?? '');
+    lightItems.map((it) => it.id).join(',') + ':' +
+    litLightItems.map((it) => it.id + (it.hooded ? 'h' : '')).join(',') + ':' +
+    (pin.lightAngle ?? '') + ':' +
+    (activeSpellLight ? activeSpellLight.spellId || activeSpellLight.name : '');
 
   const sig =
     state.role + '|' + (pin.type || 'local') + '|' + (pin.roleTag || '') + '|' +
@@ -688,8 +692,15 @@ export function syncGmPinFloatBar(board) {
           TARGET_ICON_SVG + '<span>' + (isTargetedByMe ? 'Mirado' : 'Mirar') + '</span>' +
         '</button>';
 
-                  const lightBtnHtml =
-        lightItems.length > 0
+                        const spellLightBtnHtml = activeSpellLight
+        ? '<button type="button" class="float-pill float-light-on" id="fp-spell-light-off" title="Dissipar / apagar luz mágica (' + (activeSpellLight.name || 'Luz') + ')">' +
+            '<span>☀ ' + (activeSpellLight.name || 'Luz') + '</span>' +
+          '</button>'
+        : '';
+
+      const lightBtnHtml =
+        spellLightBtnHtml +
+        (lightItems.length > 0
           ? '<button type="button" class="float-pill ' + (litLightItems.length > 0 ? 'float-light-on' : '') + '" id="fp-light-btn" title="' +
               (litLightItems.length > 0 ? 'Apagar fonte de luz na mão' : 'Acender ' + lightItems[0].name + ' na mão') + '">' +
               FLOAT_FLAME_SVG + '<span>' + (litLightItems.length > 0 ? 'Acesa' : 'Luz') + '</span>' +
@@ -698,7 +709,7 @@ export function syncGmPinFloatBar(board) {
               ? '<button type="button" class="float-btn" id="fp-light-rot-btn" title="Girar feixe da lanterna em 45°">↻</button>'
               : '') +
             '<button type="button" class="float-pill" id="fp-light-drop-btn" title="Soltar no chão do cenário (mantém iluminando ao redor)"><span>Soltar</span></button>'
-          : '';
+          : '');
       const combatBtnHtml = isGM
         ? '<button type="button" class="float-pill ' + (combatPos > 0 ? 'float-combat-on' : '') + '" id="fp-combat-btn" title="' +
             (combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate') + '">' +
@@ -807,7 +818,18 @@ export function syncGmPinFloatBar(board) {
         }
       };
 
-                        const fpLightBtn = bar.querySelector('#fp-light-btn');
+           const fpSpellLightOff = bar.querySelector('#fp-spell-light-off');
+      if (fpSpellLightOff) {
+        fpSpellLightOff.onclick = (e) => {
+          e.stopPropagation();
+          const spName = pin.spellLight?.name || 'Luz mágica';
+          updatePin(scene.id, pin.id, { spellLight: null });
+          showToast(spName + ' dissipada.');
+          board.requestRender();
+        };
+      }
+
+      const fpLightBtn = bar.querySelector('#fp-light-btn');
       if (fpLightBtn) {
         fpLightBtn.onclick = (e) => {
           e.stopPropagation();
