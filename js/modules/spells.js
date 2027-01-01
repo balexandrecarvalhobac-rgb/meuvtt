@@ -15,7 +15,7 @@ import {
   addCustomSpell,
   removeCustomSpell
 } from '../core/state.js';
-import { rollD20ToChat, rollFormulaToChat, rollMacroToChat } from './chat.js';
+import { rollMacroToChat, castTargetedSpellToChat } from './chat.js';
 import { showToast, showModalConfirm } from './ui.js';
 import { getUiIcon } from './icons.js';
 
@@ -466,6 +466,98 @@ export function resetPinSpellSlots(pin, sceneId = null, type = 'long', source = 
   return freshSb;
 }
 
+// Base oficial D&D 5e (2014): efeito do sucesso na resistência sobre o dano ('half' | 'none' | 'full' | 'condition')
+const SPELL_SAVE_DAMAGE_RULES = {
+  'desintegrar': 'none',
+  'cordao-de-flechas': 'none',
+  'forca-fantasmagorica': 'none',
+  'fome-de-hadar': 'none',
+  'assassino-fantasmagorico': 'none',
+  'tentaculos-negros-de-evard': 'none',
+  'contato-extraplanar': 'none',
+  'missao': 'none',
+  'sonho': 'none',
+  'encarnacao-fantasmagorica': 'none',
+  'teia': 'none',
+  'terremoto': 'none',
+  'enfraquecer-intelecto': 'full',
+  'destruicao-colerica': 'full',
+  'destruicao-lancinante': 'full',
+  'destruicao-trovejante': 'full',
+  'destruicao-cegante': 'full',
+  'destruicao-estonteante': 'full',
+  'esquentar-metal': 'full',
+  'golpe-constritor': 'full',
+  'bracos-de-hadar': 'half',
+  'maos-flamejantes': 'half',
+  'onda-trovejante': 'half',
+  'repreensao-infernal': 'half',
+  'saraivada-de-espinhos': 'half',
+  'sussurros-dissonantes': 'half',
+  'despedacar': 'half',
+  'esfera-flamejante': 'half',
+  'raio-lunar': 'half',
+  'bola-de-fogo': 'half',
+  'conjurar-rajada': 'half',
+  'convocar-relampagos': 'half',
+  'espirito-guardiao': 'half',
+  'flecha-relampejante': 'half',
+  'glifo-de-vigilancia': 'half',
+  'muralha-de-vento': 'half',
+  'relampago': 'half',
+  'controlar-a-agua': 'half',
+  'guardiao-da-fe': 'half',
+  'malogro': 'half',
+  'muralha-de-fogo': 'half',
+  'tempestade-de-gelo': 'half',
+  'coluna-de-chamas': 'half',
+  'cone-de-frio': 'half',
+  'conjurar-saraivada': 'half',
+  'enxame-de-insetos': 'half',
+  'nevoa-mortal': 'half',
+  'onda-destrutiva': 'half',
+  'barreira-de-laminas': 'half',
+  'circulo-da-morte': 'half',
+  'corrente-de-relampagos': 'half',
+  'doenca-plena': 'half',
+  'esfera-congelante-de-otiluke': 'half',
+  'muralha-de-espinhos': 'half',
+  'muralha-de-gelo': 'half',
+  'raio-solar': 'half',
+  'bola-de-fogo-controlavel': 'half',
+  'dedo-da-morte': 'half',
+  'rajada-prismatica': 'half',
+  'simbolo': 'half',
+  'tempestade-de-fogo': 'half',
+  'explosao-solar': 'half',
+  'nuvem-incendiaria': 'half',
+  'tsunami': 'half',
+  'chuva-de-meteoros': 'half',
+  'muralha-prismatica': 'half',
+  'tempestade-da-vinganca': 'half'
+};
+
+const NON_DAMAGE_AUTO_SPELLS = new Set([
+  'orientacao', 'resistencia', 'bencao', 'leque-cromatico', 'sono',
+  'reflexos', 'contramagica', 'dissipar-magia', 'piscar',
+  'reencarnacao', 'telecinese', 'teletransporte', 'parar-o-tempo'
+]);
+
+const TEMP_HP_AUTO_SPELLS = new Set([
+  'vitalidade-falsa', 'aprimorar-habilidade', 'armadura-de-agathys'
+]);
+
+export function getSpellSaveDamageRule(spell) {
+  if (!spell || !spell.save) return 'none';
+  if (!String(spell.formula || '').trim()) return 'condition';
+  if (SPELL_SAVE_DAMAGE_RULES[spell.id]) return SPELL_SAVE_DAMAGE_RULES[spell.id];
+  if (Number(spell.level) === 0) return 'none';
+  const sum = String(spell.summary || '');
+  if (/metade/i.test(sum)) return 'half';
+  if (/anula|0 se passar|sem dano/i.test(sum)) return 'none';
+  return 'half';
+}
+
 export function castSpellFromData(spell, {
   pin = null,
   sceneId = null,
@@ -505,10 +597,15 @@ export function castSpellFromData(spell, {
     : '';
 
   const { formula, extraNote } = computeScaledSpellFormula(spell, usedLvl, stats);
-  const target = getCombatTarget();
-  const targetNote = target?.pin ? 'Alvo: ' + target.pin.name + ' (CA ' + (target.pin.ac ?? 10) + ')' : '';
-  const saveNote = spell.save ? 'CD ' + stats.saveDc + ' ' + spell.save : '';
+  const activeScene = getActiveScene();
+  const targetInfo = getCombatTarget();
+  const aimedPin =
+    targetInfo && activeScene && targetInfo.sceneId === activeScene.id && targetInfo.pin
+      ? targetInfo.pin
+      : null;
+  const targetSceneId = aimedPin ? targetInfo.sceneId : (sceneId || activeScene?.id || null);
 
+  const saveNote = spell.save ? 'CD ' + stats.saveDc + ' ' + spell.save : '';
   const descMeta = [
     lvlTag,
     spell.school,
@@ -518,169 +615,152 @@ export function castSpellFromData(spell, {
     spell.duration
   ].filter(Boolean).join(' • ');
 
-  const emitDescription = (delayMs = 0) => {
-    const run = () => {
-      postSpellCardToChat({
-        speaker,
-        color,
-        label: spellTitle + ' — Descrição',
-        detailText: descMeta,
-        summary: spell.summary,
-        secret
-      });
-    };
-    if (delayMs > 0) setTimeout(run, delayMs);
-    else run();
-  };
-
-  // 1. ATAQUE MÁGICO (atk)
+  // 1. ATAQUE MÁGICO (atk) — integrado à Mira, CA, Crítico 2×, Dano Manual e Save secundário
   if (spell.action === 'atk') {
-    const atkFormula = '1d20' + (stats.attackBonus !== 0 ? fmtSigned(stats.attackBonus) : '');
+    const dicePart = advMode === 'adv' ? '2d20kh1' : advMode === 'dis' ? '2d20kl1' : '1d20';
+    const atkFormula = dicePart + (stats.attackBonus !== 0 ? fmtSigned(stats.attackBonus) : '');
+    const modeTag = advMode === 'adv' ? ' • Vantagem' : advMode === 'dis' ? ' • Desvantagem' : '';
     const dmgSuffix = [spell.damageType, saveNote, extraNote].filter(Boolean).join(' • ');
 
-    if (formula && hasDiceTerm(formula) && advMode === 'normal') {
-      rollMacroToChat(
-        speaker,
-        {
-          name: spellTitle + (dmgSuffix ? ' [' + dmgSuffix + ']' : ''),
-          formula: atkFormula,
-          damage: formula
-        },
-        { color, secret }
-      );
-      emitDescription(160);
-    } else {
-      const atkEntry = rollD20ToChat({
-        speaker,
+    rollMacroToChat(
+      speaker,
+      {
+        name: spellTitle + modeTag + (dmgSuffix ? ' [' + dmgSuffix + ']' : ''),
+        formula: atkFormula,
+        damage: formula || ''
+      },
+      {
         color,
-        label: spellTitle + ' (Ataque Mágico' + (targetNote ? ' • ' + targetNote : '') + ')',
-        bonus: stats.attackBonus,
-        advMode,
-        secret
-      });
-      if (formula && hasDiceTerm(formula)) {
-        const hitInfo =
-          target?.pin && atkEntry && Number.isFinite(Number(atkEntry.total))
-            ? (atkEntry.total >= (Number(target.pin.ac) || 10) ? ' • Acertou CA!' : ' • Errou CA')
-            : '';
-        setTimeout(() => {
-          rollFormulaToChat({
-            speaker,
-            color,
-            label: spellTitle + ' — Dano (' + (spell.damageType || 'Mágico') + hitInfo + ')',
-            formula,
-            secret
-          });
-        }, 120);
-        emitDescription(260);
-      } else {
-        emitDescription(120);
+        secret,
+        attackerPinId: pin?.id || null,
+        damageType: spell.damageType || '',
+        description: spell.summary || '',
+        metaText: descMeta,
+        saveChallenge: spell.save
+          ? { abilityShort: spell.save, dc: stats.saveDc, spellName: spellTitle }
+          : null
       }
-    }
+    );
     showToast('Conjurou ' + spellTitle + '!' + slotToastSuffix);
     return true;
   }
 
-  // 2. TESTE DE RESISTÊNCIA (save)
+  // 2. TESTE DE RESISTÊNCIA (save) — envia botão de teste para o alvo mirado (Jogador ou Mestre)
   if (spell.action === 'save') {
+    const saveEffect = getSpellSaveDamageRule(spell);
+    const saveTarget = aimedPin && (!pin || aimedPin.id !== pin.id) ? aimedPin : aimedPin;
     const headInfo = [saveNote, spell.damageType, extraNote].filter(Boolean).join(' • ');
-    if (formula && hasDiceTerm(formula)) {
-      rollFormulaToChat({
-        speaker,
-        color,
-        label: spellTitle + ' (' + headInfo + ')',
-        formula,
-        secret
-      });
-      emitDescription(160);
-    } else {
-      postSpellCardToChat({
-        speaker,
-        color,
-        label: spellTitle,
-        detailText: [lvlTag, spell.school, saveNote, formula ? formula + ' ' + (spell.damageType || '') : '', spell.range, spell.duration]
-          .filter(Boolean)
-          .join(' • '),
-        summary: spell.summary,
-        secret
-      });
-    }
-    showToast(spellTitle + (saveNote ? ' — ' + saveNote : '') + slotToastSuffix);
+
+    castTargetedSpellToChat({
+      speaker,
+      color,
+      casterPinId: pin?.id || null,
+      label: spellTitle + (headInfo ? ' (' + headInfo + ')' : ''),
+      spellName: spellTitle,
+      mode: saveTarget && spell.save ? 'save' : 'util',
+      formula,
+      damageType: spell.damageType || '',
+      saveAbility: spell.save || '',
+      saveDc: stats.saveDc,
+      saveEffect,
+      description: spell.summary || '',
+      metaText: descMeta,
+      targetPin: saveTarget,
+      targetSceneId,
+      secret
+    });
+    showToast(
+      spellTitle +
+        (saveTarget ? ' → Teste ' + spell.save + ' enviado para ' + saveTarget.name : (saveNote ? ' — ' + saveNote : '')) +
+        slotToastSuffix
+    );
     return true;
   }
 
-  // 3. CURA (heal)
+  // 3. CURA / VIDA (heal) — cura direto no alvo mirado (outro jogador, aliado ou em si mesmo)
   if (spell.action === 'heal') {
-    const healLabel = spellTitle + ' — ' + (spell.damageType || 'Cura') + (extraNote ? ' (' + extraNote + ')' : '');
-    if (formula && hasDiceTerm(formula)) {
-      rollFormulaToChat({
-        speaker,
-        color,
-        label: healLabel,
-        formula,
-        secret
-      });
-      emitDescription(160);
-    } else {
-      postSpellCardToChat({
-        speaker,
-        color,
-        label: healLabel,
-        detailText: [lvlTag, formula ? '+' + formula + ' PV' : 'Cura', spell.range, spell.duration].filter(Boolean).join(' • '),
-        summary: spell.summary,
-        secret
-      });
-    }
-    showToast('Conjurou ' + spellTitle + '!' + slotToastSuffix);
+    const isMaxHpBoost = /pv\s*m[áa]x/i.test(spell.damageType || '');
+    const healTarget = aimedPin || (spell.range === 'Pessoal' ? pin : null);
+    const healLabel =
+      spellTitle +
+      ' — ' +
+      (spell.damageType || 'Cura') +
+      (extraNote ? ' (' + extraNote + ')' : '') +
+      (healTarget ? ' → ' + healTarget.name : '');
+
+    castTargetedSpellToChat({
+      speaker,
+      color,
+      casterPinId: pin?.id || null,
+      label: healLabel,
+      spellName: spellTitle,
+      mode: healTarget ? 'heal' : 'util',
+      formula,
+      damageType: spell.damageType || 'Cura',
+      isMaxHpBoost,
+      description: spell.summary || '',
+      metaText: descMeta,
+      targetPin: healTarget,
+      targetSceneId,
+      secret
+    });
+    showToast(
+      'Conjurou ' +
+        spellTitle +
+        (healTarget ? ' em ' + healTarget.name : ' (mire um aliado para aplicar direto na vida)') +
+        '!' +
+        slotToastSuffix
+    );
     return true;
   }
 
-  // 4. DANO AUTOMÁTICO / ROLAGEM ESPECIAL (auto)
+  // 4. DANO AUTOMÁTICO / PV TEMPORÁRIOS / ROLAGEM ESPECIAL (auto)
   if (spell.action === 'auto') {
+    const isTemp = TEMP_HP_AUTO_SPELLS.has(spell.id) || /pv\s*temp/i.test(spell.damageType || '');
+    const isAutoDmg = !isTemp && !NON_DAMAGE_AUTO_SPELLS.has(spell.id);
+    const autoTarget = isTemp ? (aimedPin || pin) : (isAutoDmg ? aimedPin : null);
+
     const autoLabel =
       spellTitle +
       ' (' +
       [spell.damageType || 'Efeito', extraNote].filter(Boolean).join(' • ') +
       ')';
-    if (formula && hasDiceTerm(formula)) {
-      rollFormulaToChat({
-        speaker,
-        color,
-        label: autoLabel,
-        formula,
-        secret
-      });
-      emitDescription(160);
-    } else {
-      postSpellCardToChat({
-        speaker,
-        color,
-        label: autoLabel,
-        detailText: [lvlTag, spell.school, formula, spell.range, spell.duration].filter(Boolean).join(' • '),
-        summary: spell.summary,
-        secret
-      });
-    }
+
+    castTargetedSpellToChat({
+      speaker,
+      color,
+      casterPinId: pin?.id || null,
+      label: autoLabel,
+      spellName: spellTitle,
+      mode: isTemp && autoTarget ? 'heal' : isAutoDmg && autoTarget ? 'auto_damage' : 'util',
+      formula,
+      damageType: spell.damageType || '',
+      isTempHp: isTemp,
+      description: spell.summary || '',
+      metaText: descMeta,
+      targetPin: autoTarget,
+      targetSceneId,
+      secret
+    });
     showToast('Conjurou ' + spellTitle + '!' + slotToastSuffix);
     return true;
   }
 
   // 5. UTILIDADE / BUFF / CONTROLE (util)
-  const metaBits = [
-    lvlTag,
-    spell.school,
-    saveNote,
-    spell.castingTime,
-    spell.range,
-    spell.duration
-  ].filter(Boolean);
-
-  postSpellCardToChat({
+  const isFullHealUtil = spell.id === 'palavra-de-poder-curar' && aimedPin;
+  castTargetedSpellToChat({
     speaker,
     color,
-    label: spellTitle,
-    detailText: metaBits.join(' • '),
-    summary: spell.summary,
+    casterPinId: pin?.id || null,
+    label: spellTitle + (aimedPin ? ' → ' + aimedPin.name : ''),
+    spellName: spellTitle,
+    mode: isFullHealUtil ? 'heal' : 'util',
+    formula: isFullHealUtil ? String(Math.max(1, Number(aimedPin.maxHp) || 1)) : '',
+    damageType: isFullHealUtil ? 'Cura Total' : '',
+    description: spell.summary || '',
+    metaText: descMeta,
+    targetPin: aimedPin,
+    targetSceneId,
     secret
   });
   showToast('Conjurou ' + spellTitle + '!' + slotToastSuffix);
