@@ -258,17 +258,46 @@ export function initUI(board) {
   });
   initMultiplayer(board);
 
+    const findOwnedPlayerPin = () => {
+    if (!state.activePlayerPinId) return null;
+    const isOwned = (p) =>
+      p.id === state.activePlayerPinId && (p.type === 'player' || p.roleTag === 'player');
+    const activeSc = getActiveScene();
+    if (activeSc) {
+      const localPin = (activeSc.pins || []).find(isOwned);
+      if (localPin) return { pin: localPin, sceneId: activeSc.id };
+    }
+    for (const sc of state.scenes || []) {
+      const found = (sc.pins || []).find(isOwned);
+      if (found) return { pin: found, sceneId: sc.id };
+    }
+    return null;
+  };
+
   const btnPlayerChar = document.getElementById('btn-player-character');
   if (btnPlayerChar) {
     btnPlayerChar.onclick = () => {
       const scene = getActiveScene();
       if (!scene) return;
-      const myPin = (scene.pins || []).find(
-        (p) => p.id === state.activePlayerPinId && (p.type === 'player' || p.roleTag === 'player')
-      );
-      if (myPin) {
-        openPlayerHub({ pin: myPin, sceneId: scene.id, board });
+      const owned = findOwnedPlayerPin();
+      if (owned) {
+        openPlayerHub({ pin: owned.pin, sceneId: owned.sceneId, board });
       } else {
+        openPlayerJoinModal({ sceneId: scene.id, board });
+      }
+    };
+  }
+
+  const btnOpenJournal = document.getElementById('btn-open-journal');
+  if (btnOpenJournal) {
+    btnOpenJournal.onclick = () => {
+      const scene = getActiveScene();
+      if (!scene) return;
+      const owned = findOwnedPlayerPin();
+      if (owned) {
+        openPlayerHub({ pin: owned.pin, sceneId: owned.sceneId, board, initialTab: 'journal' });
+      } else {
+        showToast('Selecione ou crie seu personagem para abrir o Diário de Campanha.');
         openPlayerJoinModal({ sceneId: scene.id, board });
       }
     };
@@ -605,12 +634,15 @@ export function initUI(board) {
       if (inventoryCountBadge) {
       inventoryCountBadge.textContent = String((state.inventory || []).length);
     }
+        const ownedEntry = findOwnedPlayerPin();
+    const ownedPin = ownedEntry?.pin || null;
     const playerCharLabel = document.getElementById('player-char-btn-label');
     if (playerCharLabel) {
-      const ownedPin = (scene.pins || []).find(
-        (p) => p.id === state.activePlayerPinId && (p.type === 'player' || p.roleTag === 'player')
-      );
       playerCharLabel.textContent = ownedPin ? ownedPin.name : 'Criar Personagem';
+    }
+    const journalCountBadge = document.getElementById('journal-count-badge');
+    if (journalCountBadge) {
+      journalCountBadge.textContent = String((ownedPin?.journal || []).length);
     }
 
     // Barra flutuante de Combate (somente Mestre quando há pins no turno)
