@@ -17,6 +17,8 @@ import {
   updatePin,
   addPinTurnMovement,
   resetPinTurnMovement,
+  togglePinCombat,
+  getPinCombatIndex,
   normalizeSceneLighting,
   updateDroppedLight,
   removeDroppedLight
@@ -122,8 +124,11 @@ function buildSanitizedProjectForPlayers() {
           delete clean.spellbook;
         }
         return clean;
-      })
+            })
   }));
+  if (state.combat && typeof state.combat === 'object') {
+    raw.combat = JSON.parse(JSON.stringify(state.combat));
+  }
   return raw;
 }
 
@@ -960,6 +965,41 @@ function handleHostIncoming(conn, msg) {
     return;
   }
 
+    if (msg.type === 'GUEST_COMBAT_TOGGLE' && msg.sceneId && msg.pinId) {
+    const sc = getSceneById(msg.sceneId);
+    const pin = sc?.pins?.find((p) => p.id === msg.pinId);
+    if (!isPlayerPinObj(pin)) return;
+
+    const alreadyIn = getPinCombatIndex(sc.id, pin.id) > 0;
+    let changed = false;
+
+    net.isApplyingRemote = true;
+    try {
+      if (msg.inCombat && !alreadyIn) {
+        const initVal = Number.isFinite(Number(msg.initiative)) ? Number(msg.initiative) : 10;
+        const dexVal = Number.isFinite(Number(msg.dexScore))
+          ? Number(msg.dexScore)
+          : Number(pin?.sheet?.abilities?.dex ?? 10);
+        togglePinCombat(sc.id, pin.id, initVal, dexVal);
+        showToast(`${pin.name || 'Personagem'} entrou no combate (Iniciativa ${initVal})!`);
+        changed = true;
+      } else if (!msg.inCombat && alreadyIn) {
+        togglePinCombat(sc.id, pin.id);
+        showToast(`${pin.name || 'Personagem'} saiu do combate.`);
+        changed = true;
+      }
+    } finally {
+      net.isApplyingRemote = false;
+    }
+
+    if (changed) {
+      window.dispatchEvent(new CustomEvent('vtt:force-save'));
+      window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
+      scheduleHostStateBroadcast();
+    }
+    return;
+  }
+
   if (msg.type === 'TURN_MOVE' && msg.sceneId && msg.pinId) {
     const sc = getSceneById(msg.sceneId);
     const pin = sc?.pins?.find((p) => p.id === msg.pinId);
@@ -1353,10 +1393,17 @@ async function handleGuestIncoming(msg) {
     const prevSceneId = net.lastSyncedSceneId;
     const prevImageId = net.lastSyncedImageId;
 
-        let syncedOffline = [];
+            let syncedOffline = [];
     net.isApplyingRemote = true;
     try {
       hydrateProject(msg.project);
+      if (msg.project.combat && typeof msg.project.combat === 'object') {
+        if (state.combat && typeof state.combat === 'object') {
+          Object.assign(state.combat, JSON.parse(JSON.stringify(msg.project.combat)));
+        } else {
+          state.combat = JSON.parse(JSON.stringify(msg.project.combat));
+        }
+      }
       if (state.role !== 'player') setRole('player');
       if (wasFirstSync) {
         syncedOffline = mergeOfflinePlayerEditsAfterSync();
@@ -1383,11 +1430,11 @@ async function handleGuestIncoming(msg) {
       }
     }
 
-    if (syncedOffline.length > 0) {
+      if (syncedOffline.length > 0) {
       pushOfflineEditsToHost(syncedOffline);
-      window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
     }
     captureVaultCharactersFromProject(msg.project);
+    window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
 
     requestMissingMedia(msg.project);
     closeMultiplayerModal();
@@ -2148,7 +2195,7 @@ export function initMultiplayer(board) {
     }
   });
 
-  window.addEventListener('vtt:turn-move-reset', (ev) => {
+    window.addEventListener('vtt:turn-move-reset', (ev) => {
     if (net.status !== 'online' || net.mode !== 'host') return;
     const d = ev.detail || {};
     if (!d.pinId) return;
@@ -2156,6 +2203,20 @@ export function initMultiplayer(board) {
       type: 'TURN_MOVE_RESET',
       sceneId: d.sceneId || null,
       pinId: d.pinId
+    });
+  });
+
+  window.addEventListener('vtt:combat-toggle', (ev) => {
+    if (net.status !== 'online' || net.mode !== 'guest' || !net.hostConn?.open) return;
+    const d = ev.detail || {};
+    if (!d.sceneId || !d.pinId) return;
+    safeSend(net.hostConn, {
+      type: 'GUEST_COMBAT_TOGGLE',
+      sceneId: d.sceneId,
+      pinId: d.pinId,
+      inCombat: Boolean(d.inCombat),
+      initiative: d.initiative,
+      dexScore: d.dexScore
     });
   });
 
