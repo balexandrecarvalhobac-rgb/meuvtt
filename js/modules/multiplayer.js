@@ -27,22 +27,12 @@ const PEER_CONFIG = {
   debug: 1,
   pingInterval: 5000,
   config: {
-    iceCandidatePoolSize: 4,
+    bundlePolicy: 'max-bundle',
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun.cloudflare.com:3478' },
-      {
-        urls: [
-          'turn:openrelay.metered.ca:80',
-          'turn:openrelay.metered.ca:80?transport=tcp',
-          'turn:openrelay.metered.ca:443',
-          'turn:openrelay.metered.ca:443?transport=tcp',
-          'turns:openrelay.metered.ca:443?transport=tcp'
-        ],
-        username: 'openrelayproject',
-        credential: 'openrelayproject'
-      }
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' }
     ]
   }
 };
@@ -900,14 +890,20 @@ export function hostMultiplayerRoom(customCode = '') {
     }
   });
 
-  peer.on('connection', (conn) => {
+    peer.on('connection', (conn) => {
+    let initialSyncSent = false;
+    const sendInitialSync = () => {
+      if (!conn.open || initialSyncSent) return;
+      initialSyncSent = true;
+      safeSend(conn, { type: 'SYNC_STATE', project: buildSanitizedProjectForPlayers() });
+    };
+
     const onConnOpen = () => {
       if (!net.clients.has(conn.peer)) {
         net.clients.set(conn.peer, { conn, name: 'Conectando...' });
         updateTopbarBadge();
       }
-      // Envia o mapa imediatamente ao abrir o canal
-      safeSend(conn, { type: 'SYNC_STATE', project: buildSanitizedProjectForPlayers() });
+      sendInitialSync();
     };
 
     if (conn.open) {
@@ -927,17 +923,17 @@ export function hostMultiplayerRoom(customCode = '') {
       }
     });
 
-        conn.on('error', () => {
+    conn.on('error', () => {
       net.clients.delete(conn.peer);
       updateTopbarBadge();
     });
 
-    // Fallback: se o canal já estiver aberto após 800ms e o jogador ainda não recebeu SYNC_STATE
+    // Fallback único: só dispara se o canal abriu sem acionar onConnOpen
     setTimeout(() => {
-      if (conn.open && net.mode === 'host') {
-        safeSend(conn, { type: 'SYNC_STATE', project: buildSanitizedProjectForPlayers() });
+      if (conn.open && net.mode === 'host' && !initialSyncSent) {
+        sendInitialSync();
       }
-    }, 800);
+    }, 1200);
   });
 
   peer.on('error', (err) => {
@@ -991,99 +987,146 @@ export function joinMultiplayerRoom(rawCode, nickname = '') {
   const peer = new window.Peer(undefined, PEER_CONFIG);
   net.peer = peer;
 
-  peer.on('open', () => {
-    net.statusDetail = `2/3 Localizando sala ${code} e abrindo túnel P2P...`;
-    updateTopbarBadge();
+    peer.on('open', () => {
+    const startConnectAttempt = (attempt) => {
+      if (net.mode !== 'guest' || net.peer !== peer) return;
 
-    const conn = peer.connect(codeToPeerId(code), { reliable: true });
-    net.hostConn = conn;
-
-        let helloSent = false;
-    const sendHelloOnce = (force = false) => {
-      if (!conn.open) return;
-      if (helloSent && !force) return;
-      helloSent = true;
-      safeSend(conn, { type: 'HELLO', name: cleanNick });
-    };
-
-    const pc = conn.peerConnection;
-    if (pc) {
-      pc.addEventListener('iceconnectionstatechange', () => {
-        const s = pc.iceConnectionState;
-        if (s === 'checking') {
-          net.statusDetail = '3/3 Negociando rota direta / relay...';
-          updateTopbarBadge();
-        } else if (s === 'connected' || s === 'completed') {
-          net.statusDetail = '3/3 Rota ativa! Solicitando mapa...';
-          updateTopbarBadge();
-          sendHelloOnce(false);
-        } else if (s === 'failed') {
-          showToast('Rota WebRTC falhou (bloqueio de rede/NAT). Tente dados móveis ou outra rede.', 'error');
-          disconnectMultiplayer(true);
-        }
-      });
-    }
-
-    conn.on('iceStateChanged', (iceState) => {
-      if (iceState === 'checking') {
-        net.statusDetail = '3/3 Negociando conexão direta / relay (WebRTC)...';
-        updateTopbarBadge();
-      } else if (iceState === 'connected' || iceState === 'completed') {
-        net.statusDetail = '3/3 Túnel aberto! Aguardando dados do Mestre...';
-        updateTopbarBadge();
-        sendHelloOnce(false);
-      } else if (iceState === 'failed') {
-        showToast('A rede bloqueou a conexão WebRTC mesmo via Relay.', 'error');
-        disconnectMultiplayer(true);
-      }
-    });
-
-    const onOpen = () => {
-      clearTimeout(net.connectTimeout);
-      net.status = 'online';
-      net.statusDetail = '3/3 Canal aberto! Recebendo mapa do Mestre...';
+      net.statusDetail =
+        attempt === 1
+          ? `2/3 Localizando sala ${code} e abrindo túnel P2P...`
+          : `2/3 Nova tentativa de túnel P2P (${attempt}/2)...`;
       updateTopbarBadge();
 
-      sendHelloOnce(true);
+      const conn = peer.connect(codeToPeerId(code), { reliable: true });
+      net.hostConn = conn;
 
-      net.helloRetryTimer = setTimeout(() => {
-        if (net.mode === 'guest' && !net.hasInitialSync && conn.open) {
-          net.statusDetail = '3/3 Reenviando pedido do mapa ao Mestre...';
+      let helloSent = false;
+      let retryDone = false;
+      let stallTimer = null;
+      const seenRoutes = new Set();
+
+      const isCurrent = () => net.mode === 'guest' && net.hostConn === conn;
+
+      const sendHelloOnce = (force = false) => {
+        if (!isCurrent() || !conn.open) return;
+        if (helloSent && !force) return;
+        helloSent = true;
+        safeSend(conn, { type: 'HELLO', name: cleanNick });
+      };
+
+      const retryOnce = () => {
+        if (retryDone || attempt >= 2 || !isCurrent() || net.hasInitialSync) return false;
+        retryDone = true;
+        clearTimeout(stallTimer);
+        net.hostConn = null;
+        try { conn.close(); } catch {}
+        setTimeout(() => startConnectAttempt(attempt + 1), 400);
+        return true;
+      };
+
+      const pc = conn.peerConnection;
+      if (pc) {
+        pc.addEventListener('icecandidate', (ev) => {
+          const c = ev.candidate?.candidate || '';
+          if (!c) return;
+          if (c.includes('.local')) seenRoutes.add('mDNS');
+          else if (c.includes('typ host')) seenRoutes.add('LAN');
+          else if (c.includes('typ srflx')) seenRoutes.add('STUN');
+        });
+      }
+
+      conn.on('iceStateChanged', (iceState) => {
+        if (!isCurrent()) return;
+        if (iceState === 'checking') {
+          const routes = seenRoutes.size ? ` [${[...seenRoutes].join('/')}]` : '';
+          net.statusDetail = `3/3 Negociando rota P2P${routes}...`;
           updateTopbarBadge();
-          safeSend(conn, { type: 'HELLO', name: cleanNick });
-        }
-      }, 2500);
 
-      net.connectTimeout = setTimeout(() => {
-        if (net.mode === 'guest' && !net.hasInitialSync) {
+          // Se travar em checking na 1ª tentativa (comum na mesma Wi-Fi), tenta reconectar 1 vez
+          clearTimeout(stallTimer);
+          if (attempt === 1) {
+            stallTimer = setTimeout(() => {
+              if (isCurrent() && !conn.open && !net.hasInitialSync) {
+                retryOnce();
+              }
+            }, 8500);
+          }
+        } else if (iceState === 'connected' || iceState === 'completed') {
+          clearTimeout(stallTimer);
+          net.statusDetail = '3/3 Túnel aberto! Aguardando dados do Mestre...';
+          updateTopbarBadge();
+          sendHelloOnce(false);
+        } else if (iceState === 'failed') {
+          clearTimeout(stallTimer);
+          if (retryOnce()) return;
+          const routes = seenRoutes.size ? ` (${[...seenRoutes].join('/')})` : '';
           showToast(
-            'Canal abriu, mas o mapa não chegou. Verifique se o Mestre está na tela do VTT e tente novamente.',
+            `Rota WebRTC bloqueada nesta Wi-Fi${routes}. Verifique se ambos estão na mesma banda (2.4G ou 5G).`,
             'error'
           );
           disconnectMultiplayer(true);
         }
-      }, 14000);
+      });
 
-      showToast(`Conectado à sala ${code}!`);
+      const onOpen = () => {
+        if (!isCurrent()) return;
+        clearTimeout(stallTimer);
+        clearTimeout(net.connectTimeout);
+        net.status = 'online';
+        net.statusDetail = '3/3 Canal aberto! Recebendo mapa do Mestre...';
+        updateTopbarBadge();
+
+        sendHelloOnce(true);
+
+        net.helloRetryTimer = setTimeout(() => {
+          if (isCurrent() && !net.hasInitialSync && conn.open) {
+            net.statusDetail = '3/3 Reenviando pedido do mapa ao Mestre...';
+            updateTopbarBadge();
+            safeSend(conn, { type: 'HELLO', name: cleanNick });
+          }
+        }, 2500);
+
+        net.connectTimeout = setTimeout(() => {
+          if (isCurrent() && !net.hasInitialSync) {
+            showToast(
+              'Canal abriu, mas o mapa não chegou. Verifique se o Mestre está na tela do VTT e tente novamente.',
+              'error'
+            );
+            disconnectMultiplayer(true);
+          }
+        }, 14000);
+
+        showToast(`Conectado à sala ${code}!`);
+      };
+
+      if (conn.open) {
+        onOpen();
+      } else {
+        conn.on('open', onOpen);
+      }
+
+      conn.on('data', (msg) => {
+        if (!isCurrent()) return;
+        handleGuestIncoming(msg);
+      });
+
+      conn.on('close', () => {
+        clearTimeout(stallTimer);
+        if (!isCurrent()) return;
+        showToast('A conexão com o Mestre foi encerrada.', 'error');
+        disconnectMultiplayer(true);
+      });
+
+      conn.on('error', () => {
+        clearTimeout(stallTimer);
+        if (!isCurrent()) return;
+        if (retryOnce()) return;
+        showToast('Não foi possível conectar ao Mestre.', 'error');
+        disconnectMultiplayer(true);
+      });
     };
 
-    if (conn.open) {
-      onOpen();
-    } else {
-      conn.on('open', onOpen);
-    }
-
-    conn.on('data', (msg) => handleGuestIncoming(msg));
-
-    conn.on('close', () => {
-      showToast('A conexão com o Mestre foi encerrada.', 'error');
-      disconnectMultiplayer(true);
-    });
-
-    conn.on('error', () => {
-      showToast('Não foi possível conectar ao Mestre.', 'error');
-      disconnectMultiplayer(true);
-    });
+    startConnectAttempt(1);
   });
 
   peer.on('error', (err) => {
@@ -1516,6 +1559,13 @@ export function initMultiplayer(board) {
     const trackId = ev.detail?.trackId;
     if (trackId) {
       safeSend(net.hostConn, { type: 'AUDIO_REQUEST', trackId });
+    }
+  });
+
+    // Reativa o sinal do Mestre automaticamente se a aba voltou de segundo plano
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && net.mode === 'host' && net.peer && !net.peer.destroyed && net.peer.disconnected) {
+      try { net.peer.reconnect(); } catch {}
     }
   });
 
