@@ -245,6 +245,7 @@ function scheduleHostStateBroadcast(excludePeerId = null) {
 
 const OFFLINE_EDITS_KEY = 'vtt_offline_player_edits_v1';
 const LAST_PLAYER_PIN_KEY = 'vtt_last_player_pin_id_v1';
+const PLAYER_VAULT_KEY = 'vtt_player_vault_v1';
 let offlineNoticeShown = false;
 
 function readOfflinePlayerEdits() {
@@ -264,6 +265,32 @@ function writeOfflinePlayerEdits(map) {
   } catch {
     // Ignora erro de quota do localStorage
   }
+}
+
+function readPlayerVaultMap() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PLAYER_VAULT_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePlayerVaultMap(map) {
+  try {
+    const keys = Object.keys(map || {});
+    if (!keys.length) localStorage.removeItem(PLAYER_VAULT_KEY);
+    else localStorage.setItem(PLAYER_VAULT_KEY, JSON.stringify(map));
+    window.dispatchEvent(new CustomEvent('vtt:vault-updated'));
+  } catch {
+    // Ignora erro de quota do localStorage
+  }
+}
+
+function getCampaignDisplayName(projectLike = null) {
+  const scenes = projectLike?.scenes || state.scenes || [];
+  const root = scenes.find((s) => !s.parentId) || scenes[0];
+  return (root?.name || 'Campanha').trim() || 'Campanha';
 }
 
 function isPlayerPinObj(p) {
@@ -317,6 +344,257 @@ function buildGuestSyncPin(p) {
   };
 }
 
+export function getPlayerVaultCharacters() {
+  const map = readPlayerVaultMap();
+  return Object.values(map)
+    .filter((entry) => entry && entry.pinId && entry.pin)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export function savePlayerVaultCharacter({
+  pin,
+  sceneId = '',
+  campaignName = '',
+  roomCode = '',
+  pendingSync = null,
+  queueOffline = false
+} = {}) {
+  if (!pin?.id) return null;
+  const vault = readPlayerVaultMap();
+  const prev = vault[pin.id] || null;
+  const payload = extractPlayerSheetPayload(pin);
+  const prevJson = prev?.pin ? JSON.stringify(extractPlayerSheetPayload(prev.pin)) : '';
+  const nextJson = JSON.stringify(payload);
+  const hasChanged = !prev || prevJson !== nextJson;
+
+  const resolvedPending =
+    pendingSync === false
+      ? false
+      : pendingSync === true
+      ? Boolean(prev?.pendingSync || hasChanged)
+      : Boolean(prev?.pendingSync);
+
+  const entry = {
+    pinId: pin.id,
+    sceneId: sceneId || prev?.sceneId || state.activeSceneId || '',
+    campaignName: (campaignName || prev?.campaignName || getCampaignDisplayName()).trim(),
+    roomCode: normalizeCode(roomCode || prev?.roomCode || (net.mode === 'guest' ? net.roomCode : '')),
+    pendingSync: resolvedPending,
+    updatedAt: hasChanged || pendingSync === false ? Date.now() : prev?.updatedAt || Date.now(),
+    pin: {
+      id: pin.id,
+      type: 'player',
+      roleTag: 'player',
+      ...payload
+    }
+  };
+
+  vault[pin.id] = entry;
+  writePlayerVaultMap(vault);
+
+  const edits = readOfflinePlayerEdits();
+  if (resolvedPending && (queueOffline || hasChanged)) {
+    edits[pin.id] = {
+      pinId: pin.id,
+      sceneId: entry.sceneId,
+      updatedAt: entry.updatedAt,
+      data: payload
+    };
+    writeOfflinePlayerEdits(edits);
+  } else if (!resolvedPending && edits[pin.id]) {
+    delete edits[pin.id];
+    writeOfflinePlayerEdits(edits);
+  }
+
+  return entry;
+}
+
+export function removePlayerVaultCharacter(pinId) {
+  if (!pinId) return;
+  const vault = readPlayerVaultMap();
+  if (vault[pinId]) {
+    delete vault[pinId];
+    writePlayerVaultMap(vault);
+  }
+  const edits = readOfflinePlayerEdits();
+  if (edits[pinId]) {
+    delete edits[pinId];
+    writeOfflinePlayerEdits(edits);
+  }
+}
+
+function captureVaultCharactersFromProject(project) {
+  if (!project || !Array.isArray(project.scenes)) return;
+  const vault = readPlayerVaultMap();
+  const campaignName = getCampaignDisplayName(project);
+  const activeId = state.activePlayerPinId || localStorage.getItem(LAST_PLAYER_PIN_KEY) || null;
+  let changed = false;
+
+  for (const sc of project.scenes) {
+    for (const p of sc.pins || []) {
+      if (!isPlayerPinObj(p)) continue;
+      if (p.id === activeId || vault[p.id]) {
+        const prev = vault[p.id];
+        vault[p.id] = {
+          pinId: p.id,
+          sceneId: sc.id,
+          campaignName,
+          roomCode: normalizeCode(net.roomCode || prev?.roomCode || ''),
+          pendingSync: false,
+          updatedAt: Date.now(),
+          pin: {
+            id: p.id,
+            type: 'player',
+            roleTag: 'player',
+            ...extractPlayerSheetPayload(p)
+          }
+        };
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) writePlayerVaultMap(vault);
+}
+
+/**
+ * Envia o sinal de atualização de um personagem do cofre direto para a campanha do Mestre.
+ * Se o Mestre estiver offline, mantém salvo como pendente para sincronizar ao entrar na sala.
+ */
+export async function syncVaultCharacterToHost(pinId, overrideRoomCode = '') {
+  const vault = readPlayerVaultMap();
+  const entry = vault[pinId];
+  if (!entry?.pin) return { ok: false, reason: 'missing' };
+
+  const targetCode = normalizeCode(overrideRoomCode || entry.roomCode || '');
+  const payload = extractPlayerSheetPayload(entry.pin);
+
+  // Caso 1: Jogador já está conectado na sala do Mestre agora
+  if (net.mode === 'guest' && net.status === 'online' && net.hostConn?.open) {
+    const hit = findPlayerPinAcrossScenes(pinId);
+    if (hit) {
+      net.isApplyingRemote = true;
+      try {
+        Object.assign(hit.pin, JSON.parse(JSON.stringify(payload)));
+        updatePin(hit.scene.id, hit.pin.id, {});
+      } finally {
+        net.isApplyingRemote = false;
+      }
+      safeSend(net.hostConn, {
+        type: 'GUEST_SYNC',
+        sceneId: hit.scene.id,
+        playerPins: [buildGuestSyncPin(hit.pin)],
+        recruits: [],
+        collectedIds: []
+      });
+      savePlayerVaultCharacter({
+        pin: hit.pin,
+        sceneId: hit.scene.id,
+        campaignName: getCampaignDisplayName(),
+        roomCode: net.roomCode,
+        pendingSync: false
+      });
+      window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
+      return { ok: true, mode: 'online', roomCode: net.roomCode };
+    }
+  }
+
+  // Sem código de sala salvo ainda -> fica na fila para a próxima entrada
+  if (!targetCode || typeof window.Peer !== 'function') {
+    savePlayerVaultCharacter({
+      pin: entry.pin,
+      sceneId: entry.sceneId,
+      campaignName: entry.campaignName,
+      roomCode: targetCode,
+      pendingSync: true,
+      queueOffline: true
+    });
+    return { ok: false, reason: 'no-room' };
+  }
+
+  // Caso 2: Conexão rápida em segundo plano para enviar a ficha ao Mestre se a sala estiver aberta
+  return new Promise((resolve) => {
+    let settled = false;
+    let tempPeer = null;
+    let tempConn = null;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { tempConn?.close(); } catch {}
+      try { tempPeer?.destroy(); } catch {}
+      if (!result.ok) {
+        savePlayerVaultCharacter({
+          pin: entry.pin,
+          sceneId: entry.sceneId,
+          campaignName: entry.campaignName,
+          roomCode: targetCode,
+          pendingSync: true,
+          queueOffline: true
+        });
+      }
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => finish({ ok: false, reason: 'host-offline' }), 8500);
+
+    try {
+      tempPeer = new window.Peer(undefined, PEER_CONFIG);
+    } catch {
+      finish({ ok: false, reason: 'host-offline' });
+      return;
+    }
+
+    tempPeer.on('open', () => {
+      tempConn = tempPeer.connect(codeToPeerId(targetCode), {
+        reliable: true,
+        metadata: { kind: 'vault-sync' }
+      });
+
+      const sendVaultPacket = () => {
+        safeSend(tempConn, {
+          type: 'SYNC_VAULT_CHAR',
+          sceneId: entry.sceneId,
+          pin: buildGuestSyncPin(entry.pin),
+          senderName: net.nickname || entry.pin.name || 'Jogador'
+        });
+      };
+
+      if (tempConn.open) sendVaultPacket();
+      else tempConn.on('open', sendVaultPacket);
+
+      tempConn.on('data', async (msg) => {
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'REQUEST_MEDIA' && Array.isArray(msg.ids)) {
+          await handleMediaRequestFromGuest(tempConn, msg.ids);
+          safeSend(tempConn, { type: 'SYNC_VAULT_MEDIA_DONE', pinId: entry.pinId });
+        } else if (msg.type === 'SYNC_VAULT_ACK') {
+          if (msg.ok) {
+            savePlayerVaultCharacter({
+              pin: entry.pin,
+              sceneId: msg.sceneId || entry.sceneId,
+              campaignName: msg.campaignName || entry.campaignName,
+              roomCode: targetCode,
+              pendingSync: false
+            });
+            finish({ ok: true, mode: 'direct', roomCode: targetCode, campaignName: msg.campaignName || entry.campaignName });
+          } else {
+            finish({ ok: false, reason: msg.reason || 'not-found' });
+          }
+        }
+      });
+
+      tempConn.on('error', () => finish({ ok: false, reason: 'host-offline' }));
+      tempConn.on('close', () => {
+        if (!settled) finish({ ok: false, reason: 'host-offline' });
+      });
+    });
+
+    tempPeer.on('error', () => finish({ ok: false, reason: 'host-offline' }));
+  });
+}
+
 function recordOfflinePlayerEdit(explicitPinId = null) {
   if (net.mode !== 'offline' || state.role !== 'player') return;
   const savedPinId = localStorage.getItem(LAST_PLAYER_PIN_KEY) || null;
@@ -328,13 +606,13 @@ function recordOfflinePlayerEdit(explicitPinId = null) {
 
   const edits = readOfflinePlayerEdits();
   const isFirstQueue = !edits[hit.pin.id];
-  edits[hit.pin.id] = {
-    pinId: hit.pin.id,
+  savePlayerVaultCharacter({
+    pin: hit.pin,
     sceneId: hit.scene.id,
-    updatedAt: Date.now(),
-    data: extractPlayerSheetPayload(hit.pin)
-  };
-  writeOfflinePlayerEdits(edits);
+    campaignName: getCampaignDisplayName(),
+    pendingSync: true,
+    queueOffline: true
+  });
 
   if (isFirstQueue && !offlineNoticeShown) {
     offlineNoticeShown = true;
@@ -374,6 +652,13 @@ function pushOfflineEditsToHost(syncedList) {
       playerPins: [buildGuestSyncPin(item.pin)],
       recruits: [],
       collectedIds: []
+    });
+    savePlayerVaultCharacter({
+      pin: item.pin,
+      sceneId: item.scene.id,
+      campaignName: getCampaignDisplayName(),
+      roomCode: net.roomCode,
+      pendingSync: false
     });
   }
   const names = syncedList.map((s) => s.pin.name || 'Personagem').join(', ');
@@ -854,7 +1139,91 @@ function handleHostIncoming(conn, msg) {
     return;
   }
 
-    if (msg.type === 'GUEST_SYNC') {
+      if (msg.type === 'SYNC_VAULT_MEDIA_DONE' && msg.pinId) {
+    safeSend(conn, {
+      type: 'SYNC_VAULT_ACK',
+      ok: true,
+      pinId: msg.pinId,
+      campaignName: getCampaignDisplayName()
+    });
+    return;
+  }
+
+  if (msg.type === 'SYNC_VAULT_CHAR' && msg.pin?.id) {
+    const pData = msg.pin;
+    const hit = findPlayerPinAcrossScenes(pData.id);
+    if (!hit) {
+      safeSend(conn, { type: 'SYNC_VAULT_ACK', ok: false, reason: 'not-found' });
+      return;
+    }
+
+    const { scene: sc, pin: target } = hit;
+    const checkMediaIds = new Set();
+
+    net.isApplyingRemote = true;
+    try {
+      if (pData.name !== undefined) target.name = pData.name;
+      if (pData.color !== undefined) target.color = pData.color;
+      if (pData.sizeKey !== undefined) target.sizeKey = pData.sizeKey;
+      if (pData.description !== undefined) target.description = pData.description;
+      if (pData.iconId !== undefined) target.iconId = pData.iconId;
+      if (pData.dialogueImageId !== undefined) target.dialogueImageId = pData.dialogueImageId;
+      if (pData.sprites) target.sprites = pData.sprites;
+      if (pData.hp !== undefined) target.hp = pData.hp;
+      if (pData.maxHp !== undefined) target.maxHp = pData.maxHp;
+      if (pData.ac !== undefined) target.ac = pData.ac;
+      if (pData.sheet) target.sheet = pData.sheet;
+      if (pData.bag) target.bag = pData.bag;
+      if (pData.equipment !== undefined) target.equipment = pData.equipment;
+      if (pData.journal) target.journal = pData.journal;
+      if (pData.macros) target.macros = pData.macros;
+      if (Array.isArray(pData.spells)) target.spells = [...pData.spells];
+      if (pData.spellbook !== undefined) target.spellbook = pData.spellbook;
+      if (pData.spellLight !== undefined) target.spellLight = pData.spellLight;
+      if (pData.lightAngle !== undefined) target.lightAngle = pData.lightAngle;
+      if (pData.quickSlots !== undefined) target.quickSlots = pData.quickSlots;
+      if (pData.accessPin !== undefined) target.accessPin = String(pData.accessPin || '').trim();
+      updatePin(sc.id, target.id, {});
+    } finally {
+      net.isApplyingRemote = false;
+    }
+
+    if (target.dialogueImageId) checkMediaIds.add(target.dialogueImageId);
+    if (target.sprites) {
+      Object.values(target.sprites).forEach((sid) => sid && checkMediaIds.add(sid));
+    }
+    for (const bagItem of target.bag?.items || []) {
+      if (bagItem?.imageId) checkMediaIds.add(bagItem.imageId);
+    }
+
+    showToast(`Ficha de "${target.name || 'Personagem'}" sincronizada pela Dashboard!`);
+    window.dispatchEvent(new CustomEvent('vtt:spells-updated', { detail: { sceneId: sc.id, pinId: target.id } }));
+    window.dispatchEvent(new CustomEvent('vtt:force-save'));
+    window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
+    scheduleHostStateBroadcast(senderId);
+
+    (async () => {
+      const missing = [];
+      for (const id of checkMediaIds) {
+        const rec = await getMediaRecord(id);
+        if (!rec?.blob) missing.push(id);
+      }
+      if (missing.length > 0) {
+        safeSend(conn, { type: 'REQUEST_MEDIA', ids: missing });
+      } else {
+        safeSend(conn, {
+          type: 'SYNC_VAULT_ACK',
+          ok: true,
+          pinId: target.id,
+          sceneId: sc.id,
+          campaignName: getCampaignDisplayName()
+        });
+      }
+    })();
+    return;
+  }
+
+  if (msg.type === 'GUEST_SYNC') {
     const sc = getSceneById(msg.sceneId);
     if (!sc) return;
     if (!Array.isArray(sc.pins)) sc.pins = [];
@@ -1018,6 +1387,7 @@ async function handleGuestIncoming(msg) {
       pushOfflineEditsToHost(syncedOffline);
       window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
     }
+    captureVaultCharactersFromProject(msg.project);
 
     requestMissingMedia(msg.project);
     closeMultiplayerModal();
@@ -1226,7 +1596,12 @@ export function hostMultiplayerRoom(customCode = '') {
     }
   });
 
-    peer.on('connection', (conn) => {
+      peer.on('connection', (conn) => {
+    if (conn.metadata?.kind === 'vault-sync') {
+      conn.on('data', (msg) => handleHostIncoming(conn, msg));
+      return;
+    }
+
     let initialSyncSent = false;
     const sendInitialSync = () => {
       if (!conn.open || initialSyncSent) return;
@@ -1913,10 +2288,37 @@ export function initMultiplayer(board) {
       safeSend(net.hostConn, { type: 'DICE_ROLL', text });
     }
   });
-    window.addEventListener('vtt:player-pin-saved', (ev) => {
+      window.addEventListener('vtt:player-pin-claimed', (ev) => {
+    const { pin, sceneId } = ev.detail || {};
+    if (!pin?.id) return;
+    localStorage.setItem(LAST_PLAYER_PIN_KEY, pin.id);
+    if (state.role !== 'gm' || net.mode === 'guest') {
+      savePlayerVaultCharacter({
+        pin,
+        sceneId: sceneId || state.activeSceneId,
+        campaignName: getCampaignDisplayName(),
+        roomCode: net.mode === 'guest' ? net.roomCode : '',
+        pendingSync: false
+      });
+    }
+  });
+
+  window.addEventListener('vtt:player-pin-saved', (ev) => {
+    const savedPin = ev.detail?.pin || null;
+    if (savedPin?.id && (state.role !== 'gm' || net.mode === 'guest')) {
+      savePlayerVaultCharacter({
+        pin: savedPin,
+        sceneId: ev.detail?.sceneId || state.activeSceneId,
+        campaignName: getCampaignDisplayName(),
+        roomCode: net.mode === 'guest' ? net.roomCode : '',
+        pendingSync: net.status !== 'online',
+        queueOffline: net.status !== 'online'
+      });
+    }
+
     if (net.status !== 'online') {
       if (net.mode === 'offline' && state.role === 'player') {
-        recordOfflinePlayerEdit(ev.detail?.pinId || null);
+        recordOfflinePlayerEdit(ev.detail?.pinId || savedPin?.id || null);
       }
       return;
     }
