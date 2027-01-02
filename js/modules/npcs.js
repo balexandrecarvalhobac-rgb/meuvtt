@@ -57,7 +57,9 @@ import { togglePinInCombatWithInitiative, renderCombatTrackerHud } from './comba
 import {
   mountDnd5eSheet,
   mountInventoryAndBody,
-  createDefaultDnd5eSheet
+  createDefaultDnd5eSheet,
+  acquireFloatingPopupRoot,
+  setupPopupWindowBehavior
 } from './players.js';
 import {
   getItemLightConfig,
@@ -1006,7 +1008,7 @@ async function getSpritePreviewUrl(id) {
  * Para o Mestre, já traz as subabas: Resumo | Ficha 5e | Inventário (Corpo Humano + Catálogo).
  */
 export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overview' }) {
-  const root = document.getElementById('modal-root');
+  const root = acquireFloatingPopupRoot();
   const isGM = state.role === 'gm';
   const mainSpriteId = pin.dialogueImageId || pin.sprites?.front || pin.sprites?.right || pin.sprites?.left || pin.sprites?.back;
   const avatarUrl = await getSpritePreviewUrl(mainSpriteId);
@@ -1017,7 +1019,7 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
   const activeTab = isGM ? initialTab : 'overview';
   let npcSecretRoll = isGM;
 
-        const tabsHtml = isGM
+  const tabsHtml = isGM
     ? '<div class="modal-tabs modal-tabs-auto" role="tablist">' +
         '<button type="button" class="modal-tab ' + (activeTab === 'overview' ? 'active' : '') + '" data-tab="overview">' + getUiIcon('user', 14) + '<span>Resumo</span></button>' +
         '<button type="button" class="modal-tab ' + (activeTab === 'sheet' ? 'active' : '') + '" data-tab="sheet">' + getUiIcon('fileText', 14) + '<span>Ficha 5e</span></button>' +
@@ -1032,23 +1034,23 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
     : '';
 
   const leftActionsHtml = isGM
-    ? '<button class="btn btn-secondary" id="npc-v-edit">Editar</button>' +
-      '<button class="btn ' + (pin.recruitable ? 'btn-primary' : 'btn-secondary') + '" id="npc-v-toggle-recruit">' +
+    ? '<button type="button" class="btn btn-secondary btn-sm" id="npc-v-edit">Editar</button>' +
+      '<button type="button" class="btn ' + (pin.recruitable ? 'btn-primary' : 'btn-secondary') + ' btn-sm" id="npc-v-toggle-recruit">' +
         (pin.recruitable ? '★ Recrutável: ON' : '☆ Recrutável: OFF') +
       '</button>'
     : pin.recruitable && pin.roleTag !== 'player'
-    ? '<button class="btn ' + (pin.recruited ? 'btn-danger-ghost' : 'btn-primary') + '" id="npc-v-recruit-btn">' +
+    ? '<button type="button" class="btn ' + (pin.recruited ? 'btn-danger-ghost' : 'btn-primary') + ' btn-sm" id="npc-v-recruit-btn">' +
         (pin.recruited ? 'Dispensar Aliado' : '★ Recrutar Aliado') +
       '</button>'
     : '';
 
   root.innerHTML =
-    '<div class="modal-card modal-card-wide">' +
-      '<div class="pin-viewer-header">' +
+    '<div class="modal-card player-hub-card">' +
+      '<div class="pin-viewer-header player-hub-header hub-compact-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">' +
         '<div class="pin-avatar" style="border-color:' + pinColor + '; background:' + pinColor + '22;">' +
           (avatarUrl
             ? '<img src="' + avatarUrl + '" alt="" />'
-            : '<span class="pin-avatar-svg" style="color:' + pinColor + '">' + getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28) + '</span>') +
+            : '<span class="pin-avatar-svg" style="color:' + pinColor + '">' + getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 22) + '</span>') +
         '</div>' +
         '<div class="pin-viewer-title">' +
           '<h3></h3>' +
@@ -1060,6 +1062,10 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
             (isGM && combatPos > 0 ? '<span class="mini-badge badge-lock">⚔ Ordem #' + combatPos + '</span>' : '') +
             (pin.recruited ? '<span class="mini-badge badge-ally">★ Aliado Seguindo</span>' : '') +
           '</div>' +
+        '</div>' +
+        '<div class="player-hub-win-controls">' +
+          '<button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">' + getUiIcon('minus', 13) + '</button>' +
+          '<button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">' + getUiIcon('close', 13) + '</button>' +
         '</div>' +
       '</div>' +
 
@@ -1083,10 +1089,12 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
           : '') +
       '</div>' +
 
-      '<div class="modal-actions modal-actions-spread">' +
-        '<div class="modal-actions-group">' + leftActionsHtml + '</div>' +
-        '<button class="btn btn-secondary" id="npc-v-close">Fechar</button>' +
-      '</div>' +
+      (leftActionsHtml
+        ? '<div class="modal-actions modal-actions-spread">' +
+            '<div class="modal-actions-group">' + leftActionsHtml + '</div>' +
+            '<button type="button" class="btn btn-secondary btn-sm" id="pl-hub-close">Fechar</button>' +
+          '</div>'
+        : '') +
     '</div>';
 
   root.querySelector('.pin-viewer-title h3').textContent = pin.name || 'Criatura';
@@ -1241,24 +1249,25 @@ export async function openNpcViewer({ pin, sceneId, board, initialTab = 'overvie
     window.addEventListener('vtt:bag-updated', onBagUpdated);
   }
 
-  root.classList.remove('hidden');
+    root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
 
-  const close = () => {
-    if (onStatsEvent) {
-      window.removeEventListener('vtt:remote-sync', onStatsEvent);
-      window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
+  const close = setupPopupWindowBehavior({
+    root,
+    pin,
+    board,
+    isGM,
+    onExtraCleanup: () => {
+      if (onStatsEvent) {
+        window.removeEventListener('vtt:remote-sync', onStatsEvent);
+        window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
+      }
+      if (onBagUpdated) {
+        window.removeEventListener('vtt:bag-updated', onBagUpdated);
+      }
+      if (avatarUrl) URL.revokeObjectURL(avatarUrl);
     }
-    if (onBagUpdated) {
-      window.removeEventListener('vtt:bag-updated', onBagUpdated);
-    }
-    if (avatarUrl) URL.revokeObjectURL(avatarUrl);
-    root.classList.add('hidden');
-    root.setAttribute('aria-hidden', 'true');
-    root.innerHTML = '';
-  };
-
-  document.getElementById('npc-v-close').onclick = close;
+  });
 
   const editBtn = document.getElementById('npc-v-edit');
   if (editBtn) {
