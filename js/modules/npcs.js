@@ -259,6 +259,20 @@ function resolveSpriteForFacing(pin, onReady) {
   return { img: fallbackId ? getCachedSprite(fallbackId, onReady) : null, flipX: false };
 }
 
+function getDisplayCombatPos(scene, pin, role) {
+  if (!scene || !pin || !Array.isArray(state.combat?.order)) return 0;
+  let visibleRank = 0;
+  for (const entry of state.combat.order) {
+    if (entry.sceneId !== scene.id) continue;
+    const p = (scene.pins || []).find((x) => x.id === entry.pinId);
+    if (!p) continue;
+    if (role !== 'gm' && isPinHiddenForRole(p, role)) continue;
+    visibleRank += 1;
+    if (p.id === pin.id) return visibleRank;
+  }
+  return 0;
+}
+
 export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
   const pins = (scene?.pins || []).filter((p) => p.type === 'npc' || p.type === 'player');
   if (!pins.length) return;
@@ -377,7 +391,8 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
       ctx.fillText(curHp + '/' + maxHp, pin.x, barY + barH / 2 + hpFont * 0.04);
     }
 
-    if (role === 'gm' && combatPos > 0) {
+        const displayCombatPos = combatPos > 0 ? getDisplayCombatPos(scene, pin, role) : 0;
+    if (displayCombatPos > 0) {
       const br = cell * 0.15;
       const bx = barX + barW + br * 0.85;
       const by = barY + barH / 2;
@@ -393,9 +408,8 @@ export function drawNpcPins(ctx, scene, _zoom, role, onImageReady) {
       ctx.fillStyle = isCurrentTurn ? '#09090b' : '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('#' + combatPos, bx, by + br * 0.04);
+      ctx.fillText('#' + displayCombatPos, bx, by + br * 0.04);
     }
-
         // 3.5. Estrela dourada em cima do token que está na vez do turno
     if (isCurrentTurn) {
       const starR = Math.max(8, cell * 0.22);
@@ -723,7 +737,8 @@ export function syncGmPinFloatBar(board) {
               : '') +
             '<button type="button" class="float-pill" id="fp-light-drop-btn" title="Soltar no chão do cenário (mantém iluminando ao redor)"><span>Soltar</span></button>'
           : '');
-      const combatLabel = combatPos > 0 ? (isGM ? '#' + combatPos : 'Em combate') : 'Combate';
+      const displayCombatPos = combatPos > 0 ? getDisplayCombatPos(scene, pin, state.role) : 0;
+      const combatLabel = displayCombatPos > 0 ? '#' + displayCombatPos : 'Combate';
       const combatBtnHtml =
         '<button type="button" class="float-pill ' + (combatPos > 0 ? 'float-combat-on' : '') + '" id="fp-combat-btn" title="' +
           (combatPos > 0 ? 'Em combate (clique para sair)' : 'Rolar iniciativa e entrar no combate') + '">' +
