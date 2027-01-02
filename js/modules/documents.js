@@ -19,7 +19,8 @@ import { formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
-import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin } from './icons.js';
+import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin, getUiIcon } from './icons.js';
+import { acquireFloatingPopupRoot, setupPopupWindowBehavior } from './players.js';
 
 const docImageCache = new Map();
 window.addEventListener('vtt:media-arrived', (e) => {
@@ -272,17 +273,17 @@ export function drawDocumentPins(ctx, scene, _zoom, role, onImageReady) {
  * Visualizador do Pin Documento (funciona tanto clicando no mapa quanto abrindo do Inventário).
  */
 export async function openDocumentViewer({ pin, sceneId = null, board = null, fromInventory = false }) {
-  const root = document.getElementById('modal-root');
+  const root = acquireFloatingPopupRoot();
   const isGM = state.role === 'gm';
   const docKey = fromInventory ? pin.sourcePinId || pin.id : pin.id;
   const alreadySaved = fromInventory ? true : isDocumentInInventory(docKey);
   const imgUrl = await getDocPreviewUrl(pin.imageId);
 
   root.innerHTML = `
-    <div class="modal-card modal-card-wide">
-      <div class="pin-viewer-header">
-      <div class="pin-avatar doc-avatar" style="border-color:${pin.color || '#d4a64f'}; background:${pin.color || '#d4a64f'}22;">
-          <span class="pin-avatar-svg" style="color:${pin.color || '#d4a64f'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>
+    <div class="modal-card player-hub-card">
+      <div class="pin-viewer-header player-hub-header hub-compact-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">
+        <div class="pin-avatar doc-avatar" style="border-color:${pin.color || '#d4a64f'}; background:${pin.color || '#d4a64f'}22;">
+          <span class="pin-avatar-svg" style="color:${pin.color || '#d4a64f'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 22)}</span>
         </div>
         <div class="pin-viewer-title">
           <h3></h3>
@@ -290,6 +291,10 @@ export async function openDocumentViewer({ pin, sceneId = null, board = null, fr
             <span class="mini-badge">Pin Documento</span>
             ${alreadySaved ? `<span class="mini-badge badge-ally">✓ No Inventário</span>` : ''}
           </div>
+        </div>
+        <div class="player-hub-win-controls">
+          <button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">${getUiIcon('minus', 13)}</button>
+          <button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">${getUiIcon('close', 13)}</button>
         </div>
       </div>
 
@@ -308,22 +313,22 @@ export async function openDocumentViewer({ pin, sceneId = null, board = null, fr
         <div class="modal-actions-group">
           ${
             !fromInventory && isGM
-              ? `<button class="btn btn-secondary" id="doc-v-edit">Editar</button>`
+              ? `<button class="btn btn-secondary btn-sm" id="doc-v-edit">Editar</button>`
               : ''
           }
           ${
             fromInventory
-              ? `<button class="btn btn-danger-ghost" id="doc-v-del-inv">Descartar</button>`
+              ? `<button class="btn btn-danger-ghost btn-sm" id="doc-v-del-inv">Descartar</button>`
               : ''
           }
         </div>
-                <div class="modal-actions-group">
-          <button class="btn btn-secondary" id="doc-v-close">${fromInventory ? 'Voltar' : 'Fechar'}</button>
+        <div class="modal-actions-group">
+          <button class="btn btn-secondary btn-sm" id="doc-v-close">${fromInventory ? 'Voltar' : 'Fechar'}</button>
           ${
             !fromInventory
               ? alreadySaved
-                ? `<button class="btn btn-primary" id="doc-v-open-inv"><svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/></svg><span>Abrir Inventário</span></button>`
-                : `<button class="btn btn-primary" id="doc-v-store">Guardar</button>`
+                ? `<button class="btn btn-primary btn-sm" id="doc-v-open-inv"><svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/></svg><span>Abrir Inventário</span></button>`
+                : `<button class="btn btn-primary btn-sm" id="doc-v-store">Guardar</button>`
               : ''
           }
         </div>
@@ -348,12 +353,15 @@ export async function openDocumentViewer({ pin, sceneId = null, board = null, fr
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
 
-  const close = () => {
-    if (imgUrl) URL.revokeObjectURL(imgUrl);
-    root.classList.add('hidden');
-    root.setAttribute('aria-hidden', 'true');
-    root.innerHTML = '';
-  };
+  const close = setupPopupWindowBehavior({
+    root,
+    pin: pin || { x: 0, y: 0 },
+    board: fromInventory ? null : board,
+    isGM,
+    onExtraCleanup: () => {
+      if (imgUrl) URL.revokeObjectURL(imgUrl);
+    }
+  });
 
   document.getElementById('doc-v-close').onclick = () => {
     close();
@@ -607,7 +615,7 @@ export async function openDocumentEditor({ mode = 'create', sceneId, pin = null,
  * Modal do Inventário do Jogador (exibe todos os documentos guardados).
  */
 export async function openInventoryModal({ board = null } = {}) {
-  const root = document.getElementById('modal-root');
+  const root = acquireFloatingPopupRoot();
   const items = Array.isArray(state.inventory) ? state.inventory : [];
   const tempUrls = [];
 
@@ -626,8 +634,8 @@ export async function openInventoryModal({ board = null } = {}) {
     '<svg class="ui-svg-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/></svg>';
 
   root.innerHTML = `
-    <div class="modal-card modal-card-wide">
-      <div class="pin-viewer-header">
+    <div class="modal-card player-hub-card">
+      <div class="pin-viewer-header player-hub-header hub-compact-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">
         <div class="pin-avatar doc-avatar" style="border-color:var(--accent-bright); background:var(--accent-soft);">
           <span class="pin-avatar-svg" style="color:var(--accent-bright)">${scrollSvg}</span>
         </div>
@@ -636,6 +644,10 @@ export async function openInventoryModal({ board = null } = {}) {
           <div class="pin-badges">
             <span class="mini-badge">${items.length} ${items.length === 1 ? 'documento' : 'documentos'}</span>
           </div>
+        </div>
+        <div class="player-hub-win-controls">
+          <button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">${getUiIcon('minus', 13)}</button>
+          <button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">${getUiIcon('close', 13)}</button>
         </div>
       </div>
 
@@ -650,12 +662,18 @@ export async function openInventoryModal({ board = null } = {}) {
   `;
 
   const gridEl = document.getElementById('inventory-grid');
-  const close = () => {
-    tempUrls.forEach((u) => URL.revokeObjectURL(u));
-    root.classList.add('hidden');
-    root.setAttribute('aria-hidden', 'true');
-    root.innerHTML = '';
-  };
+  root.classList.remove('hidden');
+  root.setAttribute('aria-hidden', 'false');
+
+  const close = setupPopupWindowBehavior({
+    root,
+    pin: { x: 0, y: 0 },
+    board: null,
+    isGM: state.role === 'gm',
+    onExtraCleanup: () => {
+      tempUrls.forEach((u) => URL.revokeObjectURL(u));
+    }
+  });
 
   if (!items.length) {
     gridEl.innerHTML = `<p class="hint-text">Nenhum documento guardado ainda. Clique em um Pin Documento no mapa e use o botão <strong>Guardar</strong>.</p>`;
@@ -693,8 +711,6 @@ export async function openInventoryModal({ board = null } = {}) {
     });
   }
 
-  root.classList.remove('hidden');
-  root.setAttribute('aria-hidden', 'false');
   document.getElementById('inv-close-btn').onclick = close;
 }
 // FIM DO DOCUMENTS.JS
