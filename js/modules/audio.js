@@ -999,87 +999,137 @@ function emitHostAudioState(targetPeerId = null) {
   );
 }
 
-function getOrCreateGuestAudioBar() {
-  let el = document.getElementById('guest-audio-bar');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'guest-audio-bar';
-    el.className = 'guest-audio-bar glass hidden';
-    el.innerHTML =
-      '<span class="gab-ico" id="gab-ico">' + ICONS.music + '</span>' +
-      '<div class="gab-info">' +
-        '<strong class="gab-title" id="gab-title">Áudio da Mesa</strong>' +
-        '<span class="gab-status" id="gab-status"></span>' +
-      '</div>' +
-      '<button type="button" class="btn btn-primary btn-sm gab-unlock hidden" id="gab-unlock">Ativar Som</button>' +
-      '<button type="button" class="mini-btn" id="gab-mute" title="Silenciar">' + ICONS.vol + '</button>' +
-      '<input type="range" id="gab-vol" class="gab-vol" min="0" max="100" step="1" value="70" title="Volume da música" />';
+let unblockPrompted = false;
 
-    el.addEventListener('pointerdown', (e) => e.stopPropagation());
-    document.body.appendChild(el);
+function bindPlayerSidebarAudio() {
+  const root = document.getElementById('player-sidebar-audio');
+  if (!root || root.dataset.audioBound === '1') return;
+  root.dataset.audioBound = '1';
 
-    const muteBtn = el.querySelector('#gab-mute');
-    const volInp = el.querySelector('#gab-vol');
-    const unlockBtn = el.querySelector('#gab-unlock');
+  const muteBtn = document.getElementById('pl-audio-mute');
+  const volInp = document.getElementById('pl-audio-vol');
+  const unlockBtn = document.getElementById('pl-audio-unlock');
 
-    muteBtn.onclick = () => toggleAudioMute();
-    volInp.oninput = () => setAudioVolume(Number(volInp.value) / 100);
+  if (muteBtn) muteBtn.onclick = () => toggleAudioMute();
+  if (volInp) volInp.oninput = () => setAudioVolume(Number(volInp.value) / 100);
+  if (unlockBtn) {
     unlockBtn.onclick = async () => {
       try {
         await audioEl.play();
         remoteAudio.blocked = false;
+        unblockPrompted = false;
         renderGuestAudioBar();
       } catch {
         showToast('Não foi possível iniciar o áudio.', 'error');
       }
     };
   }
-  return el;
 }
 
 function renderGuestAudioBar() {
-  const bar = document.getElementById('guest-audio-bar');
-  const shouldShow =
+  const legacyBar = document.getElementById('guest-audio-bar');
+  if (legacyBar) legacyBar.remove();
+
+  const titleEl = document.getElementById('pl-audio-title');
+  const statusEl = document.getElementById('pl-audio-status');
+  const liveBadge = document.getElementById('player-audio-live-badge');
+  const unlockBtn = document.getElementById('pl-audio-unlock');
+  const muteBtn = document.getElementById('pl-audio-mute');
+  const volInp = document.getElementById('pl-audio-vol');
+  const volValEl = document.getElementById('pl-audio-vol-val');
+
+  // Mantém volume e mudo sempre ativos no menu lateral do jogador
+  const volPct = Math.round(player.volume * 100);
+  if (volInp) volInp.value = String(player.muted ? 0 : volPct);
+  if (volValEl) volValEl.textContent = player.muted ? '0%' : volPct + '%';
+  if (muteBtn) {
+    muteBtn.innerHTML = player.muted || volPct === 0 ? ICONS.mute : ICONS.vol;
+    muteBtn.title = player.muted ? 'Ativar som' : 'Silenciar';
+  }
+
+  const isRemoteActive =
     netAudioMode === 'guest' &&
     netAudioStatus === 'online' &&
     remoteAudio.active &&
     Boolean(remoteAudio.trackId);
 
-  if (!shouldShow) {
-    if (bar) bar.classList.add('hidden');
+  if (isRemoteActive) {
+    if (titleEl) {
+      titleEl.textContent = remoteAudio.title || 'Música do Mestre';
+      titleEl.title = titleEl.textContent;
+    }
+    if (remoteAudio.isLoading) {
+      if (statusEl) {
+        statusEl.textContent =
+          remoteAudio.loadingPct > 0
+            ? 'Baixando (' + remoteAudio.loadingPct + '%)'
+            : 'Recebendo...';
+      }
+      if (liveBadge) {
+        liveBadge.textContent = remoteAudio.loadingPct > 0 ? remoteAudio.loadingPct + '%' : '...';
+        liveBadge.classList.remove('is-playing-badge');
+      }
+    } else if (remoteAudio.blocked) {
+      if (statusEl) statusEl.textContent = 'Bloqueado';
+      if (liveBadge) {
+        liveBadge.textContent = 'Ativar';
+        liveBadge.classList.remove('is-playing-badge');
+      }
+      // Se o navegador bloqueou autoplay, abre o menu lateral para o botão "Ativar Som" ficar visível
+      if (!unblockPrompted) {
+        unblockPrompted = true;
+        document.getElementById('player-sidebar')?.classList.remove('collapsed');
+        const subcard = document.getElementById('player-subcard-audio');
+        if (subcard) subcard.open = true;
+        showToast('Música iniciada — toque em "Ativar Som" no menu lateral.');
+      }
+    } else if (remoteAudio.playing) {
+      unblockPrompted = false;
+      if (statusEl) statusEl.textContent = remoteAudio.loop ? 'Loop' : 'Tocando';
+      if (liveBadge) {
+        liveBadge.textContent = '▶ Som';
+        liveBadge.classList.add('is-playing-badge');
+      }
+    } else {
+      unblockPrompted = false;
+      if (statusEl) statusEl.textContent = 'Pausado';
+      if (liveBadge) {
+        liveBadge.textContent = 'Pausa';
+        liveBadge.classList.remove('is-playing-badge');
+      }
+    }
+    if (unlockBtn) unlockBtn.classList.toggle('hidden', !remoteAudio.blocked);
     return;
   }
 
-  const el = getOrCreateGuestAudioBar();
-  el.classList.remove('hidden');
-  el.classList.toggle('is-playing', remoteAudio.playing && !remoteAudio.blocked && !remoteAudio.isLoading);
+  unblockPrompted = false;
+  if (unlockBtn) unlockBtn.classList.add('hidden');
 
-  const titleEl = el.querySelector('#gab-title');
-  const statusEl = el.querySelector('#gab-status');
-  const unlockBtn = el.querySelector('#gab-unlock');
-  const muteBtn = el.querySelector('#gab-mute');
-  const volInp = el.querySelector('#gab-vol');
-
-  titleEl.textContent = remoteAudio.title || 'Música do Mestre';
-  if (remoteAudio.isLoading) {
-    statusEl.textContent =
-      remoteAudio.loadingPct > 0
-        ? 'Baixando áudio (' + remoteAudio.loadingPct + '%)...'
-        : 'Recebendo áudio do Mestre...';
-  } else if (remoteAudio.blocked) {
-    statusEl.textContent = 'Clique em Ativar Som';
-  } else if (remoteAudio.playing) {
-    statusEl.textContent = remoteAudio.loop ? 'Tocando (Loop)' : 'Tocando';
-  } else {
-    statusEl.textContent = 'Pausado pelo Mestre';
+  // Prévia local caso esteja alternando para Visão Jogador no mesmo aparelho
+  const localCur = netAudioMode !== 'guest' ? getCurrentTrackMeta() : null;
+  if (localCur) {
+    if (titleEl) {
+      titleEl.textContent = localCur.title;
+      titleEl.title = localCur.title;
+    }
+    if (statusEl) statusEl.textContent = player.isPlaying ? 'Tocando' : 'Pausado';
+    if (liveBadge) {
+      liveBadge.textContent = player.isPlaying ? '▶ Som' : 'Pausa';
+      liveBadge.classList.toggle('is-playing-badge', player.isPlaying);
+    }
+    return;
   }
 
-  unlockBtn.classList.toggle('hidden', !remoteAudio.blocked);
-  const volPct = Math.round(player.volume * 100);
-  volInp.value = String(player.muted ? 0 : volPct);
-  muteBtn.innerHTML = player.muted || volPct === 0 ? ICONS.mute : ICONS.vol;
+  if (titleEl) {
+    titleEl.textContent = 'Nenhuma música tocando';
+    titleEl.title = '';
+  }
+  if (statusEl) statusEl.textContent = netAudioMode === 'guest' ? 'Aguardando' : 'Off';
+  if (liveBadge) {
+    liveBadge.textContent = 'Off';
+    liveBadge.classList.remove('is-playing-badge');
+  }
 }
-
 async function applyRemoteAudioState(st) {
   if (netAudioMode !== 'guest') return;
 
@@ -1182,8 +1232,8 @@ function clearRemoteAudioSession() {
 }
 
 function initAudioMultiplayerSync() {
-  listeners.add((kind) => {
-    if (kind === 'volume' && netAudioMode === 'guest') {
+    listeners.add((kind) => {
+    if (kind === 'volume' || kind === 'state' || kind === 'all') {
       renderGuestAudioBar();
     }
   });
@@ -1266,7 +1316,9 @@ function initAudioMultiplayerSync() {
 
 export async function initAudioSystem() {
   bindSidebarAudioPlayer();
+  bindPlayerSidebarAudio();
   initAudioMultiplayerSync();
   await refreshTracksList();
+  renderGuestAudioBar();
 }
 // FIM DO AUDIO.JS
