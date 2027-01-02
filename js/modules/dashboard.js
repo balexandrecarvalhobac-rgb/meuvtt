@@ -14,20 +14,104 @@ import {
 import {
   loadProjectState,
   saveProjectState,
-  importBundleJSON
+  importBundleJSON,
+  getMediaRecord
 } from '../core/storage.js';
 import {
   joinMultiplayerRoom,
-  disconnectMultiplayer
+  disconnectMultiplayer,
+  getPlayerVaultCharacters,
+  savePlayerVaultCharacter,
+  removePlayerVaultCharacter,
+  syncVaultCharacterToHost
 } from './multiplayer.js';
+import { openPlayerHub } from './players.js';
 import { showToast, showModalConfirm } from './ui.js';
-import { getUiIcon } from './icons.js';
+import { getUiIcon, getIconMarkup, getDefaultIconForPin } from './icons.js';
 
 let dashBoardRef = null;
 let dashInitialized = false;
 let dashIsOpen = false;
 let dashCanReturn = false;
+let dashViewMode = 'home'; // 'home' | 'characters'
+let dashTempUrls = [];
 let lastNetState = { mode: 'offline', status: 'offline', statusDetail: '', roomCode: '' };
+
+function revokeDashTempUrls() {
+  dashTempUrls.forEach((u) => URL.revokeObjectURL(u));
+  dashTempUrls = [];
+}
+
+function ensureDashboardVaultStyles() {
+  if (document.getElementById('vtt-dash-vault-css')) return;
+  const style = document.createElement('style');
+  style.id = 'vtt-dash-vault-css';
+  style.textContent = `
+    .player-hub-popup.is-standalone-sheet { z-index: 10050 !important; }
+    #modal-root:not(.hidden) { z-index: 10120 !important; }
+    #toast-root { z-index: 10200 !important; }
+    .dash-vault-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+      font-size: 11px; font-weight: 700;
+      background: rgba(56, 189, 248, 0.22); color: var(--accent-bright, #38bdf8);
+    }
+    .dash-vault-badge.has-pending {
+      background: rgba(245, 158, 11, 0.28); color: #fbbf24;
+    }
+    .dash-chars-panel { display: flex; flex-direction: column; gap: 14px; }
+    .dash-chars-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+    }
+    .dash-chars-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 14px;
+    }
+    .dash-char-card {
+      display: flex; flex-direction: column; gap: 12px;
+      padding: 16px; border-radius: 14px;
+      border: 1px solid var(--border-subtle, rgba(148,163,184,0.22));
+    }
+    .dash-char-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .dash-char-avatar {
+      width: 52px; height: 52px; border-radius: 12px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; border: 2px solid var(--accent-bright, #38bdf8);
+      background: rgba(15, 23, 42, 0.35);
+    }
+    .dash-char-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .dash-char-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+    .dash-char-info strong {
+      font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .dash-char-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .dash-sync-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    }
+    .dash-sync-pill.is-ok {
+      background: rgba(16, 185, 129, 0.16); color: #10b981;
+    }
+    .dash-sync-pill.is-pending {
+      background: rgba(245, 158, 11, 0.2); color: #f59e0b;
+    }
+    .dash-char-actions {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+    }
+    .dash-char-actions-main { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+    .dash-standalone-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap;
+      padding: 10px 14px; border-top: 1px solid var(--border-subtle, rgba(148,163,184,0.2));
+      background: rgba(15, 23, 42, 0.18);
+    }
+    .dash-standalone-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .dash-standalone-meta strong { font-size: 12.5px; }
+    .dash-standalone-meta .hint-text { font-size: 11px; margin: 0; }
+  `;
+  document.head.appendChild(style);
+}
 
 function normalizeCode(raw) {
   return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
@@ -140,15 +224,21 @@ export function closeDashboard() {
   const el = document.getElementById('vtt-dashboard');
   if (!el) return;
   dashIsOpen = false;
+  dashViewMode = 'home';
+  revokeDashTempUrls();
   el.classList.add('hidden');
   el.setAttribute('aria-hidden', 'true');
   el.innerHTML = '';
 }
 
-export async function openDashboard({ isInitial = false } = {}) {
+export async function openDashboard({ isInitial = false, initialView = 'home' } = {}) {
+  ensureDashboardVaultStyles();
+  revokeDashTempUrls();
+
   const el = getOrCreateDashboardEl();
   dashIsOpen = true;
   dashCanReturn = !isInitial;
+  dashViewMode = initialView === 'characters' ? 'characters' : 'home';
 
   let savedLocal = null;
   try {
@@ -162,6 +252,8 @@ export async function openDashboard({ isInitial = false } = {}) {
   const savedNick = (localStorage.getItem('vtt_net_nick') || '').trim();
   const isGuestNow = document.body?.dataset?.netRole === 'guest';
   const themeBtnLabel = (document.getElementById('btn-toggle-theme')?.textContent || '☾ Tema').trim();
+  const vaultChars = getPlayerVaultCharacters();
+  const pendingCount = vaultChars.filter((c) => c.pendingSync).length;
 
   el.innerHTML =
     '<div class="dash-shell">' +
@@ -174,6 +266,11 @@ export async function openDashboard({ isInitial = false } = {}) {
           '</div>' +
         '</div>' +
         '<div class="dash-top-actions">' +
+          '<button type="button" class="btn ' + (dashViewMode === 'characters' ? 'btn-primary' : 'btn-secondary') + ' btn-sm" id="dash-btn-my-chars">' +
+            getUiIcon('user', 13) +
+            '<span>Meus Personagens</span>' +
+            '<span class="dash-vault-badge' + (pendingCount > 0 ? ' has-pending' : '') + '">' + vaultChars.length + '</span>' +
+          '</button>' +
           '<button type="button" class="btn btn-secondary btn-sm" id="dash-btn-theme">' + themeBtnLabel + '</button>' +
           (dashCanReturn
             ? '<button type="button" class="btn btn-secondary btn-sm" id="dash-btn-return">' + getUiIcon('close', 13) + '<span>Voltar à Mesa</span></button>'
@@ -181,6 +278,7 @@ export async function openDashboard({ isInitial = false } = {}) {
         '</div>' +
       '</header>' +
 
+      '<div id="dash-home-view" class="' + (dashViewMode === 'characters' ? 'hidden' : '') + '">' +
       '<div class="dash-hero">' +
         '<h1>Como você quer entrar hoje?</h1>' +
         '<p>Crie e mestre sua própria campanha com mapas, fichas e combate 5e, ou entre direto na sala de um Mestre convidado.</p>' +
@@ -260,9 +358,25 @@ export async function openDashboard({ isInitial = false } = {}) {
               getUiIcon('close', 13) + '<span>Cancelar Conexão</span>' +
             '</button>' +
           '</div>' +
-          '<p class="hint-text">Se você já jogou nessa mesa antes (mesmo em outro aparelho), poderá assumir sua ficha salva assim que entrar.</p>' +
+                      '<button type="button" class="btn btn-secondary btn-sm" id="dash-btn-open-chars-card">' +
+              getUiIcon('fileText', 13) +
+              '<span>Meus Personagens (' + vaultChars.length + ')' + (pendingCount > 0 ? ' • ' + pendingCount + ' pendente' + (pendingCount > 1 ? 's' : '') : '') + '</span>' +
+            '</button>' +
+          '<p class="hint-text">Edite suas fichas vinculadas às campanhas pelo menu <strong>Meus Personagens</strong> mesmo com o Mestre offline.</p>' +
         '</section>' +
       '</div>' +
+      '</div>' +
+
+      '<section id="dash-chars-view" class="dash-chars-panel ' + (dashViewMode === 'characters' ? '' : 'hidden') + '">' +
+        '<div class="dash-chars-head">' +
+          '<div>' +
+            '<h2 style="margin:0;">Meus Personagens</h2>' +
+            '<p class="hint-text" style="margin:2px 0 0;">Cada ficha fica vinculada à sua campanha. Ao salvar, enviamos o sinal para o Mestre (ou sincronizamos assim que você entrar na sala).</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="dash-btn-chars-back">' + getUiIcon('close', 13) + '<span>Voltar</span></button>' +
+        '</div>' +
+        '<div id="dash-chars-grid" class="dash-chars-grid"></div>' +
+      '</section>' +
     '</div>';
 
   el.querySelector('#dash-gm-title').textContent = info.title;
@@ -385,15 +499,199 @@ export async function openDashboard({ isInitial = false } = {}) {
     }
   };
 
-  el.querySelector('#dash-btn-cancel-join').onclick = () => {
+    el.querySelector('#dash-btn-cancel-join').onclick = () => {
     disconnectMultiplayer(true);
   };
+
+  const renderMyCharactersList = async () => {
+    const grid = el.querySelector('#dash-chars-grid');
+    if (!grid) return;
+    const list = getPlayerVaultCharacters();
+    grid.innerHTML = '';
+
+    if (!list.length) {
+      grid.innerHTML =
+        '<div class="dash-card glass" style="grid-column:1/-1;">' +
+          '<strong>Nenhum personagem vinculado ainda</strong>' +
+          '<p class="hint-text" style="margin:6px 0 0;">Entre na sala do seu Mestre uma vez e crie ou assuma seu personagem. Ele ficará salvo aqui vinculado à campanha para você editar a ficha quando quiser.</p>' +
+        '</div>';
+      return;
+    }
+
+    for (const entry of list) {
+      const p = entry.pin;
+      const pColor = p.color || '#38bdf8';
+      const clsTxt = p.sheet?.className?.trim()
+        ? p.sheet.className + (p.sheet.subclassName ? ' (' + p.sheet.subclassName + ')' : '') + ' • Nv ' + (p.sheet.level || 1)
+        : 'Ficha D&D 5e • Nv ' + (p.sheet?.level || 1);
+
+      const card = document.createElement('article');
+      card.className = 'dash-char-card glass';
+      card.innerHTML =
+        '<div class="dash-char-top">' +
+          '<div class="dash-char-avatar" style="border-color:' + pColor + ';background:' + pColor + '22;">' +
+            '<span class="pin-avatar-svg" style="color:' + pColor + '">' + getIconMarkup(p.iconId || getDefaultIconForPin(p), 24) + '</span>' +
+          '</div>' +
+          '<div class="dash-char-info">' +
+            '<strong class="dc-name"></strong>' +
+            '<span class="hint-text dc-cls" style="margin:0;"></span>' +
+            '<span class="hint-text" style="margin:0;">♥ ' + (p.hp ?? 20) + '/' + (p.maxHp ?? 20) + ' • 🛡 CA ' + (p.ac ?? 10) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="dash-char-badges">' +
+          '<span class="mini-badge dc-camp"></span>' +
+          (entry.roomCode ? '<span class="mini-badge">Sala ' + entry.roomCode + '</span>' : '') +
+          '<span class="dash-sync-pill ' + (entry.pendingSync ? 'is-pending' : 'is-ok') + '">' +
+            (entry.pendingSync ? 'Alterações pendentes' : 'Sincronizado') +
+          '</span>' +
+        '</div>' +
+        '<div class="dash-char-actions">' +
+          '<div class="dash-char-actions-main">' +
+            '<button type="button" class="btn btn-primary btn-sm dc-btn-edit">' + getUiIcon('fileText', 13) + '<span>Abrir Ficha</span></button>' +
+            '<button type="button" class="btn btn-secondary btn-sm dc-btn-sync">' + getUiIcon('wifi', 13) + '<span>Sincronizar</span></button>' +
+            (entry.roomCode
+              ? '<button type="button" class="btn btn-secondary btn-sm dc-btn-enter">' + getUiIcon('open', 13) + '<span>Entrar</span></button>'
+              : '') +
+          '</div>' +
+          '<button type="button" class="mini-btn dc-btn-del" title="Remover desta lista">' + getUiIcon('trash', 12) + '</button>' +
+        '</div>';
+
+      card.querySelector('.dc-name').textContent = p.name || 'Personagem';
+      card.querySelector('.dc-cls').textContent = clsTxt;
+      card.querySelector('.dc-camp').textContent = 'Campanha: ' + (entry.campaignName || 'Vinculada');
+
+      // Carrega retrato/sprite salvo no IndexedDB
+      const imgId = p.dialogueImageId || p.sprites?.front || p.sprites?.right || p.sprites?.left || p.sprites?.back;
+      if (imgId) {
+        getMediaRecord(imgId).then((rec) => {
+          if (!rec?.blob || !dashIsOpen) return;
+          const url = URL.createObjectURL(rec.blob);
+          dashTempUrls.push(url);
+          const avBox = card.querySelector('.dash-char-avatar');
+          if (avBox) avBox.innerHTML = '<img src="' + url + '" alt="" />';
+        }).catch(() => {});
+      }
+
+      const runSync = async (pinObj, btnEl = null) => {
+        if (btnEl) {
+          btnEl.disabled = true;
+          const sp = btnEl.querySelector('span');
+          if (sp) sp.textContent = 'Enviando...';
+        }
+        savePlayerVaultCharacter({
+          pin: pinObj,
+          sceneId: entry.sceneId,
+          campaignName: entry.campaignName,
+          roomCode: entry.roomCode,
+          pendingSync: true,
+          queueOffline: true
+        });
+        const res = await syncVaultCharacterToHost(entry.pinId, entry.roomCode);
+        if (btnEl) {
+          btnEl.disabled = false;
+          const sp = btnEl.querySelector('span');
+          if (sp) sp.textContent = 'Sincronizar';
+        }
+        if (res.ok) {
+          showToast('Ficha de "' + (pinObj.name || 'Personagem') + '" sincronizada com o Mestre!');
+        } else if (res.reason === 'not-found') {
+          showToast('A sala aberta agora é de outra campanha. Ficha salva para quando voltar à campanha certa.', 'error');
+        } else {
+          showToast('Ficha salva! O Mestre está offline — será sincronizada automaticamente ao entrar na sala.');
+        }
+        return res;
+      };
+
+      card.querySelector('.dc-btn-edit').onclick = () => {
+        const workingPin = JSON.parse(JSON.stringify(entry.pin));
+        openPlayerHub({
+          pin: workingPin,
+          sceneId: entry.sceneId,
+          board: dashBoardRef,
+          initialTab: 'sheet',
+          standalone: {
+            campaignName: entry.campaignName,
+            roomCode: entry.roomCode,
+            onSave: (updatedPin) => {
+              savePlayerVaultCharacter({
+                pin: updatedPin,
+                sceneId: entry.sceneId,
+                campaignName: entry.campaignName,
+                roomCode: entry.roomCode,
+                pendingSync: true,
+                queueOffline: true
+              });
+            },
+            onSyncNow: (updatedPin) => runSync(updatedPin),
+            onClose: () => {
+              if (dashIsOpen && dashViewMode === 'characters') renderMyCharactersList();
+            }
+          }
+        });
+      };
+
+      const syncBtn = card.querySelector('.dc-btn-sync');
+      syncBtn.onclick = async () => {
+        await runSync(entry.pin, syncBtn);
+        if (dashIsOpen && dashViewMode === 'characters') renderMyCharactersList();
+      };
+
+      const enterBtn = card.querySelector('.dc-btn-enter');
+      if (enterBtn) {
+        enterBtn.onclick = () => {
+          const nick = (localStorage.getItem('vtt_net_nick') || p.name || 'Jogador').trim();
+          switchDashView('home');
+          codeInp.value = entry.roomCode;
+          nickInp.value = nick;
+          joinMultiplayerRoom(entry.roomCode, nick);
+        };
+      }
+
+      card.querySelector('.dc-btn-del').onclick = async () => {
+        const ok = await showModalConfirm({
+          title: 'Remover Personagem da Dashboard',
+          message: 'Remover "' + (p.name || 'Personagem') + '" da sua lista local? Ele continua salvo na campanha do Mestre.',
+          confirmText: 'Remover'
+        });
+        if (!ok) return;
+        removePlayerVaultCharacter(entry.pinId);
+        renderMyCharactersList();
+        showToast('Personagem removido da sua lista.');
+      };
+
+      grid.appendChild(card);
+    }
+  };
+
+  const switchDashView = (nextView) => {
+    dashViewMode = nextView === 'characters' ? 'characters' : 'home';
+    const homeEl = el.querySelector('#dash-home-view');
+    const charsEl = el.querySelector('#dash-chars-view');
+    const topCharsBtn = el.querySelector('#dash-btn-my-chars');
+    if (homeEl) homeEl.classList.toggle('hidden', dashViewMode === 'characters');
+    if (charsEl) charsEl.classList.toggle('hidden', dashViewMode !== 'characters');
+    if (topCharsBtn) {
+      topCharsBtn.classList.toggle('btn-primary', dashViewMode === 'characters');
+      topCharsBtn.classList.toggle('btn-secondary', dashViewMode !== 'characters');
+    }
+    if (dashViewMode === 'characters') renderMyCharactersList();
+  };
+
+  el.querySelector('#dash-btn-my-chars').onclick = () => {
+    switchDashView(dashViewMode === 'characters' ? 'home' : 'characters');
+  };
+  el.querySelector('#dash-btn-open-chars-card').onclick = () => switchDashView('characters');
+  el.querySelector('#dash-btn-chars-back').onclick = () => switchDashView('home');
+
+  if (dashViewMode === 'characters') {
+    renderMyCharactersList();
+  }
 
   el.classList.remove('hidden');
   el.setAttribute('aria-hidden', 'false');
   updateGuestConnectingUI();
 
-  if (invitedCode) {
+  if (invitedCode && dashViewMode === 'home') {
     setTimeout(() => {
       if (!nickInp.value.trim()) nickInp.focus();
       else el.querySelector('#dash-btn-join')?.focus();
@@ -414,6 +712,17 @@ export function initDashboard(board) {
   window.addEventListener('vtt:net-status', (ev) => {
     lastNetState = ev.detail || lastNetState;
     if (dashIsOpen) updateGuestConnectingUI();
+  });
+
+  window.addEventListener('vtt:vault-updated', () => {
+    if (!dashIsOpen) return;
+    const list = getPlayerVaultCharacters();
+    const pending = list.filter((c) => c.pendingSync).length;
+    const badge = document.querySelector('#dash-btn-my-chars .dash-vault-badge');
+    if (badge) {
+      badge.textContent = String(list.length);
+      badge.classList.toggle('has-pending', pending > 0);
+    }
   });
 
   window.addEventListener('vtt:guest-joined', () => {
