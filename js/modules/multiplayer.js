@@ -1004,18 +1004,30 @@ export function joinMultiplayerRoom(rawCode, nickname = '') {
       }
     });
 
-    const onOpen = () => {
+        const onOpen = () => {
       clearTimeout(net.connectTimeout);
       net.status = 'online';
-      net.statusDetail = 'Conectado! Recebendo mapa do Mestre...';
+      net.statusDetail = '3/3 Conectado! Recebendo mapa do Mestre...';
       updateTopbarBadge();
 
       safeSend(conn, { type: 'HELLO', name: cleanNick });
       net.helloRetryTimer = setTimeout(() => {
         if (net.mode === 'guest' && !net.hasInitialSync && conn.open) {
+          net.statusDetail = '3/3 Reenviando pedido do mapa ao Mestre...';
+          updateTopbarBadge();
           safeSend(conn, { type: 'HELLO', name: cleanNick });
         }
-      }, 1500);
+      }, 2500);
+
+      net.connectTimeout = setTimeout(() => {
+        if (net.mode === 'guest' && !net.hasInitialSync) {
+          showToast(
+            'Túnel abriu, mas o mapa do Mestre não chegou. Deixe a aba do Mestre ativa na tela e tente de novo.',
+            'error'
+          );
+          disconnectMultiplayer(true);
+        }
+      }, 12000);
 
       showToast(`Conectado à sala ${code}!`);
     };
