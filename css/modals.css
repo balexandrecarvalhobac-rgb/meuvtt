@@ -8849,4 +8849,243 @@ body .sidebar .field input,
 body .sidebar .field select {
   min-width: 0 !important;
 }
+/* =========================================================
+   SUBCARDS DA BARRA LATERAL DO MESTRE (PINS / CATÁLOGOS / GRID & LUZ)
+   ========================================================= */
+.gm-subcard {
+  background: var(--rect-bg);
+  border: 1px solid var(--border-rect);
+  border-radius: 10px;
+  box-shadow: var(--shadow-rect);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.gm-subcard-head {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease;
+}
+
+.gm-subcard-head::-webkit-details-marker {
+  display: none;
+}
+
+.gm-subcard-head:hover {
+  background: var(--accent-soft);
+}
+
+.gm-subcard-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent-bright);
+  min-width: 0;
+}
+
+.gm-subcard-bar {
+  width: 3px;
+  height: 11px;
+  border-radius: 99px;
+  background: var(--btn-primary-bg);
+  flex-shrink: 0;
+}
+
+.gm-subcard-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.gm-count-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-strong);
+  line-height: 1.4;
+}
+
+.gm-count-pill.is-dark-active {
+  background: rgba(139, 92, 246, 0.22);
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #c4b5fd;
+}
+
+[data-theme="light"] .gm-count-pill.is-dark-active {
+  color: #5b21b6;
+}
+
+.gm-chev {
+  font-size: 11px;
+  color: var(--text-muted);
+  transition: transform 0.18s ease;
+  display: inline-block;
+  transform: rotate(-90deg);
+}
+
+.gm-subcard[open] > .gm-subcard-head .gm-chev,
+.gm-acc[open] > .gm-acc-head .gm-chev {
+  transform: rotate(0deg);
+  color: var(--accent-bright);
+}
+
+.gm-subcard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 7px 7px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Submenus internos (Criar Pins / Pins Deste Mapa) */
+.gm-acc {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--rect-item-bg);
+  overflow: hidden;
+}
+
+.gm-acc-head {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-strong);
+  cursor: pointer;
+  user-select: none;
+}
+
+.gm-acc-head::-webkit-details-marker {
+  display: none;
+}
+
+.gm-acc-head:hover {
+  background: var(--rect-item-hover);
+}
+
+.gm-acc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 5px 6px 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.gm-pin-search-wrap {
+  width: 100%;
+}
+
+.gm-pin-search {
+  width: 100%;
+  height: 24px !important;
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+  border-radius: 6px !important;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-strong);
+  box-sizing: border-box;
+}
+
+/* Abas compactas dentro dos subcards */
+.gm-subtabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--switch-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.gm-subtab {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.gm-subtab:hover {
+  color: var(--text-strong);
+}
+
+.gm-subtab.active {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  box-shadow: var(--btn-primary-shadow);
+}
+
+.gm-subpane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gm-full-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+/* Ajuste fino das grades 2x2 dentro dos 212px */
+body #sidebar .pin-add-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+body #sidebar .pin-add-grid .btn {
+  padding: 4px 4px !important;
+  font-size: 10px !important;
+  justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body #sidebar .light-seg-btn {
+  font-size: 10px !important;
+  padding: 4px 3px !important;
+}
+
+body #sidebar .light-wall-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+body #sidebar .light-wall-tools .btn {
+  padding: 4px 4px !important;
+  font-size: 10px !important;
+  justify-content: center;
+}
+
+body #sidebar .scene-list {
+  max-height: 210px;
+}
 /* FIM DO MODALS.CSS */
