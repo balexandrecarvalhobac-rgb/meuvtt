@@ -861,4 +861,200 @@ body[data-role="gm"] .player-only {
     flex: 0 0 auto;
   }
 }
+/* =========================================================
+   BARRA SUPERIOR FINA & BARRA LATERAL ESQUERDA COMPACTA
+   ========================================================= */
+.topbar {
+  top: 8px !important;
+  left: 10px !important;
+  right: 10px !important;
+  width: auto !important;
+  min-height: 40px !important;
+  height: 42px;
+  padding: 0 10px !important;
+  border-radius: 13px !important;
+  gap: 8px !important;
+  flex-wrap: nowrap !important;
+}
+
+.topbar-left,
+.topbar-center,
+.topbar-right {
+  gap: 6px !important;
+}
+
+.brand {
+  gap: 6px !important;
+}
+
+.brand strong {
+  font-size: 13px !important;
+}
+
+.brand-dot {
+  width: 8px !important;
+  height: 8px !important;
+}
+
+.breadcrumb-bar {
+  gap: 5px !important;
+  padding-left: 8px !important;
+}
+
+.crumb-btn {
+  font-size: 11px !important;
+  padding: 3px 8px !important;
+  height: 26px;
+}
+
+.role-switch {
+  padding: 2px !important;
+  gap: 2px !important;
+}
+
+.topbar .btn,
+.topbar .role-btn {
+  font-size: 11px !important;
+  padding: 4px 8px !important;
+  height: 28px;
+}
+
+.topbar .icon-btn {
+  width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+}
+
+/* Barra lateral esquerda mais estreita e densa */
+.sidebar {
+  top: 58px !important;
+  left: 10px !important;
+  bottom: 10px !important;
+  width: 256px !important;
+  max-width: calc(100vw - 20px) !important;
+  padding: 8px !important;
+  gap: 8px !important;
+  border-radius: 14px !important;
+}
+
+.sidebar .panel-section {
+  padding: 9px 10px;
+  gap: 7px;
+  border-radius: 11px;
+}
+
+.sidebar .panel-section.panel-accordion {
+  padding: 0;
+  gap: 0;
+}
+
+.sidebar .panel-section h2 {
+  font-size: 10px;
+  letter-spacing: 0.09em;
+}
+
+.sidebar .accordion-trigger {
+  padding: 8px 10px;
+  gap: 6px;
+}
+
+.sidebar .accordion-accent {
+  height: 11px;
+}
+
+.sidebar .accordion-title {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.sidebar .accordion-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+}
+
+.sidebar .accordion-body {
+  padding: 0 10px 10px;
+  gap: 7px;
+}
+
+.sidebar .panel-accordion.is-open .accordion-body {
+  padding-top: 8px;
+}
+
+.sidebar .scene-list {
+  gap: 5px;
+}
+
+.sidebar .scene-item {
+  padding: 5px 8px;
+  gap: 6px;
+}
+
+.sidebar .scene-item-name {
+  font-size: 12px;
+}
+
+.sidebar .mini-btn {
+  width: 23px;
+  height: 23px;
+  font-size: 11px;
+}
+
+.sidebar .btn {
+  padding: 5px 8px;
+  font-size: 11.5px;
+}
+
+.sidebar .btn-row {
+  gap: 5px;
+}
+
+.sidebar .field {
+  gap: 4px;
+  font-size: 11px;
+}
+
+.sidebar .field-grid-2 {
+  gap: 6px;
+}
+
+.sidebar .field input[type="number"],
+.sidebar .field .text-input,
+.sidebar .field select {
+  padding: 5px 7px;
+  font-size: 12px;
+}
+
+.sidebar .field input[type="color"] {
+  width: 36px;
+  height: 24px;
+}
+
+.sidebar .step-btn {
+  width: 22px;
+  height: 22px;
+  font-size: 13px;
+}
+
+.sidebar .checkbox-row {
+  gap: 7px;
+  font-size: 11.5px;
+  padding: 2px 0;
+}
+
+.sidebar .checkbox-row input {
+  width: 14px;
+  height: 14px;
+}
+
+.sidebar .hint-text {
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.sidebar .place-hint {
+  font-size: 11px;
+  padding: 6px 8px;
+}
 /* FIM DO LAYOUT.CSS */
+
