@@ -472,11 +472,21 @@ function handleHostIncoming(conn, msg) {
     if (!prev || prev.name === 'Conectando...') {
       showToast(`${cleanName} entrou na sala.`);
     }
-    safeSend(conn, { type: 'SYNC_STATE', project: buildSanitizedProjectForPlayers() });
+        safeSend(conn, { type: 'SYNC_STATE', project: buildSanitizedProjectForPlayers() });
+    window.dispatchEvent(new CustomEvent('vtt:audio-host-sync-request', { detail: { peerId: senderId } }));
     return;
   }
 
-    if (msg.type === 'REQUEST_MEDIA') {
+  if (msg.type === 'AUDIO_REQUEST' && msg.trackId) {
+    window.dispatchEvent(
+      new CustomEvent('vtt:audio-host-send-track', {
+        detail: { peerId: senderId, trackId: msg.trackId }
+      })
+    );
+    return;
+  }
+
+  if (msg.type === 'REQUEST_MEDIA') {
     handleMediaRequestFromGuest(conn, msg.ids);
     return;
   }
@@ -758,6 +768,43 @@ async function handleGuestIncoming(msg) {
     return;
   }
 
+    if (msg.type === 'AUDIO_STATE') {
+    window.dispatchEvent(new CustomEvent('vtt:audio-remote-state', { detail: { audio: msg.audio || null } }));
+    return;
+  }
+
+  if (msg.type === 'AUDIO_CHUNK' && msg.trackId && msg.data) {
+    let slot = incomingAudioChunks.get(msg.trackId);
+    if (!slot || slot.total !== msg.total) {
+      slot = {
+        chunks: new Array(msg.total),
+        received: 0,
+        total: msg.total,
+        mimeType: msg.mimeType || 'audio/mpeg',
+        title: msg.title || 'Música do Mestre'
+      };
+      incomingAudioChunks.set(msg.trackId, slot);
+    }
+    if (!slot.chunks[msg.index]) {
+      slot.chunks[msg.index] = msg.data;
+      slot.received++;
+    }
+    const pct = Math.round((slot.received / Math.max(1, slot.total)) * 100);
+    window.dispatchEvent(
+      new CustomEvent('vtt:audio-track-progress', { detail: { trackId: msg.trackId, pct } })
+    );
+    if (slot.received >= slot.total) {
+      incomingAudioChunks.delete(msg.trackId);
+      const blob = new Blob(slot.chunks, { type: slot.mimeType });
+      window.dispatchEvent(
+        new CustomEvent('vtt:audio-track-arrived', {
+          detail: { trackId: msg.trackId, blob, title: slot.title }
+        })
+      );
+    }
+    return;
+  }
+
   if (msg.type === 'DICE_ROLL' && msg.text) {
     showToast(msg.text);
     return;
@@ -796,6 +843,7 @@ export function disconnectMultiplayer(silent = false) {
   net.roomCode = '';
   net.hasInitialSync = false;
   net.pendingMedia.clear();
+  incomingAudioChunks.clear();
   net.lastSyncedSceneId = null;
   net.lastSyncedImageId = null;
 
@@ -1377,6 +1425,55 @@ export function initMultiplayer(board) {
       scheduleHostStateBroadcast();
     }
   });
-    // Convites ?room= agora são preenchidos direto na Dashboard inicial
+      // Sincronia de Áudio MP3 (Host -> Jogadores)
+  window.addEventListener('vtt:audio-state-changed', (ev) => {
+    if (net.mode !== 'host' || net.status !== 'online') return;
+    const { audio, targetPeerId } = ev.detail || {};
+    const packet = { type: 'AUDIO_STATE', audio: audio || null };
+    if (targetPeerId) {
+      const client = net.clients.get(targetPeerId);
+      if (client) safeSend(client.conn, packet);
+    } else {
+      broadcastFromHost(packet);
+    }
+  });
+
+  window.addEventListener('vtt:audio-host-track-ready', async (ev) => {
+    if (net.mode !== 'host' || net.status !== 'online') return;
+    const { peerId, trackId, title, mimeType, buffer } = ev.detail || {};
+    const client = net.clients.get(peerId);
+    if (!client?.conn?.open || !buffer) return;
+
+    const CHUNK_SIZE = 64 * 1024;
+    const total = Math.max(1, Math.ceil(buffer.byteLength / CHUNK_SIZE));
+    for (let i = 0; i < total; i++) {
+      if (!client.conn.open) break;
+      const slice = buffer.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+      safeSend(client.conn, {
+        type: 'AUDIO_CHUNK',
+        trackId,
+        title,
+        mimeType,
+        index: i,
+        total,
+        data: slice
+      });
+      if ((i + 1) % 4 === 0) {
+        await new Promise((r) => setTimeout(r, 12));
+      }
+    }
+  });
+
+  window.addEventListener('vtt:audio-request-track', (ev) => {
+    if (net.mode !== 'guest' || net.status !== 'online' || !net.hostConn?.open) return;
+    const trackId = ev.detail?.trackId;
+    if (trackId) {
+      safeSend(net.hostConn, { type: 'AUDIO_REQUEST', trackId });
+    }
+  });
+
+  // Convites ?room= agora são preenchidos direto na Dashboard inicial
 }
+
+const incomingAudioChunks = new Map();
 // FIM DO MULTIPLAYER.JS
