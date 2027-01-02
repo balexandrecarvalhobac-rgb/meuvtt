@@ -12,7 +12,8 @@ import { compressImage, formatBytes } from '../core/media.js';
 import { saveMediaRecord, getMediaRecord } from '../core/storage.js';
 import { showToast, showModalConfirm } from './ui.js';
 import { attachColorPicker } from './colorpicker.js';
-import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin } from './icons.js';
+import { drawPinIconMedallion, renderIconPicker, getIconMarkup, getDefaultIconForPin, getUiIcon } from './icons.js';
+import { acquireFloatingPopupRoot, setupPopupWindowBehavior } from './players.js';
 
 export const PIN_EFFECT_LABELS = {
   static: 'Estático',
@@ -236,7 +237,7 @@ async function getPreviewUrl(imageId) {
 }
 
 export async function openPinViewer({ pin, sceneId, board }) {
-  const root = document.getElementById('modal-root');
+  const root = acquireFloatingPopupRoot();
   const isGM = state.role === 'gm';
   const isExit = Boolean(pin.isExit);
   const isOpen = Boolean(pin.isOpen);
@@ -246,10 +247,10 @@ export async function openPinViewer({ pin, sceneId, board }) {
   const targetScene = getSceneById(pin.targetSceneId);
 
   root.innerHTML = `
-    <div class="modal-card modal-card-wide">
-      <div class="pin-viewer-header">
-      <div class="pin-avatar" style="border-color:${pin.color || '#7c9cff'}; background:${pin.color || '#7c9cff'}22;">
-          ${previewUrl ? `<img src="${previewUrl}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#2563eb'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 28)}</span>`}
+    <div class="modal-card player-hub-card">
+      <div class="pin-viewer-header player-hub-header hub-compact-header" id="pl-hub-drag-handle" title="Arraste para mover a janela">
+        <div class="pin-avatar" style="border-color:${pin.color || '#7c9cff'}; background:${pin.color || '#7c9cff'}22;">
+          ${previewUrl ? `<img src="${previewUrl}" alt="" />` : `<span class="pin-avatar-svg" style="color:${pin.color || '#2563eb'}">${getIconMarkup(pin.iconId || getDefaultIconForPin(pin), 22)}</span>`}
         </div>
         <div class="pin-viewer-title">
           <h3></h3>
@@ -260,29 +261,35 @@ export async function openPinViewer({ pin, sceneId, board }) {
             ${hasPass ? `<span class="mini-badge badge-lock">${needsPass ? '🔑 Com senha' : '🔑 Senha ativa'}</span>` : ''}
           </div>
         </div>
+        <div class="player-hub-win-controls">
+          <button type="button" class="mini-btn" id="pl-hub-minimize" title="Minimizar / Expandir">${getUiIcon('minus', 13)}</button>
+          <button type="button" class="mini-btn" id="pl-hub-close-top" title="Fechar">${getUiIcon('close', 13)}</button>
+        </div>
       </div>
-      <div class="pin-description-box"></div>
-      ${
-        isGM
-          ? isExit
-            ? `<p class="hint-text">Retorna para: <strong id="viewer-exit-dest"></strong></p>`
-            : `<p class="hint-text">Mapa interno: <strong>${targetScene?.imageId ? 'Imagem WebP' : 'Fundo chapado'}</strong> • ${targetScene?.pins?.length || 0} pin(s) dentro.</p>`
-          : ''
-      }
-      ${needsPass ? `
-        <div class="pin-password-box">
-          <label class="field">
-            <span>${isExit ? 'Esta saída exige senha para voltar' : 'Este local exige senha para entrar'}</span>
-            <input class="modal-input" id="viewer-pin-password" type="password" placeholder="Digite a senha..." />
-          </label>
-          <p id="viewer-pin-error" class="error-text hidden">Senha incorreta. Tente novamente.</p>
-        </div>` : ''}
+      <div class="modal-scroll-body">
+        <div class="pin-description-box"></div>
+        ${
+          isGM
+            ? isExit
+              ? `<p class="hint-text">Retorna para: <strong id="viewer-exit-dest"></strong></p>`
+              : `<p class="hint-text">Mapa interno: <strong>${targetScene?.imageId ? 'Imagem WebP' : 'Fundo chapado'}</strong> • ${targetScene?.pins?.length || 0} pin(s) dentro.</p>`
+            : ''
+        }
+        ${needsPass ? `
+          <div class="pin-password-box">
+            <label class="field">
+              <span>${isExit ? 'Esta saída exige senha para voltar' : 'Este local exige senha para entrar'}</span>
+              <input class="modal-input" id="viewer-pin-password" type="password" placeholder="Digite a senha..." />
+            </label>
+            <p id="viewer-pin-error" class="error-text hidden">Senha incorreta. Tente novamente.</p>
+          </div>` : ''}
+      </div>
       <div class="modal-actions modal-actions-spread">
         <div class="modal-actions-group">
           ${
             isGM
-              ? `<button class="btn btn-secondary" id="viewer-edit">Editar</button>
-                 <button class="btn ${isOpen ? 'btn-primary' : 'btn-danger-ghost'}" id="viewer-toggle-open" title="Alternar acesso dos jogadores">
+              ? `<button class="btn btn-secondary btn-sm" id="viewer-edit">Editar</button>
+                 <button class="btn ${isOpen ? 'btn-primary' : 'btn-danger-ghost'} btn-sm" id="viewer-toggle-open" title="Alternar acesso dos jogadores">
                    ${isOpen ? '🔓 Liberado' : '🔒 Fechado'}
                  </button>`
               : !isOpen
@@ -291,10 +298,10 @@ export async function openPinViewer({ pin, sceneId, board }) {
           }
         </div>
         <div class="modal-actions-group">
-          <button class="btn btn-secondary" id="viewer-close">Fechar</button>
+          <button class="btn btn-secondary btn-sm" id="viewer-close">Fechar</button>
           ${
             isGM || isOpen
-              ? `<button class="btn btn-primary" id="viewer-enter"></button>`
+              ? `<button class="btn btn-primary btn-sm" id="viewer-enter"></button>`
               : ''
           }
         </div>
@@ -325,15 +332,18 @@ export async function openPinViewer({ pin, sceneId, board }) {
       : 'Nenhuma descrição registrada para este local.';
     descBox.classList.add('empty');
   }
-  root.classList.remove('hidden');
+    root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
 
-  const close = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    root.classList.add('hidden');
-    root.setAttribute('aria-hidden', 'true');
-    root.innerHTML = '';
-  };
+  const close = setupPopupWindowBehavior({
+    root,
+    pin,
+    board,
+    isGM,
+    onExtraCleanup: () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    }
+  });
 
   document.getElementById('viewer-close').onclick = close;
     const editBtn = document.getElementById('viewer-edit');
