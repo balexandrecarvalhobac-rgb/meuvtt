@@ -8815,4 +8815,38 @@ body[data-role="gm"] .topbar .player-only {
   width: 32px !important;
   padding: 0 !important;
 }
+/* =========================================================
+   FORÇAR LARGURA COMPACTA NA BARRA ESQUERDA DO MESTRE (212px)
+   ========================================================= */
+body #sidebar,
+body #sidebar.sidebar,
+body aside.sidebar,
+body .sidebar {
+  top: 48px !important;
+  left: 8px !important;
+  bottom: 8px !important;
+  width: 212px !important;
+  min-width: 0 !important;
+  max-width: 212px !important;
+  box-sizing: border-box !important;
+  padding: 6px !important;
+  gap: 6px !important;
+  overflow-x: hidden !important;
+}
+
+body .sidebar > *,
+body .sidebar .panel-section,
+body .sidebar .accordion-body,
+body .sidebar .field-grid-2,
+body .sidebar .btn-row {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+body .sidebar .btn,
+body .sidebar .field input,
+body .sidebar .field select {
+  min-width: 0 !important;
+}
 /* FIM DO MODALS.CSS */
