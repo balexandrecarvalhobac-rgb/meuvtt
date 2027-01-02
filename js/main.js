@@ -27,6 +27,7 @@ import { openDocumentViewer, openDocumentEditor } from './modules/documents.js';
 import { openPlayerHub, openPlayerEditor, openPlayerJoinModal } from './modules/players.js';
 import { initDashboard, openDashboard } from './modules/dashboard.js';
 import { handleCatalogPlacement } from './modules/pinCatalog.js';
+import { initAudioSystem } from './modules/audio.js';
 
 let saveTimer = null;
 
@@ -135,7 +136,8 @@ async function bootstrap() {
     showToast('IndexedDB indisponível; rodando em memória.', 'error');
   }
 
-    initDashboard(board);
+  initAudioSystem();
+  initDashboard(board);
   openDashboard({ isInitial: true });
 
   const bootVeil = document.getElementById('vtt-boot-veil');
