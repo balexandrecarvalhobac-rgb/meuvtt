@@ -14,7 +14,7 @@
   <header class="topbar glass">
     <!-- ZONA 1: Navegação & Caminho do Mapa -->
     <div class="topbar-left">
-      <button id="btn-toggle-sidebar" class="icon-btn gm-only" title="Recolher/Expandir painel lateral">☰</button>
+            <button id="btn-toggle-sidebar" class="icon-btn" title="Recolher/Expandir painel lateral">☰</button>
       <button id="btn-open-dashboard" class="btn btn-secondary btn-sm topbar-home-btn" title="VTT Modular — Voltar à Tela Inicial">
         <span class="brand-dot"></span>
         <svg class="ui-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
@@ -432,6 +432,36 @@
         </div>
       </details>
 
+        </aside>
+
+    <!-- Painel Lateral Recolhível (Apenas Jogador) -->
+    <aside id="player-sidebar" class="sidebar glass player-only">
+      <!-- SUBCARD 1: MÚSICA & VOLUME DO JOGADOR -->
+      <details class="gm-subcard" id="player-subcard-audio" open>
+        <summary class="gm-subcard-head">
+          <span class="gm-subcard-title"><span class="gm-subcard-bar"></span>Música</span>
+          <span class="gm-subcard-meta">
+            <span class="gm-count-pill" id="player-audio-live-badge">Off</span>
+            <span class="gm-chev">▾</span>
+          </span>
+        </summary>
+        <div class="gm-subcard-body" id="player-sidebar-audio">
+          <div class="aud-now-box">
+            <strong class="aud-now-title" id="pl-audio-title">Nenhuma música tocando</strong>
+            <span class="aud-now-cat" id="pl-audio-status">Aguardando</span>
+          </div>
+
+          <button type="button" class="btn btn-primary btn-sm gm-full-btn hidden" id="pl-audio-unlock">
+            Ativar Som
+          </button>
+
+          <div class="aud-vol-row">
+            <button type="button" class="mini-btn" id="pl-audio-mute" title="Silenciar"></button>
+            <input type="range" id="pl-audio-vol" min="0" max="100" step="1" value="70" title="Volume da música" />
+            <span class="aud-vol-val" id="pl-audio-vol-val">70%</span>
+          </div>
+        </div>
+      </details>
     </aside>
 
         <!-- Palco do Tabuleiro -->
