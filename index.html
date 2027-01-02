@@ -55,11 +55,12 @@
             <span id="journal-count-badge" class="inv-badge">0</span>
           </button>
         </div>
-        <button id="btn-player-character" class="btn btn-primary btn-sm" title="Criar ou abrir seu Personagem">
+          <button id="btn-player-character" class="btn btn-primary btn-sm" title="Criar ou abrir seu Personagem">
           <svg class="ui-svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
           <span id="player-char-btn-label">Criar Personagem</span>
         </button>
       </div>
+    </div>
 
     <!-- ZONA 3: Arquivo da Campanha (.json) & Sistema (Tema) -->
     <div class="topbar-right">
@@ -86,233 +87,301 @@
   <!-- Área Principal -->
   <main class="workspace">
     <!-- Painel Lateral (Apenas Mestre) -->
-    <aside id="sidebar" class="sidebar glass gm-only">
-    <!-- Seção: PINs do Mapa Atual -->
-      <section class="panel-section">
-        <div class="section-header">
-          <h2>PINs deste Mapa</h2>
-        </div>
-        <div class="pin-add-grid">
-          <button id="btn-add-pin-local" class="btn btn-primary btn-sm">+ Pin Local</button>
-          <button id="btn-add-pin-npc" class="btn btn-primary btn-sm">+ NPC / Inimigo</button>
-          <button id="btn-add-pin-doc" class="btn btn-primary btn-sm">+ Documento</button>
-          <button id="btn-add-pin-player" class="btn btn-primary btn-sm">+ Jogador</button>
-        </div>
-        <p id="pin-place-hint" class="place-hint hidden">
-          Clique ou toque no mapa onde deseja posicionar o Pin.
-        </p>
-        <div id="pin-list" class="scene-list"></div>
-      </section>
+        <aside id="sidebar" class="sidebar glass gm-only">
 
-      <!-- Seção: Fundo do Mapa -->
-      <section class="panel-section">
-        <h2>Mapa Atual e Dimensões</h2>
-        <label class="field">
-          <span>Nome deste Mapa</span>
-          <input type="text" id="input-map-name" class="text-input" />
-        </label>
-        <div class="btn-row">
-          <button id="btn-upload-map" class="btn btn-primary">Subir Mapa (WebP)</button>
-          <button id="btn-clear-map" class="btn btn-danger-ghost" title="Remover imagem">Limpar</button>
-          <input type="file" id="input-upload-map" accept="image/*" hidden />
-        </div>
-        <p id="map-media-info" class="hint-text">Sem imagem carregada (usando fundo chapado).</p>
-
-        <div class="field-grid-2">
-          <label class="field">
-            <span>Largura (px)</span>
-            <input type="number" id="input-map-width" min="400" max="8000" step="50" />
-          </label>
-          <label class="field">
-            <span>Altura (px)</span>
-            <input type="number" id="input-map-height" min="400" max="8000" step="50" />
-          </label>
-        </div>
-
-        <label class="field field-inline">
-          <span>Cor do fundo</span>
-          <input type="color" id="input-map-bg" />
-        </label>
-      </section>
-
-      <!-- Seção: Configuração do Grid -->
-      <section class="panel-section">
-        <h2>Motor de Grid</h2>
-
-        <label class="field">
-          <span>Tipo de Malha</span>
-          <select id="select-grid-type">
-            <option value="none">Sem Grid</option>
-            <option value="square-flat">Quadrado Chapado (2D)</option>
-            <option value="square-iso">Quadrado Isométrico (2:1)</option>
-            <option value="hex-flat">Hexágono Chapado (2D)</option>
-            <option value="hex-iso">Hexágono Isométrico (2:1)</option>
-          </select>
-        </label>
-
-        <label class="field">
-          <div class="field-label-row">
-            <span>Tamanho da célula</span>
-            <strong id="val-grid-size">70 px</strong>
-          </div>
-          <div class="range-row">
-            <button type="button" class="step-btn" data-step-target="input-grid-size" data-step="-1">−</button>
-            <input type="range" id="input-grid-size" min="24" max="220" step="1" />
-            <button type="button" class="step-btn" data-step-target="input-grid-size" data-step="1">+</button>
-          </div>
-        </label>
-
-        <label class="field">
-          <div class="field-label-row">
-            <span>Deslocamento X</span>
-            <strong id="val-grid-ox">0 px</strong>
-          </div>
-          <div class="range-row">
-            <button type="button" class="step-btn" data-step-target="input-grid-ox" data-step="-1">−</button>
-            <input type="range" id="input-grid-ox" min="-200" max="200" step="1" />
-            <button type="button" class="step-btn" data-step-target="input-grid-ox" data-step="1">+</button>
-          </div>
-        </label>
-
-        <label class="field">
-          <div class="field-label-row">
-            <span>Deslocamento Y</span>
-            <strong id="val-grid-oy">0 px</strong>
-          </div>
-          <div class="range-row">
-            <button type="button" class="step-btn" data-step-target="input-grid-oy" data-step="-1">−</button>
-            <input type="range" id="input-grid-oy" min="-200" max="200" step="1" />
-            <button type="button" class="step-btn" data-step-target="input-grid-oy" data-step="1">+</button>
-          </div>
-        </label>
-
-        <div class="field-grid-2">
-          <label class="field">
-            <span>Cor da linha</span>
-            <input type="color" id="input-grid-color" />
-          </label>
-          <label class="field">
-            <div class="field-label-row">
-              <span>Opacidade</span>
-              <strong id="val-grid-opacity">40%</strong>
+      <!-- SUBCARD 1: PINS (Criar Pins + Pins Deste Mapa) -->
+      <details class="gm-subcard" id="gm-subcard-pins" open>
+        <summary class="gm-subcard-head">
+          <span class="gm-subcard-title"><span class="gm-subcard-bar"></span>Pins</span>
+          <span class="gm-subcard-meta">
+            <span class="gm-count-pill" id="gm-pins-total-badge">0</span>
+            <span class="gm-chev">▾</span>
+          </span>
+        </summary>
+        <div class="gm-subcard-body">
+          <!-- Menu 1: Criar Pins -->
+          <details class="gm-acc" id="gm-acc-create-pins" open>
+            <summary class="gm-acc-head">
+              <span>Criar Pins</span>
+              <span class="gm-chev">▾</span>
+            </summary>
+            <div class="gm-acc-body">
+              <div class="pin-add-grid">
+                <button id="btn-add-pin-local" class="btn btn-primary btn-sm">+ Local</button>
+                <button id="btn-add-pin-npc" class="btn btn-primary btn-sm">+ NPC</button>
+                <button id="btn-add-pin-doc" class="btn btn-primary btn-sm">+ Doc</button>
+                <button id="btn-add-pin-player" class="btn btn-primary btn-sm">+ Jogador</button>
+              </div>
+              <p id="pin-place-hint" class="place-hint hidden">
+                Clique ou toque no mapa para posicionar o Pin.
+              </p>
             </div>
-            <input type="range" id="input-grid-opacity" min="0.05" max="1" step="0.05" />
+          </details>
+
+          <!-- Menu 2: Pins Deste Mapa -->
+          <details class="gm-acc" id="gm-acc-map-pins" open>
+            <summary class="gm-acc-head">
+              <span>Pins Deste Mapa</span>
+              <span class="gm-subcard-meta">
+                <span class="gm-count-pill" id="gm-pins-count">0</span>
+                <span class="gm-chev">▾</span>
+              </span>
+            </summary>
+            <div class="gm-acc-body">
+              <div class="gm-pin-search-wrap hidden" id="gm-pin-search-wrap">
+                <input type="text" id="gm-pin-search" class="text-input gm-pin-search" placeholder="Filtrar pin pelo nome..." autocomplete="off" />
+              </div>
+              <div id="pin-list" class="scene-list"></div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <!-- SUBCARD 2: CATÁLOGOS (Itens 5e | Pins | Magias) -->
+      <details class="gm-subcard" id="gm-subcard-catalogs">
+        <summary class="gm-subcard-head">
+          <span class="gm-subcard-title"><span class="gm-subcard-bar"></span>Catálogos</span>
+          <span class="gm-subcard-meta">
+            <span class="gm-chev">▾</span>
+          </span>
+        </summary>
+        <div class="gm-subcard-body">
+          <div class="gm-subtabs" data-tab-group="catalogs" role="tablist">
+            <button type="button" class="gm-subtab active" data-subtab="items">Itens</button>
+            <button type="button" class="gm-subtab" data-subtab="pins">Pins</button>
+            <button type="button" class="gm-subtab" data-subtab="spells">Magias</button>
+          </div>
+
+          <!-- Aba Itens D&D 5e -->
+          <div class="gm-subpane" id="sidebar-catalog-section" data-subpane-group="catalogs" data-subpane="items">
+            <div class="pin-add-grid">
+              <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="weapon">Armas</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="armor">Armaduras</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="wearable">Vestuário</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="gear">Aventura</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm gm-full-btn" data-catalog-tab="custom">
+              + Itens Criados (<span id="sidebar-custom-cat-count">0</span>)
+            </button>
+          </div>
+
+          <!-- Aba Catálogo de Pins -->
+          <div class="gm-subpane hidden" id="sidebar-pin-catalog-section" data-subpane-group="catalogs" data-subpane="pins">
+            <button type="button" class="btn btn-primary btn-sm gm-full-btn" id="btn-open-pin-catalog">
+              Abrir Catálogo (<span id="sidebar-pin-cat-count">0</span>)
+            </button>
+            <div class="pin-add-grid">
+              <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="local">Locais</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="npc">NPCs</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="document">Docs</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="player">Jogadores</button>
+            </div>
+            <div class="pcat-side-albums-head">
+              <span>Álbuns</span>
+              <button type="button" class="mini-btn" id="btn-side-new-pin-album" title="Criar novo álbum">+</button>
+            </div>
+            <div id="sidebar-pin-albums-list" class="pcat-side-albums-list"></div>
+          </div>
+
+          <!-- Aba Catálogo de Magias 5e -->
+          <div class="gm-subpane hidden" id="sidebar-spells-section" data-subpane-group="catalogs" data-subpane="spells">
+            <button type="button" class="btn btn-primary btn-sm gm-full-btn" id="btn-open-spell-catalog">
+              Abrir Magias (<span id="sidebar-spells-total-count">361</span>)
+            </button>
+            <div class="pin-add-grid">
+              <button type="button" class="btn btn-secondary btn-sm" data-spell-range="0">Truques</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-spell-range="1-3">1º – 3º</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-spell-range="4-6">4º – 6º</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-spell-range="7-9">7º – 9º</button>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm gm-full-btn" id="btn-open-custom-spells">
+              + Magias Criadas (<span id="sidebar-custom-spells-count">0</span>)
+            </button>
+          </div>
+        </div>
+      </details>
+
+      <!-- SUBCARD 3: GRID & ILUMINAÇÃO -->
+      <details class="gm-subcard" id="gm-subcard-engine">
+        <summary class="gm-subcard-head">
+          <span class="gm-subcard-title"><span class="gm-subcard-bar"></span>Grid &amp; Luz</span>
+          <span class="gm-subcard-meta">
+            <span class="gm-count-pill" id="gm-light-live-badge">Normal</span>
+            <span class="gm-chev">▾</span>
+          </span>
+        </summary>
+        <div class="gm-subcard-body">
+          <div class="gm-subtabs" data-tab-group="engine" role="tablist">
+            <button type="button" class="gm-subtab active" data-subtab="grid">Grid</button>
+            <button type="button" class="gm-subtab" data-subtab="lighting">Iluminação</button>
+          </div>
+
+          <!-- Aba Motor de Grid -->
+          <div class="gm-subpane" data-subpane-group="engine" data-subpane="grid">
+            <label class="field">
+              <span>Tipo de Malha</span>
+              <select id="select-grid-type">
+                <option value="none">Sem Grid</option>
+                <option value="square-flat">Quadrado (2D)</option>
+                <option value="square-iso">Quadrado Iso (2:1)</option>
+                <option value="hex-flat">Hexágono (2D)</option>
+                <option value="hex-iso">Hexágono Iso (2:1)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <div class="field-label-row">
+                <span>Célula</span>
+                <strong id="val-grid-size">70 px</strong>
+              </div>
+              <div class="range-row">
+                <button type="button" class="step-btn" data-step-target="input-grid-size" data-step="-1">−</button>
+                <input type="range" id="input-grid-size" min="24" max="220" step="1" />
+                <button type="button" class="step-btn" data-step-target="input-grid-size" data-step="1">+</button>
+              </div>
+            </label>
+
+            <label class="field">
+              <div class="field-label-row">
+                <span>Offset X</span>
+                <strong id="val-grid-ox">0 px</strong>
+              </div>
+              <div class="range-row">
+                <button type="button" class="step-btn" data-step-target="input-grid-ox" data-step="-1">−</button>
+                <input type="range" id="input-grid-ox" min="-200" max="200" step="1" />
+                <button type="button" class="step-btn" data-step-target="input-grid-ox" data-step="1">+</button>
+              </div>
+            </label>
+
+            <label class="field">
+              <div class="field-label-row">
+                <span>Offset Y</span>
+                <strong id="val-grid-oy">0 px</strong>
+              </div>
+              <div class="range-row">
+                <button type="button" class="step-btn" data-step-target="input-grid-oy" data-step="-1">−</button>
+                <input type="range" id="input-grid-oy" min="-200" max="200" step="1" />
+                <button type="button" class="step-btn" data-step-target="input-grid-oy" data-step="1">+</button>
+              </div>
+            </label>
+
+            <div class="field-grid-2">
+              <label class="field">
+                <span>Cor</span>
+                <input type="color" id="input-grid-color" />
+              </label>
+              <label class="field">
+                <div class="field-label-row">
+                  <span>Opac.</span>
+                  <strong id="val-grid-opacity">40%</strong>
+                </div>
+                <input type="range" id="input-grid-opacity" min="0.05" max="1" step="0.05" />
+              </label>
+            </div>
+
+            <label class="checkbox-row">
+              <input type="checkbox" id="check-grid-hover" />
+              <span>Destacar célula no cursor</span>
+            </label>
+          </div>
+
+          <!-- Aba Motor de Iluminação -->
+          <div class="gm-subpane hidden" id="sidebar-lighting-section" data-subpane-group="engine" data-subpane="lighting">
+            <div class="field">
+              <span>Escuridão</span>
+              <div class="light-seg-row light-seg-3">
+                <button type="button" class="light-seg-btn active" data-light-mode="normal">Normal</button>
+                <button type="button" class="light-seg-btn" data-light-mode="dark">Escuro</button>
+                <button type="button" class="light-seg-btn" data-light-mode="pitch">Breu</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <span>Alcance</span>
+              <div class="light-seg-row light-seg-2">
+                <button type="button" class="light-seg-btn active" data-light-scope="full">Total</button>
+                <button type="button" class="light-seg-btn" data-light-scope="partial">Parcial</button>
+              </div>
+            </div>
+
+            <div id="light-partial-controls" class="light-partial-box hidden">
+              <div class="btn-row">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-light-draw-rect" style="flex:1;justify-content:center;">+ Retâng.</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-light-draw-poly" style="flex:1;justify-content:center;">+ Políg.</button>
+              </div>
+              <div id="light-zones-list" class="light-zones-list"></div>
+              <button type="button" class="btn btn-danger-ghost btn-sm hidden gm-full-btn" id="btn-light-clear-zones">Limpar Áreas</button>
+            </div>
+
+            <details class="light-walls-submenu" id="light-walls-submenu">
+              <summary>
+                <span>Paredes &amp; Portas</span>
+                <span class="mini-badge" id="light-walls-count">0</span>
+              </summary>
+              <div class="light-walls-body">
+                <div class="light-wall-tools">
+                  <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="wall" title="Desenhar paredes contínuas">+ Parede</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="door" title="Cortar porta em parede ou arrastar">+ Porta</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="window" title="Cortar janela em parede ou arrastar">+ Janela</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="erase" title="Apagar parede, porta ou janela">Apagar</button>
+                </div>
+                <label class="checkbox-row" title="Puxa o cursor para a ponta mais próxima, evitando frestas de luz">
+                  <input type="checkbox" id="chk-wall-snap" checked />
+                  <span>Imã nas pontas</span>
+                </label>
+                <label class="checkbox-row" title="Impede jogadores de atravessar paredes, portas e janelas fechadas">
+                  <input type="checkbox" id="chk-wall-block-move" checked />
+                  <span>Bloquear passagem</span>
+                </label>
+                <button type="button" class="btn btn-danger-ghost btn-sm hidden gm-full-btn" id="btn-light-clear-walls">Limpar Paredes</button>
+              </div>
+            </details>
+
+            <label class="checkbox-row" title="Mostra o mapa exatamente com a escuridão vista pelos jogadores">
+              <input type="checkbox" id="chk-light-gm-preview" />
+              <span>Prévia visão jogador</span>
+            </label>
+            <p class="hint-text" id="light-active-sources-hint" style="margin:0;"></p>
+          </div>
+        </div>
+      </details>
+
+      <!-- SUBCARD 4: MAPA ATUAL E DIMENSÕES (recolhido por padrão) -->
+      <details class="gm-subcard" id="gm-subcard-map">
+        <summary class="gm-subcard-head">
+          <span class="gm-subcard-title"><span class="gm-subcard-bar"></span>Mapa Atual</span>
+          <span class="gm-subcard-meta">
+            <span class="gm-chev">▾</span>
+          </span>
+        </summary>
+        <div class="gm-subcard-body">
+          <label class="field">
+            <span>Nome do Mapa</span>
+            <input type="text" id="input-map-name" class="text-input" />
           </label>
-        </div>
-
-                <label class="checkbox-row">
-          <input type="checkbox" id="check-grid-hover" />
-          <span>Destacar célula no cursor / toque (teste de snap)</span>
-        </label>
-      </section>
-
-      <!-- Seção: Catálogo de Armas e Itens (D&D 5e) -->
-      <section class="panel-section" id="sidebar-catalog-section">
-        <h2>Catálogo D&amp;D 5e</h2>
-        <p class="hint-text">Consulte itens oficiais, envie para mochilas, adicione imagens (.png) ou crie itens exclusivos.</p>
-        <div class="pin-add-grid">
-          <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="weapon">Armas</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="armor">Armaduras</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="wearable">Vestuário</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-catalog-tab="gear">Aventura &amp; Kits</button>
-        </div>
-                <button type="button" class="btn btn-primary btn-sm" data-catalog-tab="custom" style="width:100%;justify-content:center;margin-top:6px;">
-          + Itens Criados (<span id="sidebar-custom-cat-count">0</span>)
-        </button>
-      </section>
-
-      <!-- Seção: Catálogo de Pins (Moldes & Álbuns do Mestre) -->
-      <section class="panel-section" id="sidebar-pin-catalog-section">
-        <h2>Catálogo de Pins</h2>
-        <button type="button" class="btn btn-primary btn-sm" id="btn-open-pin-catalog" style="width:100%;justify-content:center;">
-          Abrir Catálogo (<span id="sidebar-pin-cat-count">0</span>)
-        </button>
-        <div class="pin-add-grid">
-          <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="local">Locais</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="npc">NPCs</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="document">Docs</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-pin-cat-filter="player">Jogadores</button>
-        </div>
-        <div class="pcat-side-albums-head">
-          <span>Álbuns</span>
-          <button type="button" class="mini-btn" id="btn-side-new-pin-album" title="Criar novo álbum">+</button>
-        </div>
-                <div id="sidebar-pin-albums-list" class="pcat-side-albums-list"></div>
-      </section>
-
-      <!-- Seção: Iluminação & Escuro (Normal / Escuro Total / Breu) -->
-      <section class="panel-section" id="sidebar-lighting-section">
-        <h2>Iluminação &amp; Escuro</h2>
-        <div class="field">
-          <span>Nível de Escuridão</span>
-          <div class="light-seg-row light-seg-3">
-            <button type="button" class="light-seg-btn active" data-light-mode="normal">Normal</button>
-            <button type="button" class="light-seg-btn" data-light-mode="dark">Escuro Total</button>
-            <button type="button" class="light-seg-btn" data-light-mode="pitch">Breu</button>
-          </div>
-        </div>
-        <div class="field">
-          <span>Alcance no Mapa</span>
-          <div class="light-seg-row light-seg-2">
-            <button type="button" class="light-seg-btn active" data-light-scope="full">Mapa Total</button>
-            <button type="button" class="light-seg-btn" data-light-scope="partial">Mapa Parcial</button>
-          </div>
-        </div>
-        <div id="light-partial-controls" class="light-partial-box hidden">
           <div class="btn-row">
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-light-draw-rect" style="flex:1;justify-content:center;">+ Retângulo</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-light-draw-poly" style="flex:1;justify-content:center;">+ Polígono</button>
+            <button id="btn-upload-map" class="btn btn-primary btn-sm">Subir Mapa</button>
+            <button id="btn-clear-map" class="btn btn-danger-ghost btn-sm" title="Remover imagem">Limpar</button>
+            <input type="file" id="input-upload-map" accept="image/*" hidden />
           </div>
-          <div id="light-zones-list" class="light-zones-list"></div>
-          <button type="button" class="btn btn-danger-ghost btn-sm hidden" id="btn-light-clear-zones" style="width:100%;justify-content:center;">Limpar Áreas</button>
-        </div>
-                <details class="light-walls-submenu" id="light-walls-submenu">
-          <summary>
-            <span>Paredes, Portas &amp; Janelas</span>
-            <span class="mini-badge" id="light-walls-count">0</span>
-          </summary>
-          <div class="light-walls-body">
-            <div class="light-wall-tools">
-              <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="wall" title="Desenhar paredes contínuas">+ Parede</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="door" title="Clique em uma parede para cortar ou arraste">+ Porta</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="window" title="Clique em uma parede para cortar ou arraste">+ Janela</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-wall-tool="erase" title="Clique em uma parede, porta ou janela para apagar">Apagar</button>
-            </div>
-            <label class="checkbox-row" title="Puxa o cursor para a ponta da parede mais próxima, evitando frestas de luz">
-              <input type="checkbox" id="chk-wall-snap" checked />
-              <span>Imã nas pontas</span>
+          <p id="map-media-info" class="hint-text" style="margin:0;">Sem imagem (fundo chapado).</p>
+          <div class="field-grid-2">
+            <label class="field">
+              <span>Largura</span>
+              <input type="number" id="input-map-width" min="400" max="8000" step="50" />
             </label>
-            <label class="checkbox-row" title="Impede jogadores de atravessar paredes, portas fechadas e janelas fechadas">
-              <input type="checkbox" id="chk-wall-block-move" checked />
-              <span>Bloquear passagem de jogadores</span>
+            <label class="field">
+              <span>Altura</span>
+              <input type="number" id="input-map-height" min="400" max="8000" step="50" />
             </label>
-            <button type="button" class="btn btn-danger-ghost btn-sm hidden" id="btn-light-clear-walls" style="width:100%;justify-content:center;">Limpar Paredes</button>
           </div>
-        </details>
-
-        <label class="checkbox-row" title="Mostra o mapa exatamente com a escuridão vista pelos jogadores (selecione um personagem para testar a Visão no Escuro dele)">
-          <input type="checkbox" id="chk-light-gm-preview" />
-          <span>Pré-visualizar visão do jogador</span>
-        </label>
-        <p class="hint-text" id="light-active-sources-hint" style="margin:0;"></p>
-      </section>
-
-      <!-- Seção: Catálogo de Magias D&D 5e (2014) -->
-      <section class="panel-section" id="sidebar-spells-section">
-        <h2>Catálogo de Magias</h2>
-        <button type="button" class="btn btn-primary btn-sm" id="btn-open-spell-catalog" style="width:100%;justify-content:center;">
-          Abrir Magias (<span id="sidebar-spells-total-count">361</span>)
-        </button>
-        <div class="pin-add-grid">
-          <button type="button" class="btn btn-secondary btn-sm" data-spell-range="0">Truques</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-spell-range="1-3">1º – 3º</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-spell-range="4-6">4º – 6º</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-spell-range="7-9">7º – 9º</button>
+          <label class="field field-inline">
+            <span>Cor do fundo</span>
+            <input type="color" id="input-map-bg" />
+          </label>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-open-custom-spells" style="width:100%;justify-content:center;margin-top:4px;">
-          + Magias Criadas (<span id="sidebar-custom-spells-count">0</span>)
-        </button>
-      </section>
+      </details>
+
     </aside>
 
         <!-- Palco do Tabuleiro -->
@@ -406,6 +475,86 @@
       const details = checks.filter(Boolean).join('\n');
       showVttError((err?.message || String(err)) + (details ? '\n\nDiagnóstico:\n' + details : ''));
     });
+  </script>
+  <script>
+    (function initGmSidebarSubcards() {
+      const sb = document.getElementById('sidebar');
+      if (!sb) return;
+
+      // 1. Abas internas dos subcards (Catálogos e Grid & Luz)
+      sb.querySelectorAll('.gm-subtabs').forEach((bar) => {
+        const group = bar.dataset.tabGroup;
+        bar.querySelectorAll('.gm-subtab').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const target = btn.dataset.subtab;
+            bar.querySelectorAll('.gm-subtab').forEach((b) => b.classList.toggle('active', b === btn));
+            sb.querySelectorAll('[data-subpane-group="' + group + '"]').forEach((pane) => {
+              pane.classList.toggle('hidden', pane.dataset.subpane !== target);
+            });
+          });
+        });
+      });
+
+      // 2. Contador ao vivo e busca rápida em "Pins Deste Mapa"
+      const pinList = document.getElementById('pin-list');
+      const pinSearchWrap = document.getElementById('gm-pin-search-wrap');
+      const pinSearch = document.getElementById('gm-pin-search');
+      const countInner = document.getElementById('gm-pins-count');
+      const countTop = document.getElementById('gm-pins-total-badge');
+
+      const applyPinFilter = () => {
+        if (!pinList) return;
+        const items = Array.from(pinList.querySelectorAll('.scene-item'));
+        const total = items.length;
+        if (countInner) countInner.textContent = String(total);
+        if (countTop) countTop.textContent = String(total);
+        if (pinSearchWrap) pinSearchWrap.classList.toggle('hidden', total < 4 && !(pinSearch && pinSearch.value));
+
+        const q = (pinSearch?.value || '').trim().toLowerCase();
+        items.forEach((el) => {
+          if (!q) {
+            el.style.display = '';
+          } else {
+            const txt = (el.textContent || '').toLowerCase();
+            el.style.display = txt.includes(q) ? '' : 'none';
+          }
+        });
+      };
+
+      if (pinSearch) pinSearch.addEventListener('input', applyPinFilter);
+      if (pinList) {
+        new MutationObserver(applyPinFilter).observe(pinList, { childList: true });
+        applyPinFilter();
+      }
+
+      // 3. Garante que "Criar Pins" abra se o aviso de posicionamento ativar
+      const placeHint = document.getElementById('pin-place-hint');
+      const createAcc = document.getElementById('gm-acc-create-pins');
+      if (placeHint && createAcc) {
+        new MutationObserver(() => {
+          if (!placeHint.classList.contains('hidden')) {
+            createAcc.open = true;
+          }
+        }).observe(placeHint, { attributes: true, attributeFilter: ['class'] });
+      }
+
+      // 4. Indicador ao vivo de iluminação no cabeçalho de "Grid & Luz"
+      const lightSec = document.getElementById('sidebar-lighting-section');
+      const lightBadge = document.getElementById('gm-light-live-badge');
+      const syncLightBadge = () => {
+        if (!lightSec || !lightBadge) return;
+        const activeBtn = lightSec.querySelector('[data-light-mode].active');
+        const mode = activeBtn?.dataset.lightMode || 'normal';
+        lightBadge.textContent = mode === 'pitch' ? 'Breu' : mode === 'dark' ? 'Escuro' : 'Normal';
+        lightBadge.classList.toggle('is-dark-active', mode !== 'normal');
+      };
+      if (lightSec && lightBadge) {
+        lightSec.querySelectorAll('[data-light-mode]').forEach((b) => {
+          new MutationObserver(syncLightBadge).observe(b, { attributes: true, attributeFilter: ['class'] });
+        });
+        syncLightBadge();
+      }
+    })();
   </script>
 </body>
 </html>
