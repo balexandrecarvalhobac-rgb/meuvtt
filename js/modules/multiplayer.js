@@ -16,6 +16,7 @@ import {
   canPinBeHidden,
   updatePin,
   addPinTurnMovement,
+  resetPinTurnMovement,
   normalizeSceneLighting,
   updateDroppedLight,
   removeDroppedLight
@@ -1048,10 +1049,21 @@ async function handleGuestIncoming(msg) {
     return;
   }
 
-  if (msg.type === 'TURN_MOVE' && msg.sceneId && msg.pinId) {
+    if (msg.type === 'TURN_MOVE' && msg.sceneId && msg.pinId) {
     net.isApplyingRemote = true;
     try {
       addPinTurnMovement(msg.sceneId, msg.pinId, msg.meters);
+    } finally {
+      net.isApplyingRemote = false;
+    }
+    window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
+    return;
+  }
+
+  if (msg.type === 'TURN_MOVE_RESET' && msg.pinId) {
+    net.isApplyingRemote = true;
+    try {
+      resetPinTurnMovement(msg.pinId);
     } finally {
       net.isApplyingRemote = false;
     }
@@ -1740,15 +1752,35 @@ export function initMultiplayer(board) {
     }
   });
 
-    window.addEventListener('vtt:turn-move-added', (ev) => {
-    if (net.status !== 'online' || net.mode !== 'guest') return;
+      window.addEventListener('vtt:turn-move-added', (ev) => {
+    if (net.status !== 'online') return;
     const d = ev.detail || {};
     if (!d.sceneId || !d.pinId || !(d.meters > 0)) return;
-    safeSend(net.hostConn, {
+    const packet = {
       type: 'TURN_MOVE',
       sceneId: d.sceneId,
       pinId: d.pinId,
       meters: d.meters
+    };
+    if (net.mode === 'guest') {
+      safeSend(net.hostConn, packet);
+    } else if (net.mode === 'host') {
+      const sc = getSceneById(d.sceneId);
+      const pin = sc?.pins?.find((p) => p.id === d.pinId);
+      if (pin && !(canPinBeHidden(pin) && pin.hidden)) {
+        broadcastFromHost(packet);
+      }
+    }
+  });
+
+  window.addEventListener('vtt:turn-move-reset', (ev) => {
+    if (net.status !== 'online' || net.mode !== 'host') return;
+    const d = ev.detail || {};
+    if (!d.pinId) return;
+    broadcastFromHost({
+      type: 'TURN_MOVE_RESET',
+      sceneId: d.sceneId || null,
+      pinId: d.pinId
     });
   });
 
