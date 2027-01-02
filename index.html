@@ -202,6 +202,55 @@
         </div>
       </details>
 
+            <!-- SUBCARD 2.5: ÁUDIO & LEITOR DE MP3 -->
+      <details class="gm-subcard" id="gm-subcard-audio">
+        <summary class="gm-subcard-head">
+          <span class="gm-subcard-title"><span class="gm-subcard-bar"></span>Áudio &amp; MP3</span>
+          <span class="gm-subcard-meta">
+            <span class="gm-count-pill" id="gm-audio-live-badge">Off</span>
+            <span class="gm-chev">▾</span>
+          </span>
+        </summary>
+        <div class="gm-subcard-body" id="sidebar-audio-player">
+          <div class="aud-now-box">
+            <strong class="aud-now-title" id="gm-audio-now-title">Nenhuma faixa tocando</strong>
+            <span class="aud-now-cat" id="gm-audio-now-cat">MP3</span>
+          </div>
+
+          <div class="aud-seek-wrap">
+            <input type="range" id="gm-audio-seek" class="aud-seek-range" min="0" max="1000" value="0" disabled />
+            <div class="aud-time-row">
+              <span id="gm-audio-cur-time">0:00</span>
+              <span id="gm-audio-dur-time">0:00</span>
+            </div>
+          </div>
+
+          <div class="aud-ctrl-row">
+            <button type="button" class="mini-btn" id="gm-audio-prev" title="Faixa anterior"></button>
+            <button type="button" class="mini-btn aud-play-primary" id="gm-audio-play" title="Reproduzir / Pausar"></button>
+            <button type="button" class="mini-btn" id="gm-audio-stop" title="Parar"></button>
+            <button type="button" class="mini-btn" id="gm-audio-next" title="Próxima faixa"></button>
+            <button type="button" class="mini-btn" id="gm-audio-loop" title="Repetir faixa (Loop)"></button>
+          </div>
+
+          <div class="aud-vol-row">
+            <button type="button" class="mini-btn" id="gm-audio-mute" title="Silenciar"></button>
+            <input type="range" id="gm-audio-vol" min="0" max="100" step="1" value="70" />
+            <span class="aud-vol-val" id="gm-audio-vol-val">70%</span>
+          </div>
+
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary btn-sm" id="gm-audio-open-catalog" style="flex:1;justify-content:center;">
+              Catálogo (<span id="gm-audio-cat-count">0</span>)
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="gm-audio-upload-btn" title="Importar arquivos MP3">+ MP3</button>
+            <input type="file" id="gm-audio-file-input" accept=".mp3,audio/mpeg,audio/*" multiple hidden />
+          </div>
+
+          <div id="gm-audio-quick-list" class="aud-quick-list"></div>
+        </div>
+      </details>
+
       <!-- SUBCARD 3: GRID & ILUMINAÇÃO -->
       <details class="gm-subcard" id="gm-subcard-engine">
         <summary class="gm-subcard-head">
