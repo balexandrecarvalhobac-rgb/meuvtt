@@ -368,7 +368,7 @@ function strokeSegments(ctx, segs, strokeColor, glowColor, lineW, dash) {
     ctx.lineTo(b.x, b.y);
   });
   ctx.strokeStyle = glowColor;
-  ctx.lineWidth = lineW * 2.2;
+  ctx.lineWidth = lineW * 1.5;
   ctx.stroke();
 
   ctx.beginPath();
@@ -396,36 +396,36 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
 
   const { points, speedInfo, geom, alpha } = data;
   const safeZoom = Math.max(0.25, Number(zoom) || 1);
-  const lineW = Math.max(3, Math.min(7, 4.4 / safeZoom));
-  const dash = [Math.max(7, 10 / safeZoom), Math.max(5, 7 / safeZoom)];
+    const lineW = Math.max(1.3, Math.min(3, 1.9 / safeZoom));
+  const dash = [Math.max(5, 7 / safeZoom), Math.max(4, 6 / safeZoom)];
   const startPt = points[0];
 
   // Cor do ponto de origem reflete a faixa em que este movimento já começa (Azul, Laranja ou Vermelho)
   const startsRed = geom.priorMeters >= geom.dashLimit - 0.01;
   const startsOrange = !startsRed && geom.priorMeters >= speedInfo.effective - 0.01;
   const originFill = startsRed
-    ? 'rgba(239, 68, 68, 0.24)'
+    ? 'rgba(239, 68, 68, 0.16)'
     : startsOrange
-    ? 'rgba(245, 158, 11, 0.24)'
-    : 'rgba(56, 189, 248, 0.22)';
+    ? 'rgba(245, 158, 11, 0.16)'
+    : 'rgba(56, 189, 248, 0.15)';
   const originStroke = startsRed ? '#ef4444' : startsOrange ? '#f59e0b' : '#38bdf8';
   const originCore = startsRed ? '#fecaca' : startsOrange ? '#fef3c7' : '#e0f2fe';
 
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  // 1. Círculo de origem
-  const originR = Math.max(7, Math.min(16, geom.cell * 0.17));
+  // 1. Círculo de origem (discreto)
+  const originR = Math.max(4.5, Math.min(9.5, geom.cell * 0.11));
   ctx.beginPath();
   ctx.arc(startPt.x, startPt.y, originR, 0, Math.PI * 2);
   ctx.fillStyle = originFill;
   ctx.fill();
-  ctx.lineWidth = Math.max(1.6, 2.2 / safeZoom);
+  ctx.lineWidth = Math.max(1, 1.3 / safeZoom);
   ctx.strokeStyle = originStroke;
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(startPt.x, startPt.y, Math.max(2.5, originR * 0.34), 0, Math.PI * 2);
+  ctx.arc(startPt.x, startPt.y, Math.max(1.6, originR * 0.3), 0, Math.PI * 2);
   ctx.fillStyle = originCore;
   ctx.fill();
 
@@ -434,7 +434,7 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
     ctx,
     geom.blueSegs,
     '#38bdf8',
-    'rgba(37, 99, 235, 0.36)',
+    'rgba(37, 99, 235, 0.18)',
     lineW,
     dash
   );
@@ -444,7 +444,7 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
     ctx,
     geom.orangeSegs,
     '#f59e0b',
-    'rgba(245, 158, 11, 0.38)',
+    'rgba(245, 158, 11, 0.2)',
     lineW,
     dash
   );
@@ -454,19 +454,19 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
     ctx,
     geom.redSegs,
     '#ef4444',
-    'rgba(220, 38, 38, 0.44)',
+    'rgba(220, 38, 38, 0.22)',
     lineW,
     dash
   );
 
   // 5. Pontos de marcação a cada 1,5m (1 quadrado)
-  const tickR = Math.max(2.2, 3.2 / safeZoom);
+  const tickR = Math.max(1.4, 2 / safeZoom);
   geom.ticks.forEach((tk) => {
     ctx.beginPath();
     ctx.arc(tk.x, tk.y, tickR, 0, Math.PI * 2);
     ctx.fillStyle = tk.zone === 'red' ? '#fecaca' : tk.zone === 'orange' ? '#fef3c7' : '#e0f2fe';
     ctx.fill();
-    ctx.lineWidth = Math.max(1, 1.3 / safeZoom);
+    ctx.lineWidth = Math.max(0.8, 1 / safeZoom);
     ctx.strokeStyle = tk.zone === 'red' ? '#dc2626' : tk.zone === 'orange' ? '#d97706' : '#0284c7';
     ctx.stroke();
   });
@@ -474,17 +474,17 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
   // 6. Pontos de curva fixados com Espaço (se houver)
   for (let i = 1; i < points.length - 1; i++) {
     ctx.beginPath();
-    ctx.arc(points[i].x, points[i].y, Math.max(4, 5 / safeZoom), 0, Math.PI * 2);
+    ctx.arc(points[i].x, points[i].y, Math.max(2.6, 3.3 / safeZoom), 0, Math.PI * 2);
     ctx.fillStyle = '#f8fafc';
     ctx.fill();
-    ctx.lineWidth = Math.max(1.4, 2 / safeZoom);
+    ctx.lineWidth = Math.max(1, 1.3 / safeZoom);
     ctx.strokeStyle = originStroke;
     ctx.stroke();
   }
 
   const drawSplitMarker = (sp, dotColor, borderColor, textColor, label) => {
     if (!sp) return;
-    const splitR = Math.max(5.5, 7 / safeZoom);
+    const splitR = Math.max(3.8, 4.8 / safeZoom);
     ctx.beginPath();
     ctx.arc(sp.x, sp.y, splitR, 0, Math.PI * 2);
     ctx.fillStyle = dotColor;
