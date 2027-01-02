@@ -24,6 +24,29 @@ let startSnapshots = new Map(); // pinId -> { x, y }
 let activeTrail = null;         // { sceneId, pinId, points: [{x, y}], pinRef, priorMeters, inCombat }
 let fadeTrail = null;           // { sceneId, points, speedInfo, priorMeters, inCombat, endedAt, duration }
 let fadeRafId = null;
+const remoteTrails = new Map(); // pinId -> { sceneId, pinId, points, priorMeters, inCombat, updatedAt, endedAt, duration }
+let lastTrailEmitAt = 0;
+let remoteFadeRafId = null;
+
+function emitLocalTrail(trail, ended = false, force = false) {
+  if (!trail || !trail.pinRef) return;
+  const now = performance.now();
+  if (!ended && !force && now - lastTrailEmitAt < 55) return;
+  lastTrailEmitAt = now;
+  const pts = [...trail.points, { x: trail.pinRef.x, y: trail.pinRef.y }];
+  window.dispatchEvent(
+    new CustomEvent('vtt:movement-trail', {
+      detail: {
+        sceneId: trail.sceneId,
+        pinId: trail.pinId,
+        points: pts,
+        priorMeters: trail.priorMeters,
+        inCombat: trail.inCombat,
+        ended
+      }
+    })
+  );
+}
 
 function isMovableCharPin(pin) {
   return Boolean(pin && (pin.type === 'player' || pin.type === 'npc'));
@@ -250,6 +273,7 @@ function getRenderPayload(scene) {
     const speedInfo = getPinSpeedInfo(active.pinRef);
     const geom = computeTrailGeometry(pts, speedInfo.effective, scene, active.priorMeters);
     if (geom.dragMeters < 0.15) return null;
+    emitLocalTrail(active, false, false);
     return {
       points: pts,
       speedInfo,
@@ -287,6 +311,51 @@ function getRenderPayload(scene) {
   return null;
 }
 
+function getAllRenderPayloads(scene) {
+  const list = [];
+  const local = getRenderPayload(scene);
+  if (local) list.push(local);
+
+  if (scene && remoteTrails.size > 0) {
+    const now = performance.now();
+    for (const [pid, tr] of remoteTrails.entries()) {
+      if (tr.sceneId !== scene.id) continue;
+      if (local && activeTrail && activeTrail.pinId === pid) continue;
+
+      let alpha = 1;
+      if (tr.endedAt) {
+        const elapsed = now - tr.endedAt;
+        if (elapsed >= tr.duration) {
+          remoteTrails.delete(pid);
+          continue;
+        }
+        alpha = Math.max(0, 1 - elapsed / tr.duration);
+      }
+
+      const pin = (scene.pins || []).find((p) => p.id === pid) || null;
+      const speedInfo = getPinSpeedInfo(pin);
+      const pts =
+        !tr.endedAt && pin
+          ? [...tr.points.slice(0, -1), { x: pin.x, y: pin.y }]
+          : tr.points;
+      const geom = computeTrailGeometry(pts, speedInfo.effective, scene, tr.priorMeters);
+      if (geom.dragMeters < 0.15) continue;
+
+      list.push({
+        points: pts,
+        speedInfo,
+        geom,
+        alpha,
+        inCombat: tr.inCombat,
+        pin,
+        isRemote: true
+      });
+    }
+  }
+
+  return list;
+}
+
 function strokeSegments(ctx, segs, strokeColor, glowColor, lineW, dash) {
   if (!segs.length) return;
   ctx.save();
@@ -321,8 +390,9 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
   if (ctx?.getTransform) {
     lastWorldMatrix = ctx.getTransform();
   }
-  const data = getRenderPayload(scene);
-  if (!data) return;
+  const payloads = getAllRenderPayloads(scene);
+  if (!payloads.length) return;
+  for (const data of payloads) {
 
   const { points, speedInfo, geom, alpha } = data;
   const safeZoom = Math.max(0.25, Number(zoom) || 1);
@@ -444,14 +514,7 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
   };
 
   // 7. Marcadores visuais dos limites (Normal → Disparada e Disparada → Além)
-  drawSplitMarker(
-    geom.splitDashPoint,
-    '#f59e0b',
-    'rgba(245, 158, 11, 0.9)',
-    '#fde68a',
-    formatMeters(speedInfo.effective)
-  );
-  drawSplitMarker(
+    drawSplitMarker(
     geom.splitOverPoint,
     '#ef4444',
     'rgba(239, 68, 68, 0.9)',
@@ -460,15 +523,17 @@ export function drawPinMovementTrail(ctx, scene, zoom) {
   );
 
   ctx.restore();
+  }
 }
 
 /**
  * Desenha a etiqueta flutuante com a distância percorrida ACIMA dos tokens.
  */
 export function drawPinMovementBadge(ctx, scene, zoom) {
-  const data = getRenderPayload(scene);
-  if (!data) return;
+  const payloads = getAllRenderPayloads(scene);
+  if (!payloads.length) return;
 
+  for (const data of payloads) {
   const { points, speedInfo, geom, alpha, inCombat } = data;
   const safeZoom = Math.max(0.25, Number(zoom) || 1);
   const endPt = points[points.length - 1];
@@ -500,7 +565,10 @@ export function drawPinMovementBadge(ctx, scene, zoom) {
     mainText = formatMeters(geom.totalMeters) + ' / ' + formatMeters(speedInfo.effective);
   }
 
-  const subParts = [];
+    const subParts = [];
+  if (data.isRemote && data.pin?.name) {
+    subParts.push(data.pin.name);
+  }
   if (inCombat && geom.priorMeters > 0.05) {
     subParts.push('+' + formatMeters(geom.dragMeters) + ' agora');
   }
@@ -565,8 +633,8 @@ export function drawPinMovementBadge(ctx, scene, zoom) {
   ctx.fillText(subText, endPt.x, by + padY + fsMain + gap + fsSub / 2);
 
   ctx.restore();
+  }
 }
-
 function clientToWorld(canvas, clientX, clientY) {
   if (!canvas || !lastWorldMatrix) return null;
   const rect = canvas.getBoundingClientRect();
@@ -647,12 +715,40 @@ export function bindPinMovementRuler(canvas, requestRender) {
     { capture: true }
   );
 
+    const startRemoteFadeLoop = () => {
+    if (remoteFadeRafId) return;
+    const tick = () => {
+      const now = performance.now();
+      let needsMore = false;
+      for (const [pid, tr] of remoteTrails.entries()) {
+        if (!tr.endedAt && now - tr.updatedAt > 3000) {
+          tr.endedAt = now;
+        }
+        if (tr.endedAt) {
+          if (now - tr.endedAt >= tr.duration) {
+            remoteTrails.delete(pid);
+          } else {
+            needsMore = true;
+          }
+        }
+      }
+      if (typeof requestRender === 'function') requestRender();
+      if (needsMore) {
+        remoteFadeRafId = requestAnimationFrame(tick);
+      } else {
+        remoteFadeRafId = null;
+      }
+    };
+    remoteFadeRafId = requestAnimationFrame(tick);
+  };
+
   const finishDrag = () => {
     if (!pointerDown) return;
     pointerDown = false;
 
     const scene = getActiveScene();
     if (activeTrail && activeTrail.pinRef && scene && activeTrail.sceneId === scene.id) {
+      emitLocalTrail(activeTrail, true, true);
       const pts = [...activeTrail.points, { x: activeTrail.pinRef.x, y: activeTrail.pinRef.y }];
       const speedInfo = getPinSpeedInfo(activeTrail.pinRef);
       const geom = computeTrailGeometry(pts, speedInfo.effective, scene, activeTrail.priorMeters);
@@ -706,7 +802,37 @@ export function bindPinMovementRuler(canvas, requestRender) {
     const curY = activeTrail.pinRef.y;
     if (Math.hypot(curX - lastPt.x, curY - lastPt.y) >= 8) {
       activeTrail.points.push({ x: curX, y: curY });
+      emitLocalTrail(activeTrail, false, true);
       if (typeof requestRender === 'function') requestRender();
+    }
+  });
+
+  // Recebe rastros de deslocamento ao vivo de jogadores / Mestre pelo Multiplayer
+  window.addEventListener('vtt:remote-movement-trail', (ev) => {
+    const d = ev.detail || {};
+    if (!d.sceneId || !d.pinId || !Array.isArray(d.points) || d.points.length < 2) return;
+    const now = performance.now();
+    remoteTrails.set(d.pinId, {
+      sceneId: d.sceneId,
+      pinId: d.pinId,
+      points: d.points,
+      priorMeters: Number(d.priorMeters) || 0,
+      inCombat: Boolean(d.inCombat),
+      updatedAt: now,
+      endedAt: d.ended ? now : null,
+      duration: 900
+    });
+    if (typeof requestRender === 'function') requestRender();
+    if (d.ended) {
+      startRemoteFadeLoop();
+    } else {
+      setTimeout(() => {
+        const cur = remoteTrails.get(d.pinId);
+        if (cur && !cur.endedAt && performance.now() - cur.updatedAt >= 2800) {
+          cur.endedAt = performance.now();
+          startRemoteFadeLoop();
+        }
+      }, 3000);
     }
   });
 }
