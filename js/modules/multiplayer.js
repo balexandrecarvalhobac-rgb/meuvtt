@@ -2012,7 +2012,6 @@ export function initMultiplayer(board) {
 
   // Convites ?room= agora são preenchidos direto na Dashboard inicial
 }
-}
 
 const incomingAudioChunks = new Map();
 // FIM DO MULTIPLAYER.JS
