@@ -315,6 +315,12 @@ function getOrCreatePlayerPopupRoot() {
   return el;
 }
 
+export function acquireFloatingPopupRoot() {
+  if (activePlayerHubCleanup) activePlayerHubCleanup();
+  const root = getOrCreatePlayerPopupRoot();
+  root.classList.remove('minimized', 'is-standalone-sheet');
+  return root;
+}
 /**
  * Monta a Ficha Automática D&D 5e (2014) completa — idêntica para Jogadores e NPCs.
  * Todas as rolagens vão direto para o Chat & Dados 3D com rastreamento estrito de regras.
@@ -2103,7 +2109,7 @@ export function mountInventoryAndBody({
 /**
  * Configura posicionamento, arraste e minimizar do pop-up flutuante.
  */
-function setupPopupWindowBehavior({ root, pin, board, isGM, standalone = false, onExtraCleanup }) {
+export function setupPopupWindowBehavior({ root, pin, board, isGM, standalone = false, onExtraCleanup }) {
   const positionPopup = () => {
     const isSmall = window.innerWidth <= 640;
     const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 540, window.innerWidth - 20);
