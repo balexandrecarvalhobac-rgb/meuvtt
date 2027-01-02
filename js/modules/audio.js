@@ -364,6 +364,7 @@ export function stopPlayback() {
   audioEl.currentTime = 0;
   player.isPlaying = false;
   notifyAudioUI('state');
+  emitHostAudioState();
 }
 
 export function playStepTrack(delta) {
@@ -400,6 +401,7 @@ export function toggleAudioLoop() {
   audioEl.loop = player.loopTrack;
   savePrefs();
   notifyAudioUI('state');
+  emitHostAudioState();
   showToast(player.loopTrack ? 'Repetição (Loop) ativada.' : 'Repetição desativada.');
 }
 
@@ -423,6 +425,7 @@ async function deleteTrackById(trackId) {
     }
     player.currentId = null;
     player.isPlaying = false;
+    emitHostAudioState();
   }
   await dbDeleteTrack(trackId);
   await refreshTracksList();
@@ -431,11 +434,13 @@ async function deleteTrackById(trackId) {
 audioEl.addEventListener('play', () => {
   player.isPlaying = true;
   notifyAudioUI('state');
+  emitHostAudioState();
 });
 
 audioEl.addEventListener('pause', () => {
   player.isPlaying = false;
   notifyAudioUI('state');
+  emitHostAudioState();
 });
 
 audioEl.addEventListener('timeupdate', () => {
@@ -511,11 +516,12 @@ function bindSidebarAudioPlayer() {
         curTimeEl.textContent = formatTime((Number(seekEl.value) / 1000) * dur);
       }
     });
-    const commitSeek = () => {
+      const commitSeek = () => {
       if (!player.isSeeking) return;
       player.isSeeking = false;
       if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
         audioEl.currentTime = (Number(seekEl.value) / 1000) * audioEl.duration;
+        emitHostAudioState();
       }
     };
     seekEl.addEventListener('change', commitSeek);
@@ -948,8 +954,319 @@ export function openAudioCatalogModal() {
   root.querySelector('#aud-close-top').onclick = close;
 }
 
+// ========================================================
+// SINCRONIA ONLINE (HOST -> JOGADORES) & MINI-CONTROLE DO JOGADOR
+// ========================================================
+let netAudioMode = 'offline';
+let netAudioStatus = 'offline';
+
+const remoteAudio = {
+  active: false,
+  trackId: null,
+  title: '',
+  playing: false,
+  loop: false,
+  loadingPct: 0,
+  isLoading: false,
+  blocked: false,
+  pendingState: null,
+  requestedIds: new Set(),
+  cache: new Map() // trackId -> { url, title }
+};
+
+function buildHostAudioPayload() {
+  const cur = getCurrentTrackMeta();
+  return {
+    trackId: cur ? cur.id : null,
+    title: cur ? cur.title : '',
+    category: cur ? cur.category : 'trilha',
+    playing: Boolean(cur && player.isPlaying),
+    currentTime: cur ? Number(audioEl.currentTime) || 0 : 0,
+    loop: Boolean(player.loopTrack),
+    sentAt: Date.now()
+  };
+}
+
+function emitHostAudioState(targetPeerId = null) {
+  if (netAudioMode !== 'host' || netAudioStatus !== 'online') return;
+  window.dispatchEvent(
+    new CustomEvent('vtt:audio-state-changed', {
+      detail: {
+        audio: buildHostAudioPayload(),
+        targetPeerId
+      }
+    })
+  );
+}
+
+function getOrCreateGuestAudioBar() {
+  let el = document.getElementById('guest-audio-bar');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'guest-audio-bar';
+    el.className = 'guest-audio-bar glass hidden';
+    el.innerHTML =
+      '<span class="gab-ico" id="gab-ico">' + ICONS.music + '</span>' +
+      '<div class="gab-info">' +
+        '<strong class="gab-title" id="gab-title">Áudio da Mesa</strong>' +
+        '<span class="gab-status" id="gab-status"></span>' +
+      '</div>' +
+      '<button type="button" class="btn btn-primary btn-sm gab-unlock hidden" id="gab-unlock">Ativar Som</button>' +
+      '<button type="button" class="mini-btn" id="gab-mute" title="Silenciar">' + ICONS.vol + '</button>' +
+      '<input type="range" id="gab-vol" class="gab-vol" min="0" max="100" step="1" value="70" title="Volume da música" />';
+
+    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.body.appendChild(el);
+
+    const muteBtn = el.querySelector('#gab-mute');
+    const volInp = el.querySelector('#gab-vol');
+    const unlockBtn = el.querySelector('#gab-unlock');
+
+    muteBtn.onclick = () => toggleAudioMute();
+    volInp.oninput = () => setAudioVolume(Number(volInp.value) / 100);
+    unlockBtn.onclick = async () => {
+      try {
+        await audioEl.play();
+        remoteAudio.blocked = false;
+        renderGuestAudioBar();
+      } catch {
+        showToast('Não foi possível iniciar o áudio.', 'error');
+      }
+    };
+  }
+  return el;
+}
+
+function renderGuestAudioBar() {
+  const bar = document.getElementById('guest-audio-bar');
+  const shouldShow =
+    netAudioMode === 'guest' &&
+    netAudioStatus === 'online' &&
+    remoteAudio.active &&
+    Boolean(remoteAudio.trackId);
+
+  if (!shouldShow) {
+    if (bar) bar.classList.add('hidden');
+    return;
+  }
+
+  const el = getOrCreateGuestAudioBar();
+  el.classList.remove('hidden');
+  el.classList.toggle('is-playing', remoteAudio.playing && !remoteAudio.blocked && !remoteAudio.isLoading);
+
+  const titleEl = el.querySelector('#gab-title');
+  const statusEl = el.querySelector('#gab-status');
+  const unlockBtn = el.querySelector('#gab-unlock');
+  const muteBtn = el.querySelector('#gab-mute');
+  const volInp = el.querySelector('#gab-vol');
+
+  titleEl.textContent = remoteAudio.title || 'Música do Mestre';
+  if (remoteAudio.isLoading) {
+    statusEl.textContent =
+      remoteAudio.loadingPct > 0
+        ? 'Baixando áudio (' + remoteAudio.loadingPct + '%)...'
+        : 'Recebendo áudio do Mestre...';
+  } else if (remoteAudio.blocked) {
+    statusEl.textContent = 'Clique em Ativar Som';
+  } else if (remoteAudio.playing) {
+    statusEl.textContent = remoteAudio.loop ? 'Tocando (Loop)' : 'Tocando';
+  } else {
+    statusEl.textContent = 'Pausado pelo Mestre';
+  }
+
+  unlockBtn.classList.toggle('hidden', !remoteAudio.blocked);
+  const volPct = Math.round(player.volume * 100);
+  volInp.value = String(player.muted ? 0 : volPct);
+  muteBtn.innerHTML = player.muted || volPct === 0 ? ICONS.mute : ICONS.vol;
+}
+
+async function applyRemoteAudioState(st) {
+  if (netAudioMode !== 'guest') return;
+
+  if (!st || !st.trackId) {
+    remoteAudio.active = false;
+    remoteAudio.trackId = null;
+    remoteAudio.playing = false;
+    remoteAudio.isLoading = false;
+    remoteAudio.blocked = false;
+    remoteAudio.pendingState = null;
+    audioEl.pause();
+    audioEl.currentTime = 0;
+    renderGuestAudioBar();
+    return;
+  }
+
+  remoteAudio.active = true;
+  remoteAudio.trackId = st.trackId;
+  remoteAudio.title = st.title || 'Música do Mestre';
+  remoteAudio.playing = Boolean(st.playing);
+  remoteAudio.loop = Boolean(st.loop);
+  remoteAudio.pendingState = st;
+
+  const cached = remoteAudio.cache.get(st.trackId);
+  if (!cached) {
+    remoteAudio.isLoading = true;
+    remoteAudio.loadingPct = 0;
+    renderGuestAudioBar();
+    if (!remoteAudio.requestedIds.has(st.trackId)) {
+      remoteAudio.requestedIds.add(st.trackId);
+      window.dispatchEvent(
+        new CustomEvent('vtt:audio-request-track', { detail: { trackId: st.trackId } })
+      );
+    }
+    return;
+  }
+
+  remoteAudio.isLoading = false;
+  if (player.currentId !== st.trackId || player.currentUrl !== cached.url) {
+    player.currentId = st.trackId;
+    player.currentUrl = cached.url;
+    audioEl.src = cached.url;
+  }
+
+  audioEl.loop = Boolean(st.loop);
+  audioEl.volume = player.volume;
+  audioEl.muted = player.muted;
+
+  const elapsed = st.playing && st.sentAt ? Math.max(0, (Date.now() - st.sentAt) / 1000) : 0;
+  let targetTime = Math.max(0, (Number(st.currentTime) || 0) + elapsed);
+  if (Number.isFinite(audioEl.duration) && audioEl.duration > 0) {
+    if (st.loop) targetTime = targetTime % audioEl.duration;
+    else targetTime = Math.min(targetTime, Math.max(0, audioEl.duration - 0.25));
+  }
+
+  if (!Number.isFinite(audioEl.currentTime) || Math.abs(audioEl.currentTime - targetTime) > 1.2) {
+    try {
+      audioEl.currentTime = targetTime;
+    } catch {
+      // ignora enquanto metadata carrega
+    }
+  }
+
+  if (st.playing) {
+    try {
+      await audioEl.play();
+      remoteAudio.blocked = false;
+    } catch {
+      remoteAudio.blocked = true;
+    }
+  } else {
+    audioEl.pause();
+    remoteAudio.blocked = false;
+  }
+
+  renderGuestAudioBar();
+}
+
+function clearRemoteAudioSession() {
+  if (remoteAudio.active) {
+    audioEl.pause();
+    audioEl.removeAttribute('src');
+    audioEl.load();
+    player.currentId = null;
+    player.currentUrl = null;
+    player.isPlaying = false;
+  }
+  for (const item of remoteAudio.cache.values()) {
+    try { URL.revokeObjectURL(item.url); } catch {}
+  }
+  remoteAudio.cache.clear();
+  remoteAudio.requestedIds.clear();
+  remoteAudio.active = false;
+  remoteAudio.trackId = null;
+  remoteAudio.playing = false;
+  remoteAudio.isLoading = false;
+  remoteAudio.blocked = false;
+  remoteAudio.pendingState = null;
+  renderGuestAudioBar();
+}
+
+function initAudioMultiplayerSync() {
+  listeners.add((kind) => {
+    if (kind === 'volume' && netAudioMode === 'guest') {
+      renderGuestAudioBar();
+    }
+  });
+
+  window.addEventListener('vtt:net-status', (e) => {
+    const d = e.detail || {};
+    const prevMode = netAudioMode;
+    netAudioMode = d.mode || 'offline';
+    netAudioStatus = d.status || 'offline';
+
+    if (prevMode === 'guest' && (netAudioMode !== 'guest' || netAudioStatus !== 'online')) {
+      clearRemoteAudioSession();
+    }
+    if (netAudioMode === 'host' && netAudioStatus === 'online' && player.currentId) {
+      emitHostAudioState();
+    }
+    renderGuestAudioBar();
+  });
+
+  // Mestre: jogador novo entrou na sala -> envia estado atual do áudio
+  window.addEventListener('vtt:audio-host-sync-request', (e) => {
+    const peerId = e.detail?.peerId || null;
+    if (player.currentId) {
+      emitHostAudioState(peerId);
+    }
+  });
+
+  // Mestre: jogador pediu o arquivo MP3 -> lê do IndexedDB e devolve o buffer ao multiplayer.js
+  window.addEventListener('vtt:audio-host-send-track', async (e) => {
+    const { peerId, trackId } = e.detail || {};
+    if (!peerId || !trackId) return;
+    try {
+      const rec = await dbGetTrack(trackId);
+      if (!rec?.blob) return;
+      const buffer = await rec.blob.arrayBuffer();
+      window.dispatchEvent(
+        new CustomEvent('vtt:audio-host-track-ready', {
+          detail: {
+            peerId,
+            trackId: rec.id,
+            title: rec.title || 'Faixa MP3',
+            mimeType: rec.mimeType || rec.blob.type || 'audio/mpeg',
+            buffer
+          }
+        })
+      );
+    } catch (err) {
+      console.error('Erro ao ler MP3 para envio online:', err);
+    }
+  });
+
+  // Jogador: recebeu atualização de Play/Pause/Seek/Loop do Mestre
+  window.addEventListener('vtt:audio-remote-state', (e) => {
+    applyRemoteAudioState(e.detail?.audio || null);
+  });
+
+  // Jogador: progresso do download dos pedaços do MP3
+  window.addEventListener('vtt:audio-track-progress', (e) => {
+    const { trackId, pct } = e.detail || {};
+    if (trackId && trackId === remoteAudio.trackId && remoteAudio.isLoading) {
+      remoteAudio.loadingPct = Math.max(0, Math.min(100, Number(pct) || 0));
+      renderGuestAudioBar();
+    }
+  });
+
+  // Jogador: arquivo MP3 completo chegou -> salva no cache da sessão e sincroniza
+  window.addEventListener('vtt:audio-track-arrived', (e) => {
+    const { trackId, blob, title } = e.detail || {};
+    if (!trackId || !blob) return;
+    remoteAudio.requestedIds.delete(trackId);
+    if (!remoteAudio.cache.has(trackId)) {
+      const url = URL.createObjectURL(blob);
+      remoteAudio.cache.set(trackId, { url, title: title || 'Música do Mestre' });
+    }
+    if (remoteAudio.pendingState && remoteAudio.pendingState.trackId === trackId) {
+      applyRemoteAudioState(remoteAudio.pendingState);
+    }
+  });
+}
+
 export async function initAudioSystem() {
   bindSidebarAudioPlayer();
+  initAudioMultiplayerSync();
   await refreshTracksList();
 }
 // FIM DO AUDIO.JS
