@@ -95,8 +95,13 @@ export function togglePinInCombatWithInitiative(sceneId, pin, board) {
   if (!pin) return false;
   const alreadyIn = getPinCombatIndex(sceneId, pin.id) > 0;
 
-  if (alreadyIn) {
+    if (alreadyIn) {
     togglePinCombat(sceneId, pin.id);
+    window.dispatchEvent(
+      new CustomEvent('vtt:combat-toggle', {
+        detail: { sceneId, pinId: pin.id, inCombat: false }
+      })
+    );
     showToast((pin.name || 'Personagem') + ' saiu do combate.');
     renderCombatTrackerHud(board || boundBoard);
     if (board || boundBoard) (board || boundBoard).requestRender();
@@ -136,7 +141,12 @@ export function togglePinInCombatWithInitiative(sceneId, pin, board) {
     ? parsedTotal
     : 1 + Math.floor(Math.random() * 20) + bonus;
 
-  togglePinCombat(sceneId, pin.id, totalInit, dexScore);
+    togglePinCombat(sceneId, pin.id, totalInit, dexScore);
+  window.dispatchEvent(
+    new CustomEvent('vtt:combat-toggle', {
+      detail: { sceneId, pinId: pin.id, inCombat: true, initiative: totalInit, dexScore }
+    })
+  );
 
   showToast((pin.name || 'Personagem') + ' entrou no combate • Iniciativa ' + totalInit + '!');
   renderCombatTrackerHud(board || boundBoard);
