@@ -117,6 +117,7 @@ export function showModalConfirm({ title, message, confirmText = 'Confirmar' }) 
 
 export function initUI(board) {
   const sidebar = document.getElementById('sidebar');
+  const playerSidebar = document.getElementById('player-sidebar');
   const pinListEl = document.getElementById('pin-list');
   const btnAddPinLocal = document.getElementById('btn-add-pin-local');
   const btnAddPinNpc = document.getElementById('btn-add-pin-npc');
@@ -149,9 +150,10 @@ export function initUI(board) {
   const valGridOpacity = document.getElementById('val-grid-opacity');
   const hudGridMode = document.getElementById('hud-grid-mode');
 
-    // Toggle sidebar
+      // Toggle sidebar (Mestre ou Jogador)
   document.getElementById('btn-toggle-sidebar').onclick = () => {
-    sidebar.classList.toggle('collapsed');
+    const target = state.role === 'gm' ? sidebar : (playerSidebar || sidebar);
+    if (target) target.classList.toggle('collapsed');
   };
 
   // Alternância de tema: Padrão (Azul & Branco) <-> Escuro (Preto, Cinza & Dourado Escuro)
