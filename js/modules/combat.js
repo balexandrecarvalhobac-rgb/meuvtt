@@ -22,6 +22,32 @@ import { rollD20ToChat } from './chat.js';
 import { getRollRuleModifiers } from './dnd5e.js';
 
 let boundBoard = null;
+let liveMove = null; // { sceneId, pinId, totalMeters }
+let liveMoveClearTimer = null;
+let liveHudTimer = null;
+let lastAnnouncedTurnKey = '';
+
+function computePolylineMeters(points, scene) {
+  if (!Array.isArray(points) || points.length < 2) return 0;
+  const cell = Math.max(24, Number(scene?.grid?.size || scene?.grid?.cellSize || 70));
+  const gridType = scene?.grid?.type || 'square-flat';
+  const isIso = gridType === 'square-iso' || gridType === 'hex-iso';
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const dx = b.x - a.x;
+    const dy = (b.y - a.y) * (isIso ? 2 : 1);
+    total += (Math.hypot(dx, dy) / cell) * 1.5;
+  }
+  return total;
+}
+
+function clearLiveMove() {
+  clearTimeout(liveMoveClearTimer);
+  liveMoveClearTimer = null;
+  liveMove = null;
+}
 
 function calcDexMod(pin) {
   const score = Number(pin?.sheet?.abilities?.dex ?? 10);
@@ -126,6 +152,7 @@ export function advanceCombatTurn(board) {
   const listBefore = getOrderedCombatants(scene);
   if (!listBefore.length) return;
 
+  clearLiveMove();
   nextCombatTurn();
 
   const listAfter = getOrderedCombatants(scene);
@@ -168,6 +195,8 @@ export function renderCombatTrackerHud(board) {
     : list.filter(({ pin }) => !(pin.hidden && pin.type !== 'player'));
 
   if (!visibleList.length) {
+    lastAnnouncedTurnKey = '';
+    clearLiveMove();
     hud.classList.add('hidden');
     hud.innerHTML = '';
     return;
@@ -175,15 +204,33 @@ export function renderCombatTrackerHud(board) {
 
   const activeEntry = state.combat.order[state.combat.turnIndex] || state.combat.order[0];
   const activePinId = activeEntry?.pinId || null;
-    const roundNum = Math.max(1, Number(state.combat?.round) || 1);
-  const activePin = list.find((c) => c.pin.id === activePinId)?.pin || null;
+  const roundNum = Math.max(1, Number(state.combat?.round) || 1);
+  const activePin = visibleList.find((c) => c.pin.id === activePinId)?.pin || null;
+
+  const turnKey = `${scene.id}|${roundNum}|${state.combat.turnIndex}|${activePinId || ''}`;
+  if (turnKey !== lastAnnouncedTurnKey) {
+    const hadPrevious = Boolean(lastAnnouncedTurnKey);
+    lastAnnouncedTurnKey = turnKey;
+    clearLiveMove();
+    if (!isGM && activePin && (hadPrevious || activePin.id === state.activePlayerPinId)) {
+      if (activePin.id === state.activePlayerPinId) {
+        showToast('★ É a SUA vez! (Rodada ' + roundNum + ')');
+      } else {
+        showToast('★ Vez de ' + (activePin.name || 'Personagem') + ' (Rodada ' + roundNum + ')');
+      }
+    }
+  }
 
   let movePillHtml = '';
   const canSeeActiveMove = Boolean(
     activePin && (isGM || activePin.id === state.activePlayerPinId)
   );
   if (canSeeActiveMove) {
-    const used = getPinTurnMovement(scene.id, activePin.id);
+    const committedUsed = getPinTurnMovement(scene.id, activePin.id);
+    const used =
+      liveMove && liveMove.sceneId === scene.id && liveMove.pinId === activePin.id
+        ? Math.max(committedUsed, liveMove.totalMeters)
+        : committedUsed;
     const sp = getPinSpeedInfo(activePin);
     const dashLim = sp.effective * 2;
     const zoneCls =
@@ -260,11 +307,19 @@ export function renderCombatTrackerHud(board) {
     };
   }
 
-    const resetMoveBtn = hud.querySelector('#combat-move-reset');
+      const resetMoveBtn = hud.querySelector('#combat-move-reset');
   if (resetMoveBtn && activePin) {
     resetMoveBtn.onclick = (e) => {
       e.stopPropagation();
+      clearLiveMove();
       resetPinTurnMovement(activePin.id);
+      window.dispatchEvent(
+        new CustomEvent('vtt:turn-move-reset', {
+          detail: { sceneId: scene.id, pinId: activePin.id }
+        })
+      );
+      renderCombatTrackerHud(board || boundBoard);
+      if (board || boundBoard) (board || boundBoard).requestRender();
       showToast('Deslocamento de ' + (activePin.name || 'Personagem') + ' zerado neste turno.');
     };
   }
@@ -273,6 +328,7 @@ export function renderCombatTrackerHud(board) {
   if (endBtn) {
     endBtn.onclick = (e) => {
       e.stopPropagation();
+      clearLiveMove();
       clearCombat();
       renderCombatTrackerHud(board || boundBoard);
       if (board || boundBoard) (board || boundBoard).requestRender();
@@ -302,8 +358,47 @@ export function initCombatTracker(board) {
     }
   });
 
-  const refresh = () => renderCombatTrackerHud(boundBoard);
+    const refresh = () => renderCombatTrackerHud(boundBoard);
+  const scheduleLiveHudRefresh = () => {
+    if (liveHudTimer) return;
+    liveHudTimer = setTimeout(() => {
+      liveHudTimer = null;
+      renderCombatTrackerHud(boundBoard);
+    }, 80);
+  };
+
+  const handleTrailUpdate = (ev) => {
+    const d = ev.detail || {};
+    if (!d.inCombat || !d.sceneId || !d.pinId || !Array.isArray(d.points)) return;
+    const sc = getActiveScene();
+    if (!sc || sc.id !== d.sceneId) return;
+    const activeEntry = state.combat?.order?.[state.combat.turnIndex];
+    if (!activeEntry || activeEntry.pinId !== d.pinId) return;
+
+    const dragMeters = computePolylineMeters(d.points, sc);
+    liveMove = {
+      sceneId: d.sceneId,
+      pinId: d.pinId,
+      totalMeters: (Number(d.priorMeters) || 0) + dragMeters
+    };
+
+    clearTimeout(liveMoveClearTimer);
+    liveMoveClearTimer = setTimeout(() => {
+      liveMove = null;
+      renderCombatTrackerHud(boundBoard);
+    }, d.ended ? 450 : 3000);
+
+    scheduleLiveHudRefresh();
+  };
+
   window.addEventListener('vtt:remote-sync', refresh);
   window.addEventListener('vtt:pin-stats-changed', refresh);
+  window.addEventListener('vtt:turn-move-added', () => {
+    clearLiveMove();
+    refresh();
+  });
+  window.addEventListener('vtt:player-pin-saved', refresh);
+  window.addEventListener('vtt:movement-trail', handleTrailUpdate);
+  window.addEventListener('vtt:remote-movement-trail', handleTrailUpdate);
 }
 // FIM DO COMBAT.JS
