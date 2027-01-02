@@ -56,9 +56,9 @@ const net = {
   helloRetryTimer: null,
   lastDragSentAt: 0,
   lastSyncedSceneId: null,
-  lastSyncedImageId: null
+  lastSyncedImageId: null,
+  autoSelectedPinId: null
 };
-
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = 'VTT-';
@@ -291,6 +291,7 @@ function extractPlayerSheetPayload(p) {
     spells: Array.isArray(p.spells) ? [...p.spells] : [],
     spellbook: p.spellbook || null,
     spellLight: p.spellLight || null,
+    lightAngle: p.lightAngle ?? null,
     quickSlots: Array.isArray(p.quickSlots) ? [...p.quickSlots] : null,
     accessPin: p.accessPin || ''
   }));
@@ -532,8 +533,13 @@ function applyRemotePinMove(msg, senderPeerId = null) {
   pin.x = msg.x;
   pin.y = msg.y;
   if (msg.facing) pin.facing = msg.facing;
-  if (pin.type === 'player' || pin.roleTag === 'player') {
+    if (pin.type === 'player' || pin.roleTag === 'player') {
     state.lastMovedPlayerId = pin.id;
+    // Mostra a barra flutuante acima do personagem no Mestre (sem roubar se o Mestre selecionou outro pin)
+    if (net.mode === 'host' && (!state.selectedPinId || state.selectedPinId === net.autoSelectedPinId)) {
+      state.selectedPinId = pin.id;
+      net.autoSelectedPinId = pin.id;
+    }
   }
 
   if (net.board) net.board.requestRender();
@@ -632,12 +638,43 @@ function handleHostIncoming(conn, msg) {
     return;
   }
 
-    if (msg.type === 'TURN_MOVE' && msg.sceneId && msg.pinId) {
+      if (msg.type === 'MOVEMENT_TRAIL' && msg.sceneId && msg.pinId) {
+    const sc = getSceneById(msg.sceneId);
+    const pin = sc?.pins?.find((p) => p.id === msg.pinId);
+    const isPlayerPin = pin && (pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player'));
+    if (isPlayerPin) {
+      window.dispatchEvent(new CustomEvent('vtt:remote-movement-trail', { detail: msg }));
+      broadcastFromHost(msg, senderId);
+    }
+    return;
+  }
+
+  if (msg.type === 'PIN_SELECT' && msg.sceneId) {
+    if (msg.pinId) {
+      const sc = getSceneById(msg.sceneId);
+      const pin = sc?.pins?.find((p) => p.id === msg.pinId);
+      const isPlayerPin = pin && (pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player'));
+      if (isPlayerPin && (!state.selectedPinId || state.selectedPinId === net.autoSelectedPinId)) {
+        state.selectedPinId = pin.id;
+        net.autoSelectedPinId = pin.id;
+        window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
+      }
+    } else if (net.autoSelectedPinId && state.selectedPinId === net.autoSelectedPinId) {
+      state.selectedPinId = null;
+      net.autoSelectedPinId = null;
+      window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
+    }
+    return;
+  }
+
+  if (msg.type === 'TURN_MOVE' && msg.sceneId && msg.pinId) {
     const sc = getSceneById(msg.sceneId);
     const pin = sc?.pins?.find((p) => p.id === msg.pinId);
     const isPlayerPin = pin && (pin.type === 'player' || (pin.type === 'npc' && pin.roleTag === 'player'));
     if (isPlayerPin) {
       addPinTurnMovement(msg.sceneId, msg.pinId, msg.meters);
+      window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
+      broadcastFromHost(msg, senderId);
     }
     return;
   }
@@ -651,7 +688,7 @@ function handleHostIncoming(conn, msg) {
     return;
   }
 
-      if (msg.type === 'CHAT_RESOLVE' && msg.entryId) {
+  if (msg.type === 'CHAT_RESOLVE' && msg.entryId) {
     window.dispatchEvent(new CustomEvent('vtt:chat-resolve-incoming', { detail: msg }));
     broadcastFromHost(msg, senderId);
     return;
@@ -659,8 +696,11 @@ function handleHostIncoming(conn, msg) {
 
   if (msg.type === 'CHAT_MSG' || msg.type === 'CHAT_ROLL') {
     if (msg.entry) {
+      // Mestre sempre vê (inclusive rolagens secretas do jogador); só repassa a outros jogadores se não for secreta
       window.dispatchEvent(new CustomEvent('vtt:chat-incoming', { detail: { entry: msg.entry } }));
-      broadcastFromHost(msg, senderId);
+      if (!msg.entry.secret) {
+        broadcastFromHost(msg, senderId);
+      }
     }
     return;
   }
@@ -678,6 +718,12 @@ function handleHostIncoming(conn, msg) {
     try {
       if (Array.isArray(msg.inventory)) {
         state.inventory = msg.inventory;
+      }
+      if (Array.isArray(msg.customCatalog)) {
+        state.customCatalog = msg.customCatalog;
+      }
+      if (msg.catalogImages && typeof msg.catalogImages === 'object') {
+        state.catalogImages = { ...(state.catalogImages || {}), ...msg.catalogImages };
       }
       const sc = getSceneById(msg.sceneId);
       if (sc && Array.isArray(msg.collectedIds)) {
@@ -733,10 +779,13 @@ function handleHostIncoming(conn, msg) {
             sheet: pData.sheet || null,
             bag: pData.bag || { coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, items: [] },
             equipment: pData.equipment || null,
-                        journal: Array.isArray(pData.journal) ? pData.journal : [],
+            journal: Array.isArray(pData.journal) ? pData.journal : [],
             macros: Array.isArray(pData.macros) ? pData.macros : [],
             spells: Array.isArray(pData.spells) ? [...pData.spells] : [],
             spellbook: pData.spellbook || null,
+            spellLight: pData.spellLight || null,
+            lightAngle: pData.lightAngle ?? null,
+            quickSlots: Array.isArray(pData.quickSlots) ? [...pData.quickSlots] : null,
             accessPin: String(pData.accessPin || '').trim(),
             hidden: false
           };
@@ -764,6 +813,7 @@ function handleHostIncoming(conn, msg) {
           if (Array.isArray(pData.spells)) target.spells = [...pData.spells];
           if (pData.spellbook !== undefined) target.spellbook = pData.spellbook;
           if (pData.spellLight !== undefined) target.spellLight = pData.spellLight;
+          if (pData.lightAngle !== undefined) target.lightAngle = pData.lightAngle;
           if (pData.quickSlots !== undefined) target.quickSlots = pData.quickSlots;
           if (pData.accessPin !== undefined) {
             target.accessPin = String(pData.accessPin || '').trim();
@@ -794,7 +844,8 @@ function handleHostIncoming(conn, msg) {
       net.isApplyingRemote = false;
     }
 
-        if (net.board) net.board.requestRender();
+    if (net.board) net.board.requestRender();
+    window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
     scheduleHostStateBroadcast(senderId);
 
     // Pede ao jogador os sprites/retrato novos que o Mestre ainda não tem no IndexedDB
@@ -880,6 +931,22 @@ async function handleGuestIncoming(msg) {
 
     if (msg.type === 'PIN_MOVE') {
     applyRemotePinMove(msg);
+    return;
+  }
+
+  if (msg.type === 'MOVEMENT_TRAIL' && msg.sceneId && msg.pinId) {
+    window.dispatchEvent(new CustomEvent('vtt:remote-movement-trail', { detail: msg }));
+    return;
+  }
+
+  if (msg.type === 'TURN_MOVE' && msg.sceneId && msg.pinId) {
+    net.isApplyingRemote = true;
+    try {
+      addPinTurnMovement(msg.sceneId, msg.pinId, msg.meters);
+    } finally {
+      net.isApplyingRemote = false;
+    }
+    window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
     return;
   }
 
@@ -1647,16 +1714,52 @@ export function initMultiplayer(board) {
     }
   });
 
-  window.addEventListener('vtt:chat-send', (ev) => {
+    window.addEventListener('vtt:chat-send', (ev) => {
     if (net.status !== 'online') return;
     const { kind, entry } = ev.detail || {};
-    if (!entry || entry.secret) return;
+    if (!entry) return;
+    // Rolagens secretas do Mestre nunca vão para os jogadores; as do jogador vão apenas para o Mestre
+    if (net.mode === 'host' && entry.secret) return;
     const packet = { type: kind === 'roll' ? 'CHAT_ROLL' : 'CHAT_MSG', entry };
     if (net.mode === 'host') {
       broadcastFromHost(packet);
     } else if (net.mode === 'guest') {
       safeSend(net.hostConn, packet);
     }
+  });
+
+  // Rastro de deslocamento em tempo real (Jogador <-> Mestre)
+  window.addEventListener('vtt:movement-trail', (ev) => {
+    if (net.status !== 'online') return;
+    const d = ev.detail || {};
+    if (!d.sceneId || !d.pinId) return;
+    const packet = { type: 'MOVEMENT_TRAIL', ...d };
+    if (net.mode === 'guest') {
+      safeSend(net.hostConn, packet);
+    } else if (net.mode === 'host') {
+      const sc = getSceneById(d.sceneId);
+      const pin = sc?.pins?.find((p) => p.id === d.pinId);
+      if (pin && !(canPinBeHidden(pin) && pin.hidden)) {
+        broadcastFromHost(packet);
+      }
+    }
+  });
+
+  // Envia seleção do personagem do jogador para exibir a barra flutuante no Mestre
+  let lastSentSelPinId = null;
+  subscribe((_st, reason) => {
+    if (reason !== 'selection' || net.mode !== 'guest' || net.status !== 'online' || net.isApplyingRemote) return;
+    const sc = getActiveScene();
+    if (!sc) return;
+    const selPin = (sc.pins || []).find((p) => p.id === state.selectedPinId);
+    const isOwn =
+      selPin &&
+      (selPin.type === 'player' || (selPin.type === 'npc' && selPin.roleTag === 'player')) &&
+      (!state.activePlayerPinId || selPin.id === state.activePlayerPinId);
+    const nextId = isOwn ? selPin.id : null;
+    if (nextId === lastSentSelPinId) return;
+    lastSentSelPinId = nextId;
+    safeSend(net.hostConn, { type: 'PIN_SELECT', sceneId: sc.id, pinId: nextId });
   });
 
   window.addEventListener('vtt:dice-roll', (ev) => {
