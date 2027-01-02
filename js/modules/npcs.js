@@ -623,7 +623,7 @@ export function syncGmPinFloatBar(board) {
   const topScreen = board.worldToScreen(pin.x, topWorldY);
   const hideable = isGM && canPinBeHidden(pin);
   const isHidden = hideable && Boolean(pin.hidden);
-  const combatPos = isGM && isCharacterPin ? getPinCombatIndex(scene.id, pin.id) : 0;
+    const combatPos = isCharacterPin && (isGM || isOwnPlayerPin(pin)) ? getPinCombatIndex(scene.id, pin.id) : 0;
   const isTurn = combatPos > 0 && state.combat.turnIndex === combatPos - 1;
   const myTarget = getCombatTarget();
   const isTargetedByMe = Boolean(
@@ -723,12 +723,12 @@ export function syncGmPinFloatBar(board) {
               : '') +
             '<button type="button" class="float-pill" id="fp-light-drop-btn" title="Soltar no chão do cenário (mantém iluminando ao redor)"><span>Soltar</span></button>'
           : '');
-      const combatBtnHtml = isGM
-        ? '<button type="button" class="float-pill ' + (combatPos > 0 ? 'float-combat-on' : '') + '" id="fp-combat-btn" title="' +
-            (combatPos > 0 ? 'Em combate (clique para remover)' : 'Adicionar ao turno de combate') + '">' +
-            getUiIcon('swords', 14) + '<span>' + (combatPos > 0 ? '#' + combatPos : 'Combate') + '</span>' +
-          '</button>'
-        : '';
+      const combatLabel = combatPos > 0 ? (isGM ? '#' + combatPos : 'Em combate') : 'Combate';
+      const combatBtnHtml =
+        '<button type="button" class="float-pill ' + (combatPos > 0 ? 'float-combat-on' : '') + '" id="fp-combat-btn" title="' +
+          (combatPos > 0 ? 'Em combate (clique para sair)' : 'Rolar iniciativa e entrar no combate') + '">' +
+          getUiIcon('swords', 14) + '<span>' + combatLabel + '</span>' +
+        '</button>';
 
         const rightControlsHtml = isGM
         ? '<button type="button" class="float-btn" id="fp-open-btn" title="Abrir perfil / sprites / editar">' +
