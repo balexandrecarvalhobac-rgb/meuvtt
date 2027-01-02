@@ -1448,9 +1448,15 @@ export function dropLightItemToScene({ pin, sceneId, item, board = null }) {
     itemSnapshot: snapshot
   });
 
+    if (created) {
+    window.dispatchEvent(
+      new CustomEvent('vtt:dropped-light-sync', {
+        detail: { action: 'add', sceneId, drop: created }
+      })
+    );
+  }
   window.dispatchEvent(new CustomEvent('vtt:bag-updated', { detail: { sceneId, pinId: pin.id } }));
   if (board) board.requestRender();
-
   showToast(
     '"' + item.name + '" solta no cenário' + (wasLit ? ' (iluminando o local)!' : ' (apagada).')
   );
@@ -1588,8 +1594,14 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
 
     pop.querySelector('#dl-close').onclick = close;
 
-    pop.querySelector('#dl-toggle-lit').onclick = () => {
-      updateDroppedLight(sceneId, live.id, { lit: !live.lit });
+        pop.querySelector('#dl-toggle-lit').onclick = () => {
+      const nextLit = !live.lit;
+      updateDroppedLight(sceneId, live.id, { lit: nextLit });
+      window.dispatchEvent(
+        new CustomEvent('vtt:dropped-light-sync', {
+          detail: { action: 'update', sceneId, dropId: live.id, patch: { lit: nextLit } }
+        })
+      );
       if (board) board.requestRender();
       render();
     };
@@ -1598,7 +1610,13 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
     if (rotBtn) {
       rotBtn.onclick = () => {
         const cur = Number.isFinite(Number(live.angle)) ? Number(live.angle) : 90;
-        updateDroppedLight(sceneId, live.id, { angle: (cur + 45) % 360 });
+        const nextAngle = (cur + 45) % 360;
+        updateDroppedLight(sceneId, live.id, { angle: nextAngle });
+        window.dispatchEvent(
+          new CustomEvent('vtt:dropped-light-sync', {
+            detail: { action: 'update', sceneId, dropId: live.id, patch: { angle: nextAngle } }
+          })
+        );
         if (board) board.requestRender();
       };
     }
@@ -1606,7 +1624,13 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
     const hoodBtn = pop.querySelector('#dl-hood');
     if (hoodBtn) {
       hoodBtn.onclick = () => {
-        updateDroppedLight(sceneId, live.id, { hooded: !live.hooded });
+        const nextHooded = !live.hooded;
+        updateDroppedLight(sceneId, live.id, { hooded: nextHooded });
+        window.dispatchEvent(
+          new CustomEvent('vtt:dropped-light-sync', {
+            detail: { action: 'update', sceneId, dropId: live.id, patch: { hooded: nextHooded } }
+          })
+        );
         if (board) board.requestRender();
         render();
       };
@@ -1698,6 +1722,11 @@ export function openDroppedLightModal({ drop, sceneId, board = null }) {
         equipment: targetPin.equipment
       });
       removeDroppedLight(sceneId, live.id);
+      window.dispatchEvent(
+        new CustomEvent('vtt:dropped-light-sync', {
+          detail: { action: 'remove', sceneId, dropId: live.id, dropName: live.name || 'Fonte de Luz' }
+        })
+      );
       window.dispatchEvent(
         new CustomEvent('vtt:bag-updated', { detail: { sceneId, pinId: targetPin.id } })
       );
@@ -2755,13 +2784,18 @@ export function handleLightingOpeningClick(opening, scene, board, shiftKey = fal
   if (!opening || !scene) return;
   const lbl = opening.type === 'door' ? 'Porta' : 'Janela';
 
-  if (state.role !== 'gm') {
+    if (state.role !== 'gm') {
     if (opening.locked) {
       showToast(lbl + ' trancada.', 'error');
       return;
     }
     const nextOpen = !opening.open;
     updateActiveLightingWall(opening.id, { open: nextOpen });
+    window.dispatchEvent(
+      new CustomEvent('vtt:opening-toggled', {
+        detail: { sceneId: scene.id, wallId: opening.id, open: nextOpen }
+      })
+    );
     if (board) board.requestRender();
     showToast(lbl + (nextOpen ? ' aberta!' : ' fechada.'));
     return;
