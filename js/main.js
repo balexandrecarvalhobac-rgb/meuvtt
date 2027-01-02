@@ -118,12 +118,16 @@ async function bootstrap() {
   });
 
   ui = initUI(board);
-  subscribe((_state, reason) => {
+    subscribe((_state, reason) => {
     ui.syncUI();
     board.requestRender();
     if (reason !== 'hydrate' && reason !== 'role') {
       scheduleAutoSave();
     }
+  });
+
+  window.addEventListener('vtt:force-save', () => {
+    scheduleAutoSave();
   });
 
   try {
