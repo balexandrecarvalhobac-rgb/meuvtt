@@ -862,199 +862,229 @@ body[data-role="gm"] .player-only {
   }
 }
 /* =========================================================
-   BARRA SUPERIOR FINA & BARRA LATERAL ESQUERDA COMPACTA
+   BARRA SUPERIOR FINA (34px) & BARRA LATERAL ESQUERDA (212px)
    ========================================================= */
-.topbar {
-  top: 8px !important;
-  left: 10px !important;
-  right: 10px !important;
+body .topbar {
+  top: 6px !important;
+  left: 8px !important;
+  right: 8px !important;
   width: auto !important;
-  min-height: 40px !important;
-  height: 42px;
-  padding: 0 10px !important;
-  border-radius: 13px !important;
-  gap: 8px !important;
+  min-height: 34px !important;
+  height: 34px !important;
+  max-height: 34px !important;
+  padding: 0 8px !important;
+  border-radius: 10px !important;
+  gap: 6px !important;
   flex-wrap: nowrap !important;
+  box-sizing: border-box !important;
 }
 
-.topbar-left,
-.topbar-center,
-.topbar-right {
-  gap: 6px !important;
-}
-
-.brand {
-  gap: 6px !important;
-}
-
-.brand strong {
-  font-size: 13px !important;
-}
-
-.brand-dot {
-  width: 8px !important;
-  height: 8px !important;
-}
-
-.breadcrumb-bar {
+body .topbar-left,
+body .topbar-center,
+body .topbar-right {
   gap: 5px !important;
-  padding-left: 8px !important;
+  height: 100%;
+  align-items: center !important;
 }
 
-.crumb-btn {
-  font-size: 11px !important;
-  padding: 3px 8px !important;
-  height: 26px;
+body .topbar .brand {
+  gap: 5px !important;
 }
 
-.role-switch {
+body .topbar .brand strong {
+  font-size: 12px !important;
+  line-height: 1 !important;
+}
+
+body .topbar .brand-dot {
+  width: 7px !important;
+  height: 7px !important;
+}
+
+body .topbar .breadcrumb-bar {
+  gap: 4px !important;
+  padding-left: 6px !important;
+}
+
+body .topbar .crumb-btn {
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 0 7px !important;
+  font-size: 10.5px !important;
+  line-height: 22px !important;
+}
+
+body .topbar .role-switch {
   padding: 2px !important;
   gap: 2px !important;
+  height: 26px !important;
+  box-sizing: border-box !important;
 }
 
-.topbar .btn,
-.topbar .role-btn {
-  font-size: 11px !important;
-  padding: 4px 8px !important;
-  height: 28px;
+body .topbar .role-btn {
+  height: 20px !important;
+  min-height: 20px !important;
+  max-height: 20px !important;
+  padding: 0 8px !important;
+  font-size: 10.5px !important;
+  line-height: 1 !important;
 }
 
-.topbar .icon-btn {
-  width: 28px !important;
-  height: 28px !important;
+body .topbar .btn {
+  height: 24px !important;
+  min-height: 24px !important;
+  max-height: 24px !important;
+  padding: 0 7px !important;
+  font-size: 10.5px !important;
+  line-height: 1 !important;
+  gap: 4px !important;
+}
+
+body .topbar .icon-btn {
+  width: 24px !important;
+  height: 24px !important;
+  min-height: 24px !important;
   padding: 0 !important;
 }
 
-/* Barra lateral esquerda mais estreita e densa */
-.sidebar {
-  top: 58px !important;
-  left: 10px !important;
-  bottom: 10px !important;
-  width: 256px !important;
-  max-width: calc(100vw - 20px) !important;
-  padding: 8px !important;
-  gap: 8px !important;
-  border-radius: 14px !important;
+body .topbar svg {
+  width: 12px !important;
+  height: 12px !important;
 }
 
-.sidebar .panel-section {
-  padding: 9px 10px;
-  gap: 7px;
-  border-radius: 11px;
+/* Barra lateral esquerda bem mais estreita (212px) */
+body .sidebar {
+  top: 48px !important;
+  left: 8px !important;
+  bottom: 8px !important;
+  width: 212px !important;
+  max-width: calc(100vw - 16px) !important;
+  padding: 6px !important;
+  gap: 6px !important;
+  border-radius: 12px !important;
+  overflow-x: hidden !important;
 }
 
-.sidebar .panel-section.panel-accordion {
-  padding: 0;
-  gap: 0;
+body .sidebar .panel-section {
+  padding: 7px 8px !important;
+  gap: 6px !important;
+  border-radius: 10px !important;
 }
 
-.sidebar .panel-section h2 {
-  font-size: 10px;
-  letter-spacing: 0.09em;
+body .sidebar .panel-section.panel-accordion {
+  padding: 0 !important;
+  gap: 0 !important;
 }
 
-.sidebar .accordion-trigger {
-  padding: 8px 10px;
-  gap: 6px;
+body .sidebar .panel-section h2 {
+  font-size: 9.5px !important;
+  letter-spacing: 0.08em !important;
 }
 
-.sidebar .accordion-accent {
-  height: 11px;
+body .sidebar .accordion-trigger {
+  padding: 6px 8px !important;
+  gap: 5px !important;
 }
 
-.sidebar .accordion-title {
-  font-size: 10px;
-  letter-spacing: 0.08em;
+body .sidebar .accordion-accent {
+  height: 10px !important;
 }
 
-.sidebar .accordion-badge {
-  font-size: 10px;
-  padding: 1px 6px;
+body .sidebar .accordion-title {
+  font-size: 9.5px !important;
+  letter-spacing: 0.07em !important;
 }
 
-.sidebar .accordion-body {
-  padding: 0 10px 10px;
-  gap: 7px;
+body .sidebar .accordion-badge {
+  font-size: 9.5px !important;
+  padding: 1px 5px !important;
 }
 
-.sidebar .panel-accordion.is-open .accordion-body {
-  padding-top: 8px;
+body .sidebar .accordion-body {
+  padding: 0 8px 8px !important;
+  gap: 6px !important;
 }
 
-.sidebar .scene-list {
-  gap: 5px;
+body .sidebar .panel-accordion.is-open .accordion-body {
+  padding-top: 7px !important;
 }
 
-.sidebar .scene-item {
-  padding: 5px 8px;
-  gap: 6px;
+body .sidebar .scene-list {
+  gap: 4px !important;
 }
 
-.sidebar .scene-item-name {
-  font-size: 12px;
+body .sidebar .scene-item {
+  padding: 4px 6px !important;
+  gap: 5px !important;
 }
 
-.sidebar .mini-btn {
-  width: 23px;
-  height: 23px;
-  font-size: 11px;
+body .sidebar .scene-item-name {
+  font-size: 11px !important;
 }
 
-.sidebar .btn {
-  padding: 5px 8px;
-  font-size: 11.5px;
+body .sidebar .mini-btn {
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  font-size: 10px !important;
 }
 
-.sidebar .btn-row {
-  gap: 5px;
+body .sidebar .btn {
+  padding: 4px 6px !important;
+  font-size: 10.5px !important;
+  min-height: 24px !important;
 }
 
-.sidebar .field {
-  gap: 4px;
-  font-size: 11px;
+body .sidebar .btn-row {
+  gap: 4px !important;
 }
 
-.sidebar .field-grid-2 {
-  gap: 6px;
+body .sidebar .field {
+  gap: 3px !important;
+  font-size: 10.5px !important;
 }
 
-.sidebar .field input[type="number"],
-.sidebar .field .text-input,
-.sidebar .field select {
-  padding: 5px 7px;
-  font-size: 12px;
+body .sidebar .field-grid-2 {
+  gap: 5px !important;
 }
 
-.sidebar .field input[type="color"] {
-  width: 36px;
-  height: 24px;
+body .sidebar .field input[type="number"],
+body .sidebar .field .text-input,
+body .sidebar .field select {
+  padding: 3px 6px !important;
+  font-size: 11px !important;
+  height: 26px !important;
 }
 
-.sidebar .step-btn {
-  width: 22px;
-  height: 22px;
-  font-size: 13px;
+body .sidebar .field input[type="color"] {
+  width: 32px !important;
+  height: 22px !important;
 }
 
-.sidebar .checkbox-row {
-  gap: 7px;
-  font-size: 11.5px;
-  padding: 2px 0;
+body .sidebar .step-btn {
+  width: 20px !important;
+  height: 20px !important;
+  font-size: 12px !important;
 }
 
-.sidebar .checkbox-row input {
-  width: 14px;
-  height: 14px;
+body .sidebar .checkbox-row {
+  gap: 6px !important;
+  font-size: 10.5px !important;
+  padding: 1px 0 !important;
 }
 
-.sidebar .hint-text {
-  font-size: 11px;
-  line-height: 1.35;
+body .sidebar .checkbox-row input {
+  width: 13px !important;
+  height: 13px !important;
 }
 
-.sidebar .place-hint {
-  font-size: 11px;
-  padding: 6px 8px;
+body .sidebar .hint-text {
+  font-size: 10px !important;
+  line-height: 1.3 !important;
+}
+
+body .sidebar .place-hint {
+  font-size: 10.5px !important;
+  padding: 5px 7px !important;
 }
 /* FIM DO LAYOUT.CSS */
-
