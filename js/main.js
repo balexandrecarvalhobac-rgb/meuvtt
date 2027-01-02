@@ -135,10 +135,18 @@ async function bootstrap() {
     showToast('IndexedDB indisponível; rodando em memória.', 'error');
   }
 
-  await board.syncSceneImage();
-  board.fitToScreen();
-  initDashboard(board);
+    initDashboard(board);
   openDashboard({ isInitial: true });
+
+  const bootVeil = document.getElementById('vtt-boot-veil');
+  if (bootVeil) {
+    requestAnimationFrame(() => {
+      bootVeil.style.opacity = '0';
+      setTimeout(() => bootVeil.remove(), 180);
+    });
+  }
+
+  board.syncSceneImage().then(() => board.fitToScreen());
 }
 
 bootstrap();
