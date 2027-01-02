@@ -9088,4 +9088,392 @@ body #sidebar .light-wall-tools .btn {
 body #sidebar .scene-list {
   max-height: 210px;
 }
+/* =========================================================
+   LEITOR DE MP3 (SIDEBAR) & CATÁLOGO DE ARQUIVOS MP3 SALVOS
+   ========================================================= */
+.gm-count-pill.is-playing-badge {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
+}
+
+[data-theme="light"] .gm-count-pill.is-playing-badge {
+  color: #047857;
+}
+
+.aud-now-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.aud-now-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.aud-now-cat {
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.aud-seek-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aud-seek-range {
+  width: 100%;
+  height: 4px !important;
+}
+
+.aud-time-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.aud-ctrl-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+body #sidebar .aud-ctrl-row .mini-btn {
+  width: 100% !important;
+  height: 25px !important;
+}
+
+.aud-play-primary {
+  background: var(--btn-primary-bg) !important;
+  color: var(--btn-primary-text) !important;
+  border-color: var(--border-strong) !important;
+}
+
+.aud-play-primary.is-playing {
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+.aud-ctrl-row .mini-btn.active,
+.aud-mp-controls .mini-btn.active {
+  background: var(--accent-soft) !important;
+  color: var(--accent-bright) !important;
+  border-color: var(--accent-bright) !important;
+}
+
+.aud-vol-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.aud-vol-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 4px !important;
+}
+
+.aud-vol-val {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  min-width: 28px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.aud-quick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.aud-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--rect-item-bg);
+  color: var(--text-main);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.aud-quick-row:hover {
+  border-color: var(--accent-bright);
+  background: var(--rect-item-hover);
+}
+
+.aud-quick-row.is-current {
+  border-color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+.aud-q-ico {
+  display: inline-flex;
+  color: var(--accent-bright);
+  flex-shrink: 0;
+}
+
+.aud-q-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aud-q-dur {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+/* Pop-up do Catálogo de MP3 */
+.audio-catalog-popup {
+  width: min(540px, calc(100vw - 16px));
+}
+
+.aud-cat-card {
+  gap: 7px !important;
+}
+
+.aud-cat-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.aud-cat-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.aud-cat-toolbar #aud-search-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.aud-upload-cat-sel {
+  width: 96px !important;
+  flex-shrink: 0;
+}
+
+.aud-cat-scroll {
+  min-height: 210px;
+  max-height: 360px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+  border-radius: 8px;
+}
+
+.aud-cat-scroll.is-dragover {
+  outline: 2px dashed var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+.aud-tracks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.aud-empty-box {
+  padding: 26px 14px;
+  text-align: center;
+  border: 1px dashed var(--border-subtle);
+  border-radius: 9px;
+}
+
+.aud-track-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--rect-item-bg);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.aud-track-row:hover {
+  border-color: var(--border-strong);
+  background: var(--rect-item-hover);
+}
+
+.aud-track-row.is-current {
+  border-color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+.aud-row-play.is-playing {
+  background: var(--btn-primary-bg) !important;
+  color: var(--btn-primary-text) !important;
+  border-color: var(--border-strong) !important;
+}
+
+.aud-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.aud-row-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aud-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.aud-cat-pill {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  border: 1px solid var(--border-subtle);
+  color: var(--accent-bright);
+}
+
+.aud-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.aud-row-fav.is-fav {
+  color: #fbbf24 !important;
+  border-color: rgba(251, 191, 36, 0.5) !important;
+}
+
+.aud-edit-inline {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+
+.aud-edit-inline .aud-edit-title {
+  flex: 1;
+  min-width: 0;
+  height: 28px !important;
+}
+
+.aud-edit-inline .aud-edit-cat {
+  width: 98px !important;
+  height: 28px !important;
+}
+
+/* Rodapé sincronizado do player dentro do Catálogo */
+.aud-modal-player-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.aud-mp-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.aud-mp-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.aud-mp-info strong {
+  font-size: 11px;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aud-mp-info span {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.aud-mp-vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: 104px;
+  flex-shrink: 0;
+}
+
+.aud-mp-vol input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 4px !important;
+}
+
+@media (max-width: 520px) {
+  .aud-cat-toolbar {
+    flex-wrap: wrap;
+  }
+  .aud-modal-player-bar {
+    flex-wrap: wrap;
+  }
+  .aud-mp-vol {
+    width: 100%;
+  }
+}
 /* FIM DO MODALS.CSS */
