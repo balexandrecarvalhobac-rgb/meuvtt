@@ -927,10 +927,17 @@ export function hostMultiplayerRoom(customCode = '') {
       }
     });
 
-    conn.on('error', () => {
+        conn.on('error', () => {
       net.clients.delete(conn.peer);
       updateTopbarBadge();
     });
+
+    // Fallback: se o canal já estiver aberto após 800ms e o jogador ainda não recebeu SYNC_STATE
+    setTimeout(() => {
+      if (conn.open && net.mode === 'host') {
+        safeSend(conn, { type: 'SYNC_STATE', project: buildSanitizedProjectForPlayers() });
+      }
+    }, 800);
   });
 
   peer.on('error', (err) => {
@@ -991,6 +998,32 @@ export function joinMultiplayerRoom(rawCode, nickname = '') {
     const conn = peer.connect(codeToPeerId(code), { reliable: true });
     net.hostConn = conn;
 
+        let helloSent = false;
+    const sendHelloOnce = (force = false) => {
+      if (!conn.open) return;
+      if (helloSent && !force) return;
+      helloSent = true;
+      safeSend(conn, { type: 'HELLO', name: cleanNick });
+    };
+
+    const pc = conn.peerConnection;
+    if (pc) {
+      pc.addEventListener('iceconnectionstatechange', () => {
+        const s = pc.iceConnectionState;
+        if (s === 'checking') {
+          net.statusDetail = '3/3 Negociando rota direta / relay...';
+          updateTopbarBadge();
+        } else if (s === 'connected' || s === 'completed') {
+          net.statusDetail = '3/3 Rota ativa! Solicitando mapa...';
+          updateTopbarBadge();
+          sendHelloOnce(false);
+        } else if (s === 'failed') {
+          showToast('Rota WebRTC falhou (bloqueio de rede/NAT). Tente dados móveis ou outra rede.', 'error');
+          disconnectMultiplayer(true);
+        }
+      });
+    }
+
     conn.on('iceStateChanged', (iceState) => {
       if (iceState === 'checking') {
         net.statusDetail = '3/3 Negociando conexão direta / relay (WebRTC)...';
@@ -998,19 +1031,21 @@ export function joinMultiplayerRoom(rawCode, nickname = '') {
       } else if (iceState === 'connected' || iceState === 'completed') {
         net.statusDetail = '3/3 Túnel aberto! Aguardando dados do Mestre...';
         updateTopbarBadge();
+        sendHelloOnce(false);
       } else if (iceState === 'failed') {
         showToast('A rede bloqueou a conexão WebRTC mesmo via Relay.', 'error');
         disconnectMultiplayer(true);
       }
     });
 
-        const onOpen = () => {
+    const onOpen = () => {
       clearTimeout(net.connectTimeout);
       net.status = 'online';
-      net.statusDetail = '3/3 Conectado! Recebendo mapa do Mestre...';
+      net.statusDetail = '3/3 Canal aberto! Recebendo mapa do Mestre...';
       updateTopbarBadge();
 
-      safeSend(conn, { type: 'HELLO', name: cleanNick });
+      sendHelloOnce(true);
+
       net.helloRetryTimer = setTimeout(() => {
         if (net.mode === 'guest' && !net.hasInitialSync && conn.open) {
           net.statusDetail = '3/3 Reenviando pedido do mapa ao Mestre...';
@@ -1022,12 +1057,12 @@ export function joinMultiplayerRoom(rawCode, nickname = '') {
       net.connectTimeout = setTimeout(() => {
         if (net.mode === 'guest' && !net.hasInitialSync) {
           showToast(
-            'Túnel abriu, mas o mapa do Mestre não chegou. Deixe a aba do Mestre ativa na tela e tente de novo.',
+            'Canal abriu, mas o mapa não chegou. Verifique se o Mestre está na tela do VTT e tente novamente.',
             'error'
           );
           disconnectMultiplayer(true);
         }
-      }, 12000);
+      }, 14000);
 
       showToast(`Conectado à sala ${code}!`);
     };
