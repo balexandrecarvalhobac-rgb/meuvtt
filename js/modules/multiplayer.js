@@ -15,7 +15,10 @@ import {
   subscribe,
   canPinBeHidden,
   updatePin,
-  addPinTurnMovement
+  addPinTurnMovement,
+  normalizeSceneLighting,
+  updateDroppedLight,
+  removeDroppedLight
 } from '../core/state.js';
 import { getMediaRecord, saveMediaRecord } from '../core/storage.js';
 import { showToast } from './ui.js';
@@ -158,11 +161,15 @@ function collectMediaIdsPriority(project) {
   for (const item of project?.customCatalog || []) {
     add(item.imageId);
   }
-  for (const scene of ordered) {
+    for (const scene of ordered) {
     for (const pin of scene.pins || []) {
       for (const bagItem of pin.bag?.items || []) {
         add(bagItem.imageId);
       }
+    }
+    for (const drop of scene.droppedLights || []) {
+      add(drop.imageId);
+      add(drop.itemSnapshot?.imageId);
     }
   }
   return ids;
@@ -675,6 +682,108 @@ function handleHostIncoming(conn, msg) {
       addPinTurnMovement(msg.sceneId, msg.pinId, msg.meters);
       window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
       broadcastFromHost(msg, senderId);
+    }
+    return;
+  }
+
+    if (msg.type === 'GUEST_OPENING_TOGGLE' && msg.sceneId && msg.wallId) {
+    const sc = getSceneById(msg.sceneId);
+    if (!sc) return;
+    const lighting = normalizeSceneLighting(sc.lighting);
+    const wall = lighting.walls.find((w) => w.id === msg.wallId);
+    // Segurança: jogador só pode abrir/fechar portas ou janelas destrancadas
+    if (!wall || (wall.type !== 'door' && wall.type !== 'window') || wall.locked) return;
+
+    net.isApplyingRemote = true;
+    try {
+      wall.open = Boolean(msg.open);
+      sc.lighting = lighting;
+    } finally {
+      net.isApplyingRemote = false;
+    }
+
+    const actor = net.clients.get(senderId)?.name || 'Jogador';
+    const lbl = wall.type === 'door' ? 'porta' : 'janela';
+    showToast(`${actor} ${wall.open ? 'abriu' : 'fechou'} uma ${lbl}.`);
+    window.dispatchEvent(new CustomEvent('vtt:force-save'));
+    window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
+    scheduleHostStateBroadcast(senderId);
+    return;
+  }
+
+  if (msg.type === 'GUEST_DROPPED_LIGHT' && msg.sceneId && msg.action) {
+    const sc = getSceneById(msg.sceneId);
+    if (!sc) return;
+    const actor = net.clients.get(senderId)?.name || 'Jogador';
+    let changed = false;
+    const checkMediaIds = new Set();
+
+    net.isApplyingRemote = true;
+    try {
+      if (msg.action === 'add' && msg.drop?.id) {
+        if (!Array.isArray(sc.droppedLights)) sc.droppedLights = [];
+        const d = msg.drop;
+        if (!sc.droppedLights.some((ex) => ex.id === d.id)) {
+          const safeDrop = {
+            id: String(d.id),
+            x: Math.max(0, Math.min(sc.width || 4000, Number(d.x) || 0)),
+            y: Math.max(0, Math.min(sc.height || 4000, Number(d.y) || 0)),
+            name: String(d.name || 'Fonte de Luz').slice(0, 60),
+            catalogId: d.catalogId || null,
+            imageId: d.imageId || null,
+            light: d.light || null,
+            lit: Boolean(d.lit),
+            hooded: Boolean(d.hooded),
+            angle: Number.isFinite(Number(d.angle)) ? Number(d.angle) : 90,
+            droppedByPinId: d.droppedByPinId || null,
+            itemSnapshot: d.itemSnapshot || null
+          };
+          sc.droppedLights.push(safeDrop);
+          if (safeDrop.imageId) checkMediaIds.add(safeDrop.imageId);
+          if (safeDrop.itemSnapshot?.imageId) checkMediaIds.add(safeDrop.itemSnapshot.imageId);
+          showToast(`${actor} soltou "${safeDrop.name}" no chão.`);
+          changed = true;
+        }
+      } else if (msg.action === 'update' && msg.dropId && msg.patch) {
+        const safePatch = {};
+        if (msg.patch.lit !== undefined) safePatch.lit = Boolean(msg.patch.lit);
+        if (msg.patch.hooded !== undefined) safePatch.hooded = Boolean(msg.patch.hooded);
+        if (msg.patch.angle !== undefined && Number.isFinite(Number(msg.patch.angle))) {
+          safePatch.angle = Number(msg.patch.angle) % 360;
+        }
+        if (Object.keys(safePatch).length > 0) {
+          updateDroppedLight(sc.id, msg.dropId, safePatch);
+          changed = true;
+        }
+      } else if (msg.action === 'remove' && msg.dropId) {
+        const existing = (sc.droppedLights || []).find((d) => d.id === msg.dropId);
+        if (existing) {
+          removeDroppedLight(sc.id, msg.dropId);
+          showToast(`${actor} pegou "${existing.name || msg.dropName || 'Fonte de Luz'}" do chão.`);
+          changed = true;
+        }
+      }
+    } finally {
+      net.isApplyingRemote = false;
+    }
+
+    if (changed) {
+      window.dispatchEvent(new CustomEvent('vtt:force-save'));
+      window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
+      scheduleHostStateBroadcast(senderId);
+    }
+
+    if (checkMediaIds.size > 0) {
+      (async () => {
+        const missing = [];
+        for (const id of checkMediaIds) {
+          const rec = await getMediaRecord(id);
+          if (!rec?.blob) missing.push(id);
+        }
+        if (missing.length > 0) {
+          safeSend(conn, { type: 'REQUEST_MEDIA', ids: missing });
+        }
+      })();
     }
     return;
   }
@@ -1841,7 +1950,36 @@ export function initMultiplayer(board) {
     }
   });
 
+    // Sincronia de Portas, Janelas e Luzes Soltas no Chão (Jogador -> Mestre)
+  window.addEventListener('vtt:opening-toggled', (ev) => {
+    if (net.mode !== 'guest' || net.status !== 'online' || !net.hostConn?.open) return;
+    const d = ev.detail || {};
+    if (!d.sceneId || !d.wallId) return;
+    safeSend(net.hostConn, {
+      type: 'GUEST_OPENING_TOGGLE',
+      sceneId: d.sceneId,
+      wallId: d.wallId,
+      open: Boolean(d.open)
+    });
+  });
+
+  window.addEventListener('vtt:dropped-light-sync', (ev) => {
+    if (net.mode !== 'guest' || net.status !== 'online' || !net.hostConn?.open) return;
+    const d = ev.detail || {};
+    if (!d.sceneId || !d.action) return;
+    safeSend(net.hostConn, {
+      type: 'GUEST_DROPPED_LIGHT',
+      action: d.action,
+      sceneId: d.sceneId,
+      dropId: d.dropId || null,
+      dropName: d.dropName || '',
+      drop: d.drop || null,
+      patch: d.patch || null
+    });
+  });
+
   // Convites ?room= agora são preenchidos direto na Dashboard inicial
+}
 }
 
 const incomingAudioChunks = new Map();
