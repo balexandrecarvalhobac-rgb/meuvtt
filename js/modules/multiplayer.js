@@ -235,6 +235,142 @@ function scheduleHostStateBroadcast(excludePeerId = null) {
   }, 75);
 }
 
+const OFFLINE_EDITS_KEY = 'vtt_offline_player_edits_v1';
+const LAST_PLAYER_PIN_KEY = 'vtt_last_player_pin_id_v1';
+let offlineNoticeShown = false;
+
+function readOfflinePlayerEdits() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(OFFLINE_EDITS_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeOfflinePlayerEdits(map) {
+  try {
+    const keys = Object.keys(map || {});
+    if (!keys.length) localStorage.removeItem(OFFLINE_EDITS_KEY);
+    else localStorage.setItem(OFFLINE_EDITS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignora erro de quota do localStorage
+  }
+}
+
+function isPlayerPinObj(p) {
+  return Boolean(p && (p.type === 'player' || (p.type === 'npc' && p.roleTag === 'player')));
+}
+
+function findPlayerPinAcrossScenes(pinId) {
+  if (!pinId) return null;
+  for (const sc of state.scenes || []) {
+    const found = (sc.pins || []).find((p) => p.id === pinId && isPlayerPinObj(p));
+    if (found) return { scene: sc, pin: found };
+  }
+  return null;
+}
+
+function extractPlayerSheetPayload(p) {
+  return JSON.parse(JSON.stringify({
+    name: p.name,
+    color: p.color,
+    sizeKey: p.sizeKey,
+    description: p.description,
+    iconId: p.iconId,
+    dialogueImageId: p.dialogueImageId || null,
+    sprites: p.sprites ? { ...p.sprites } : { front: null, back: null, left: null, right: null },
+    hp: p.hp,
+    maxHp: p.maxHp,
+    ac: p.ac,
+    sheet: p.sheet || null,
+    bag: p.bag || null,
+    equipment: p.equipment || null,
+    journal: Array.isArray(p.journal) ? p.journal : [],
+    macros: Array.isArray(p.macros) ? p.macros : [],
+    spells: Array.isArray(p.spells) ? [...p.spells] : [],
+    spellbook: p.spellbook || null,
+    spellLight: p.spellLight || null,
+    quickSlots: Array.isArray(p.quickSlots) ? [...p.quickSlots] : null,
+    accessPin: p.accessPin || ''
+  }));
+}
+
+function buildGuestSyncPin(p) {
+  return {
+    id: p.id,
+    type: 'player',
+    roleTag: 'player',
+    ...extractPlayerSheetPayload(p),
+    x: p.x,
+    y: p.y,
+    facing: p.facing || 'front'
+  };
+}
+
+function recordOfflinePlayerEdit(explicitPinId = null) {
+  if (net.mode !== 'offline' || state.role !== 'player') return;
+  const savedPinId = localStorage.getItem(LAST_PLAYER_PIN_KEY) || null;
+  const targetId = explicitPinId || state.activePlayerPinId || state.selectedPinId || savedPinId;
+  const hit = findPlayerPinAcrossScenes(targetId);
+  if (!hit) return;
+
+  localStorage.setItem(LAST_PLAYER_PIN_KEY, hit.pin.id);
+
+  const edits = readOfflinePlayerEdits();
+  const isFirstQueue = !edits[hit.pin.id];
+  edits[hit.pin.id] = {
+    pinId: hit.pin.id,
+    sceneId: hit.scene.id,
+    updatedAt: Date.now(),
+    data: extractPlayerSheetPayload(hit.pin)
+  };
+  writeOfflinePlayerEdits(edits);
+
+  if (isFirstQueue && !offlineNoticeShown) {
+    offlineNoticeShown = true;
+    showToast(`Ficha de ${hit.pin.name || 'Personagem'} salva offline — será enviada ao reconectar.`);
+  }
+}
+
+function mergeOfflinePlayerEditsAfterSync() {
+  const edits = readOfflinePlayerEdits();
+  const entries = Object.values(edits);
+  if (!entries.length) return [];
+
+  const synced = [];
+  for (const entry of entries) {
+    const hit = findPlayerPinAcrossScenes(entry.pinId);
+    if (!hit || !entry.data) continue;
+
+    // Aplica alterações da ficha preservando posição (x, y, facing) definida pelo Mestre
+    Object.assign(hit.pin, JSON.parse(JSON.stringify(entry.data)));
+    synced.push({ scene: hit.scene, pin: hit.pin });
+    delete edits[entry.pinId];
+  }
+
+  if (synced.length > 0) {
+    writeOfflinePlayerEdits(edits);
+    offlineNoticeShown = false;
+  }
+  return synced;
+}
+
+function pushOfflineEditsToHost(syncedList) {
+  if (net.mode !== 'guest' || !net.hostConn?.open || !syncedList.length) return;
+  for (const item of syncedList) {
+    safeSend(net.hostConn, {
+      type: 'GUEST_SYNC',
+      sceneId: item.scene.id,
+      playerPins: [buildGuestSyncPin(item.pin)],
+      recruits: [],
+      collectedIds: []
+    });
+  }
+  const names = syncedList.map((s) => s.pin.name || 'Personagem').join(', ');
+  showToast(`Ficha offline sincronizada com o Mestre: ${names}!`);
+}
+
 function scheduleGuestSync(reason) {
   if (net.mode !== 'guest' || !net.hostConn?.open) return;
   clearTimeout(net.guestSyncTimer);
@@ -687,13 +823,20 @@ async function handleGuestIncoming(msg) {
     const prevSceneId = net.lastSyncedSceneId;
     const prevImageId = net.lastSyncedImageId;
 
+        let syncedOffline = [];
     net.isApplyingRemote = true;
     try {
       hydrateProject(msg.project);
       if (state.role !== 'player') setRole('player');
+      if (wasFirstSync) {
+        syncedOffline = mergeOfflinePlayerEditsAfterSync();
+      }
     } finally {
       net.isApplyingRemote = false;
     }
+
+    // Salva automaticamente o estado sincronizado no IndexedDB do celular
+    window.dispatchEvent(new CustomEvent('vtt:force-save'));
 
     const active = getActiveScene();
     const nextSceneId = active?.id || null;
@@ -708,6 +851,11 @@ async function handleGuestIncoming(msg) {
       } else {
         net.board.requestRender();
       }
+    }
+
+    if (syncedOffline.length > 0) {
+      pushOfflineEditsToHost(syncedOffline);
+      window.dispatchEvent(new CustomEvent('vtt:remote-sync'));
     }
 
     requestMissingMedia(msg.project);
@@ -1338,9 +1486,19 @@ export function initMultiplayer(board) {
   net.board = board;
   updateTopbarBadge();
 
-    subscribe((_st, reason) => {
-    if (net.isApplyingRemote || net.status !== 'online') return;
+      subscribe((_st, reason) => {
+    if (state.activePlayerPinId) {
+      localStorage.setItem(LAST_PLAYER_PIN_KEY, state.activePlayerPinId);
+    }
+    if (net.isApplyingRemote) return;
     if (reason === 'selection' || reason === 'role' || reason === 'camera') return;
+
+    if (net.status !== 'online') {
+      if (net.mode === 'offline' && state.role === 'player' && reason !== 'hydrate') {
+        recordOfflinePlayerEdit();
+      }
+      return;
+    }
 
     if (net.mode === 'host') {
       scheduleHostStateBroadcast();
@@ -1349,9 +1507,15 @@ export function initMultiplayer(board) {
     }
   });
 
-    window.addEventListener('vtt:pin-stats-changed', (ev) => {
-    if (net.status !== 'online' || net.isApplyingRemote) return;
+  window.addEventListener('vtt:pin-stats-changed', (ev) => {
+    if (net.isApplyingRemote) return;
     const d = ev.detail || {};
+    if (net.status !== 'online') {
+      if (net.mode === 'offline' && state.role === 'player' && d.pinId) {
+        recordOfflinePlayerEdit(d.pinId);
+      }
+      return;
+    }
     if (!d.sceneId || !d.pinId) return;
     const sc = getSceneById(d.sceneId);
     const livePin = sc?.pins?.find((p) => p.id === d.pinId);
@@ -1505,8 +1669,13 @@ export function initMultiplayer(board) {
       safeSend(net.hostConn, { type: 'DICE_ROLL', text });
     }
   });
-  window.addEventListener('vtt:player-pin-saved', (ev) => {
-    if (net.status !== 'online') return;
+    window.addEventListener('vtt:player-pin-saved', (ev) => {
+    if (net.status !== 'online') {
+      if (net.mode === 'offline' && state.role === 'player') {
+        recordOfflinePlayerEdit(ev.detail?.pinId || null);
+      }
+      return;
+    }
     if (net.mode === 'guest' && net.hostConn?.open) {
       const mediaIds = ev.detail?.mediaIds || [];
       if (mediaIds.length) handleMediaRequestFromGuest(net.hostConn, mediaIds);
