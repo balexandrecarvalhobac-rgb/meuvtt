@@ -2103,15 +2103,17 @@ export function mountInventoryAndBody({
 /**
  * Configura posicionamento, arraste e minimizar do pop-up flutuante.
  */
-function setupPopupWindowBehavior({ root, pin, board, isGM, onExtraCleanup }) {
+function setupPopupWindowBehavior({ root, pin, board, isGM, standalone = false, onExtraCleanup }) {
   const positionPopup = () => {
     const isSmall = window.innerWidth <= 640;
-    const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 496, window.innerWidth - 20);
-    const popH = root.offsetHeight || Math.min(620, window.innerHeight - 82);
-    let initLeft = window.innerWidth - popW - 12;
-    let initTop = 66;
+    const popW = root.offsetWidth || Math.min(isSmall ? window.innerWidth - 16 : 540, window.innerWidth - 20);
+    const popH = root.offsetHeight || Math.min(660, window.innerHeight - 64);
+    let initLeft = standalone
+      ? Math.round((window.innerWidth - popW) / 2)
+      : window.innerWidth - popW - 12;
+    let initTop = standalone ? Math.max(24, Math.round((window.innerHeight - popH) / 2)) : 66;
 
-    if (!isSmall && board && typeof board.worldToScreen === 'function') {
+    if (!standalone && !isSmall && board && typeof board.worldToScreen === 'function') {
       const pinScreen = board.worldToScreen(pin.x, pin.y);
       if (pinScreen.x > window.innerWidth * 0.5) {
         const sidebarEl = document.getElementById('sidebar');
@@ -2122,13 +2124,14 @@ function setupPopupWindowBehavior({ root, pin, board, isGM, onExtraCleanup }) {
       }
     } else if (isSmall) {
       initLeft = Math.round((window.innerWidth - popW) / 2);
-      initTop = 64;
+      initTop = standalone ? 16 : 64;
     }
 
+    const minTop = standalone ? 16 : 60;
     const maxLeft = Math.max(8, window.innerWidth - popW - 8);
-    const maxTop = Math.max(60, window.innerHeight - popH - 12);
+    const maxTop = Math.max(minTop, window.innerHeight - popH - 12);
     root.style.left = Math.max(8, Math.min(maxLeft, Math.round(initLeft))) + 'px';
-    root.style.top = Math.max(60, Math.min(maxTop, Math.round(initTop))) + 'px';
+    root.style.top = Math.max(minTop, Math.min(maxTop, Math.round(initTop))) + 'px';
   };
   positionPopup();
 
@@ -2205,12 +2208,14 @@ function setupPopupWindowBehavior({ root, pin, board, isGM, onExtraCleanup }) {
  * Pop-up Flutuante Unificado do Jogador:
  * 1. Ficha 5e | 2. Inventário & Corpo Humano | 3. Diário | 4. Pin & Perfil
  */
-export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' }) {
+export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet', standalone = null }) {
   if (activePlayerHubCleanup) activePlayerHubCleanup();
   ensurePlayerData(pin);
 
   const root = getOrCreatePlayerPopupRoot();
-  const isGM = state.role === 'gm';
+  const isStandalone = Boolean(standalone);
+  const isGM = isStandalone ? false : state.role === 'gm';
+  root.classList.toggle('is-standalone-sheet', isStandalone);
   const tempUrls = [];
 
   let dialogueUrl = await getMediaPreviewUrl(pin.dialogueImageId);
@@ -2266,9 +2271,26 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
       '</label>'
     : '';
 
-  const pfFooterBtnHtml = !isGM
+    const pfFooterBtnHtml = isStandalone
+    ? ''
+    : !isGM
     ? '<button type="button" class="btn btn-secondary btn-sm" id="pf-btn-switch">' + getUiIcon('users', 14) + '<span>Trocar / Criar Outro Personagem</span></button>'
     : '<button type="button" class="btn btn-danger-ghost btn-sm" id="pf-btn-delete">' + getUiIcon('trash', 14) + '<span>Excluir Personagem</span></button>';
+
+  const standaloneBarHtml = isStandalone
+    ? '<div class="dash-standalone-footer">' +
+        '<div class="dash-standalone-meta">' +
+          '<strong id="pl-standalone-camp"></strong>' +
+          '<span class="hint-text" id="pl-standalone-status">Salvo automaticamente neste aparelho</span>' +
+        '</div>' +
+        '<div class="modal-actions-group">' +
+          '<button type="button" class="btn btn-primary btn-sm" id="pl-standalone-sync-btn">' +
+            getUiIcon('wifi', 13) + '<span>Salvar e Sincronizar</span>' +
+          '</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="pl-hub-close">Fechar</button>' +
+        '</div>' +
+      '</div>'
+    : '';
 
   root.classList.remove('minimized');
   root.innerHTML =
@@ -2387,10 +2409,11 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
             gmNotesHtml +
           '</div>' +
 
-          '<div class="pf-footer-actions">' + pfFooterBtnHtml + '</div>' +
+    '<div class="pf-footer-actions">' + pfFooterBtnHtml + '</div>' +
         '</div>' +
       '</div>' +
-          '</div>';
+      standaloneBarHtml +
+    '</div>';
 
   root.classList.remove('hidden');
   root.setAttribute('aria-hidden', 'false');
@@ -2416,7 +2439,12 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     if (show) grimHandle?.refresh();
   };
 
-  const persistPlayer = (extra = {}, newMediaIds = []) => {
+    const persistPlayer = (extra = {}, newMediaIds = []) => {
+    if (isStandalone) {
+      Object.assign(pin, extra);
+      standalone.onSave?.(pin, newMediaIds);
+      return;
+    }
     updatePin(sceneId, pin.id, {
       sheet: pin.sheet,
       bag: pin.bag,
@@ -2489,7 +2517,7 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
     pin,
     sceneId,
     board,
-    showDocs: true,
+    showDocs: !isStandalone,
     docThumbs,
     getRollMode: () => sheetHandle.getRollMode?.() || 'normal',
     getSecret: () => false,
@@ -2763,21 +2791,56 @@ export async function openPlayerHub({ pin, sceneId, board, initialTab = 'sheet' 
   window.addEventListener('vtt:spells-updated', onSpellsUpdated);
   window.addEventListener('vtt:media-arrived', onMediaArrived);
 
-  const close = setupPopupWindowBehavior({
+    const close = setupPopupWindowBehavior({
     root,
     pin,
-    board,
+    board: isStandalone ? null : board,
     isGM,
+    standalone: isStandalone,
     onExtraCleanup: () => {
       hubClosed = true;
+      root.classList.remove('is-standalone-sheet');
       window.removeEventListener('vtt:remote-sync', onStatsEvent);
       window.removeEventListener('vtt:pin-stats-changed', onStatsEvent);
       window.removeEventListener('vtt:bag-updated', onBagUpdated);
       window.removeEventListener('vtt:spells-updated', onSpellsUpdated);
       window.removeEventListener('vtt:media-arrived', onMediaArrived);
       tempUrls.forEach((u) => URL.revokeObjectURL(u));
+      standalone?.onClose?.();
     }
   });
+
+  if (isStandalone) {
+    const campEl = document.getElementById('pl-standalone-camp');
+    const stEl = document.getElementById('pl-standalone-status');
+    const syncBtn = document.getElementById('pl-standalone-sync-btn');
+    if (campEl) {
+      campEl.textContent =
+        'Campanha: ' +
+        (standalone.campaignName || 'Vinculada') +
+        (standalone.roomCode ? ' • Sala ' + standalone.roomCode : '');
+    }
+    if (syncBtn) {
+      syncBtn.onclick = async () => {
+        standalone.onSave?.(pin, []);
+        syncBtn.disabled = true;
+        const lbl = syncBtn.querySelector('span');
+        if (lbl) lbl.textContent = 'Sincronizando...';
+        if (stEl) stEl.textContent = 'Enviando sinal para a sala do Mestre...';
+        try {
+          const res = await standalone.onSyncNow?.(pin);
+          if (res?.ok) {
+            if (stEl) stEl.textContent = 'Sincronizado com o Mestre!';
+          } else {
+            if (stEl) stEl.textContent = 'Salvo — sincroniza automaticamente ao entrar na sala.';
+          }
+        } finally {
+          syncBtn.disabled = false;
+          if (lbl) lbl.textContent = 'Salvar e Sincronizar';
+        }
+      };
+    }
+  }
   const switchBtn = document.getElementById('pf-btn-switch');
   if (switchBtn) {
     switchBtn.onclick = () => {
@@ -3334,8 +3397,11 @@ export async function openPlayerJoinModal({ sceneId, board }) {
       const cls = p.sheet?.className?.trim() ? p.sheet.className + ' • Nv ' + (p.sheet.level || 1) : 'Personagem Jogador';
       row.querySelector('.hint-text').textContent = cls + (hasPass ? ' • Protegido por senha' : '');
 
-      const claimNow = () => {
+        const claimNow = () => {
         setActivePlayerPin(p.id);
+        window.dispatchEvent(
+          new CustomEvent('vtt:player-pin-claimed', { detail: { sceneId: scene.id, pin: p } })
+        );
         close();
         showToast('Você assumiu "' + p.name + '".');
         openPlayerHub({ pin: p, sceneId: scene.id, board });
